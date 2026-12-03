@@ -409,6 +409,33 @@ class TestAgentEndpoint:
         assert kwargs["atm_id"] == "ATM-GB-0001"
 
     @patch("backend.src.rag.router.get_redis_client", return_value=None)
+    @patch("backend.src.rag.router._save_query_history", return_value=99)
+    @patch("backend.src.rag.router._get_user_id_from_username", return_value=1)
+    @patch("backend.src.rag.router.get_cached_response")
+    @patch("backend.src.rag.agent.run_agent_query")
+    def test_agent_cache_hit_returns_fresh_query_id(
+        self, mock_run, mock_get_cache, mock_user_id, mock_history, mock_redis, client
+    ):
+        self._reset_rate_limit()
+        mock_get_cache.return_value = self._agent_result()
+
+        token_resp = client.post(
+            "/auth/login", data={"username": "admin", "password": "admin"}
+        )
+        token = token_resp.json()["access_token"]
+
+        resp = client.post(
+            "/api/rag/agent",
+            json={"query": "cached question"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["query_id"] == 99
+        mock_run.assert_not_called()
+        mock_history.assert_called_once()
+
+    @patch("backend.src.rag.router.get_redis_client", return_value=None)
     @patch("backend.src.rag.router._get_user_id_from_username")
     @patch("backend.src.rag.router.get_cached_response")
     @patch("backend.src.rag.agent.run_agent_query")
