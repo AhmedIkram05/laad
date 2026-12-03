@@ -216,7 +216,7 @@ function Analytics() {
       inFlight = true;
       const controller = new AbortController();
       activeController = controller;
-      const timeout = setTimeout(() => controller.abort(), 20000);
+      const timeout = setTimeout(() => controller.abort(), 30000);
       try {
         if (!isIntervalRefresh) {
           setLoadingEvents(true);
@@ -279,7 +279,11 @@ function Analytics() {
       } catch (err) {
         if (ignore) return;
         console.error("Failed to fetch analytics data:", err);
-        toastOnce("Failed to load analytics data");
+        toastOnce(
+          err?.name === "AbortError"
+            ? "Analytics request timed out"
+            : "Failed to load analytics data"
+        );
         setLoadingRealtime(false);
         setLoadingEvents(false);
         setLoadingMetrics(false);

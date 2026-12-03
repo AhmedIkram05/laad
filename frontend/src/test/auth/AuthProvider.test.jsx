@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { AuthProvider } from "../../auth/AuthProvider";
 import { useAuth } from "../../auth/useAuth";
 
@@ -78,6 +78,29 @@ describe("AuthProvider", () => {
 
     await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("null"));
     expect(screen.getByTestId("loading").textContent).toBe("false");
+  });
+
+  it("stops waiting when /auth/me exceeds its timeout", async () => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn(
+      (_url, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })
+    );
+
+    renderWithAuth();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("user").textContent).toBe("null");
+    vi.useRealTimers();
   });
 
   it("ignores an expiry event from a previous session epoch", async () => {

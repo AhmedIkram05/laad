@@ -136,8 +136,10 @@ resource "aws_cloudfront_distribution" "main" {
     origin_id   = "ALB"
 
     custom_origin_config {
-      http_port              = 80
-      https_port             = 443
+      http_port  = 80
+      https_port = 443
+      # CloudFront's maximum is 60s; the RAG client aborts at 55s.
+      origin_read_timeout    = 60
       origin_protocol_policy = "http-only"
       origin_ssl_protocols   = ["TLSv1.2"]
     }

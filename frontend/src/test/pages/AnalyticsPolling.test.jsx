@@ -52,6 +52,29 @@ describe("Analytics polling hardening (#16)", () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(ENDPOINTS.length);
   });
 
+  it("aborts a hung analytics cycle after 30s", async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn(
+      (_url, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })
+    );
+
+    await renderAnalytics();
+    const { toast } = await import("sonner");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+
+    expect(toast.error).toHaveBeenCalledWith("Analytics request timed out");
+  });
+
   it("toasts at most once per outage, not once per tick", async () => {
     vi.useFakeTimers();
     globalThis.fetch = vi.fn().mockRejectedValue(new Error("Network down"));

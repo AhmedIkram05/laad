@@ -32,7 +32,8 @@ export const notifyAuthExpired = (epoch = authEpoch) => {
 
 // Helper Function for Making API Requests (timeout + status-specific errors)
 const DEFAULT_TIMEOUT_MS = 15000;
-const RAG_TIMEOUT_MS = 90000;
+// CloudFront caps origin reads at 60s, so abort before the infrastructure does.
+const RAG_TIMEOUT_MS = 55000;
 
 const request = async (endpoint, options = {}) => {
     const requestEpoch = authEpoch;
