@@ -132,9 +132,13 @@ def seed_retention_config(conn) -> None:
             """,
             (7, datetime.now(timezone.utc)),
         )
+        inserted = cur.rowcount > 0
         # Only seed the default; an admin's configured retention must survive
         # restarts and rescales (the hourly cleanup acts on this value).
-        logger.info("Ensured retention config exists (existing value preserved)")
+        if inserted:
+            logger.info("Seeded default retention config: 7 days")
+        else:
+            logger.info("Retention config already set — preserving existing value")
 
 
 def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) -> bool:

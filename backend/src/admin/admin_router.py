@@ -65,7 +65,13 @@ def update_retention(request: RetentionUpdateRequest, conn=Depends(get_db_connec
         )
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE retention_config SET retention_days = %s, updated_at = %s WHERE id = 1",
+            """
+            INSERT INTO retention_config (id, retention_days, updated_at)
+            VALUES (1, %s, %s)
+            ON CONFLICT (id) DO UPDATE
+            SET retention_days = EXCLUDED.retention_days,
+                updated_at = EXCLUDED.updated_at
+            """,
             (request.days, datetime.now(timezone.utc)),
         )
     conn.commit()

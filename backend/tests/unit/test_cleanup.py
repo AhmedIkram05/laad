@@ -120,6 +120,34 @@ def test_run_cleanup_defaults_to_7_when_no_config():
     assert result["retention_days"] == 7
 
 
+def test_run_cleanup_sanitises_zero_retention():
+    reset_test_db()
+
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE retention_config SET retention_days = 0 WHERE id = 1")
+            old_ts = datetime.now(timezone.utc) - timedelta(days=8)
+            cur.execute(
+                "INSERT INTO events (timestamp, source, message, payload) VALUES (%s, 'ATM_APP', 'old', %s)",
+                (old_ts, Json({})),
+            )
+        conn.commit()
+    finally:
+        release_conn(conn)
+
+    result = cleanup_mod.run_cleanup()
+
+    assert result["retention_days"] == 7
+    conn2 = get_conn()
+    try:
+        with conn2.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM events")
+            assert cur.fetchone()[0] == 0
+    finally:
+        release_conn(conn2)
+
+
 def test_batched_delete_commits_between_batches(monkeypatch):
     reset_test_db()
 
