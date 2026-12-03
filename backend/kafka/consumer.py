@@ -87,10 +87,16 @@ def _handle_sigterm(signum, frame):
 
 def _deserialise(raw: bytes) -> dict | None:
     try:
-        return json.loads(raw.decode("utf-8"))
+        value = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         log.warning("Failed to deserialise message: %s", exc)
         return None
+    if not isinstance(value, dict):
+        # JSON scalars/arrays are not valid telemetry records. Reject them
+        # here so downstream code never calls dict methods on a non-dict.
+        log.warning("Dropping non-object Kafka payload (type=%s)", type(value).__name__)
+        return None
+    return value
 
 
 def _extract_parent(headers) -> Context:
@@ -437,6 +443,7 @@ def run_consumer() -> None:
             # Flush buffered rows once per poll batch, before committing
             # offsets (at-least-once: a failed flush leaves the batch
             # uncommitted and the messages are redelivered).
+            flush_ok = True
             if event_rows:
                 if flush_rows(event_rows, EVENT_BATCH_INSERT_SQL, TOPIC_EVENTS):
                     event_rows.clear()
@@ -444,20 +451,31 @@ def run_consumer() -> None:
                     # leave ids unmarked so redelivery reprocesses the batch.
                     dedup.mark_batch(event_ids)
                 else:
-                    processed -= len(event_rows)
+                    processed = max(0, processed - len(event_rows))
                     errors += len(event_rows)
                     event_rows.clear()
+                    flush_ok = False
             if metric_rows:
                 if flush_rows(metric_rows, METRIC_BATCH_INSERT_SQL, TOPIC_METRICS):
                     metric_rows.clear()
                     dedup.mark_batch(metric_ids)
                 else:
-                    processed -= len(metric_rows)
+                    processed = max(0, processed - len(metric_rows))
                     errors += len(metric_rows)
                     metric_rows.clear()
+                    flush_ok = False
 
-            if records:
-                consumer.commit()
+            # Only advance offsets when every non-empty buffer was durably
+            # written. A failed flush must be redelivered, not committed away.
+            if records and flush_ok:
+                try:
+                    consumer.commit()
+                except Exception as exc:
+                    # A rebalance/fenced generation must not kill the loop;
+                    # uncommitted offsets are redelivered (at-least-once).
+                    log.error(
+                        "Kafka commit failed; offsets will be redelivered: %s", exc
+                    )
 
             now = time.monotonic()
             if processed > 0 and (now - last_anomaly_trigger) >= ANOMALY_INTERVAL_S:

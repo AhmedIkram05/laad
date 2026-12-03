@@ -10,12 +10,18 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import timezone
 
 import psycopg2.extras
 
-from backend.src.ingestion.write_helper import get_cursor
 from backend.kafka.chroma_buffer import ChromaBuffer, format_event_text
+from backend.kafka.handlers.validation import (
+    InvalidMessage,
+    optional_str,
+    parse_timestamp,
+    require_str,
+)
+from backend.src.ingestion.write_helper import get_cursor
 from backend.src.analytics.analytics_router import (
     increment_event_counter,
     track_unique_atm,
@@ -55,29 +61,36 @@ def handle_event(
         return False
 
     try:
-        ts = msg["timestamp"]
-        if isinstance(ts, str):
-            ts = datetime.fromisoformat(ts)
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-    except (ValueError, TypeError) as exc:
+        source = require_str(msg, "source")
+        severity = require_str(msg, "severity")
+        require_str(msg, "message_id")
+        atm_id = optional_str(msg, "atm_id")
+        correlation_id = optional_str(msg, "correlation_id")
+        transaction_id = optional_str(msg, "transaction_id")
+        event_type = optional_str(msg, "event_type")
+        message = optional_str(msg, "message", allow_empty=True)
+        payload = msg.get("payload") or {}
+        if not isinstance(payload, dict):
+            raise InvalidMessage("payload must be an object or null")
+        ts = parse_timestamp(msg["timestamp"])
+    except InvalidMessage as exc:
         _route_to_ingestion_errors(
-            source=msg.get("source", "UNKNOWN"),
-            error_detail=f"Invalid timestamp: {exc}",
-            raw_input=json.dumps(msg),
+            source=str(msg.get("source") or "UNKNOWN"),
+            error_detail=str(exc),
+            raw_input=json.dumps(msg, default=str),
         )
         return False
 
     row = (
         ts,
-        msg["source"],
-        msg.get("atm_id"),
-        msg.get("correlation_id"),
-        msg.get("transaction_id"),
-        msg.get("event_type"),
-        msg["severity"],
-        msg.get("message"),
-        psycopg2.extras.Json(msg.get("payload") or {}),
+        source,
+        atm_id,
+        correlation_id,
+        transaction_id,
+        event_type,
+        severity,
+        message,
+        psycopg2.extras.Json(payload),
     )
     if row_buffer is not None:
         row_buffer.append(row)
@@ -99,15 +112,12 @@ def handle_event(
             )
             return False
 
-    atm_id = msg.get("atm_id")
     if atm_id:
         text = format_event_text(msg)
         ts_str = (
             msg["timestamp"] if isinstance(msg["timestamp"], str) else ts.isoformat()
         )
-        severity = msg.get("severity")
-        payload = msg.get("payload") or {}
-        anomaly_tag = payload.get("_anomaly_tag") if isinstance(payload, dict) else None
+        anomaly_tag = payload.get("_anomaly_tag")
         chroma_buffer.add_event(
             atm_id=atm_id,
             text=text,
@@ -120,7 +130,7 @@ def handle_event(
     # Bucket by UTC hour — an offset-bearing producer timestamp must not
     # skew the analytics bucket toward its local offset.
     hour_bucket = ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H")
-    increment_event_counter(msg["source"], hour_bucket)
+    increment_event_counter(source, hour_bucket)
 
     return True
 

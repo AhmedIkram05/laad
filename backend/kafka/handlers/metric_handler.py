@@ -11,10 +11,16 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import timezone
 
 import psycopg2.extras
 
+from backend.kafka.handlers.validation import (
+    InvalidMessage,
+    parse_timestamp,
+    require_finite_number,
+    require_str,
+)
 from backend.src.ingestion.write_helper import get_cursor
 from backend.src.analytics.analytics_router import (
     increment_event_counter,
@@ -58,34 +64,25 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
         return False
 
     try:
-        metric_value = float(msg["metric_value"])
-    except (TypeError, ValueError) as exc:
+        source = require_str(msg, "source")
+        entity_id = require_str(msg, "entity_id")
+        metric_name = require_str(msg, "metric_name")
+        require_str(msg, "message_id")
+        metric_value = require_finite_number(msg, "metric_value")
+        ts = parse_timestamp(msg["timestamp"])
+    except InvalidMessage as exc:
         _route_to_ingestion_errors(
-            source=msg.get("source", "UNKNOWN"),
-            error_detail=f"metric_value not numeric: {msg.get('metric_value')!r} — {exc}",
-            raw_input=json.dumps(msg),
-        )
-        return False
-
-    try:
-        ts = msg["timestamp"]
-        if isinstance(ts, str):
-            ts = datetime.fromisoformat(ts)
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-    except (ValueError, TypeError) as exc:
-        _route_to_ingestion_errors(
-            source=msg.get("source", "UNKNOWN"),
-            error_detail=f"Invalid timestamp: {exc}",
-            raw_input=json.dumps(msg),
+            source=str(msg.get("source") or "UNKNOWN"),
+            error_detail=str(exc),
+            raw_input=json.dumps(msg, default=str),
         )
         return False
 
     row = (
         ts,
-        msg["source"],
-        msg["entity_id"],
-        msg["metric_name"],
+        source,
+        entity_id,
+        metric_name,
         metric_value,
         psycopg2.extras.Json(msg.get("payload") or {}),
     )
@@ -108,14 +105,13 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
             )
             return False
 
-    entity_id = msg.get("entity_id", "")
     if entity_id.startswith("ATM-"):
         track_unique_atm(entity_id)
 
     # Bucket by UTC hour — an offset-bearing producer timestamp must not
     # skew the analytics bucket toward its local offset.
     hour_bucket = ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H")
-    increment_event_counter(msg["source"], hour_bucket)
+    increment_event_counter(source, hour_bucket)
 
     return True
 
