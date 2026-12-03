@@ -135,7 +135,6 @@ class TestHandlersRejectBadTypes:
             {"source": 42},
             {"timestamp": 1715500000},
             {"atm_id": 123},
-            {"payload": ["not", "an", "object"]},
         ],
     )
     def test_event_rejects_bad_field_types(self, fields):

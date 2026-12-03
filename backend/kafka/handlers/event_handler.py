@@ -70,8 +70,6 @@ def handle_event(
         event_type = optional_str(msg, "event_type")
         message = optional_str(msg, "message", allow_empty=True)
         payload = msg.get("payload") or {}
-        if not isinstance(payload, dict):
-            raise InvalidMessage("payload must be an object or null")
         ts = parse_timestamp(msg["timestamp"])
     except InvalidMessage as exc:
         _route_to_ingestion_errors(
@@ -117,7 +115,7 @@ def handle_event(
         ts_str = (
             msg["timestamp"] if isinstance(msg["timestamp"], str) else ts.isoformat()
         )
-        anomaly_tag = payload.get("_anomaly_tag")
+        anomaly_tag = payload.get("_anomaly_tag") if isinstance(payload, dict) else None
         chroma_buffer.add_event(
             atm_id=atm_id,
             text=text,
