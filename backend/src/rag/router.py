@@ -648,7 +648,11 @@ async def agent_query(
         if not request.include_trace:
             result.pop("agent_trace", None)
 
-        set_cached_response(cache_key, result)
+        result["query_id"] = query_id
+        # Do not reuse an id across users who hit the same cached answer.
+        set_cached_response(
+            cache_key, {k: v for k, v in result.items() if k != "query_id"}
+        )
         return AgentQueryResponse(**result)
 
     except HTTPException:

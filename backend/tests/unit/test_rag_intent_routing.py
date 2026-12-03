@@ -43,7 +43,7 @@ PLAN_TOOL = {
     QueryType.STATS: "get_statistics",
     QueryType.DIAGNOSTIC: "get_atm_metrics",
     QueryType.TROUBLESHOOTING: "query_anomalies",
-    QueryType.GENERAL: "get_machine_history",
+    QueryType.GENERAL: "query_anomalies",
 }
 
 
@@ -161,7 +161,7 @@ class TestJevIntentRouting:
             ("stats", "get_statistics"),
             ("diagnostic", "get_atm_metrics"),
             ("troubleshooting", "query_anomalies"),
-            ("general", "get_machine_history"),
+            ("general", "query_anomalies"),
         ],
     )
     def test_plan_tools_follows_jev_choice(

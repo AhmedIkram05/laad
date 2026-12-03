@@ -516,7 +516,9 @@ def _plan_tools_with_type(query: str, atm_id: Optional[str]) -> tuple[list, Quer
     elif qtype == QueryType.DIAGNOSTIC:
         plan.append("get_atm_metrics")
     else:
-        plan.append("get_machine_history")
+        # get_machine_history requires an ATM id; without one, fall back to a
+        # structured anomaly query instead of calling a tool that cannot validate.
+        plan.append("get_machine_history" if atm_id else "query_anomalies")
     return plan, qtype
 
 
