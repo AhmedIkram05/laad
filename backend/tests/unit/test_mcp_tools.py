@@ -107,6 +107,7 @@ class TestSearchKnowledge:
         assert chunk["chunk_id"] == "chunk-1"
         assert chunk["atm_id"] == "ATM-GB-0001"
         assert chunk["confidence_score"] == 0.9
+        assert chunk["distance"] == 0.1
         assert "NETWORK_DISCONNECT" in chunk["text"]
 
     def test_search_knowledge_store_unavailable(self, monkeypatch):

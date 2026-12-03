@@ -120,7 +120,7 @@ class TestCitationGrounding:
 
         answer = "This is a general statement with no specific entities"
         score = _check_citations(answer, sample_chunks)
-        assert score == 1.0
+        assert score == 0.0
 
     def test_unclaimed_entity(self, sample_chunks):
         from backend.src.rag.generator import _check_citations
