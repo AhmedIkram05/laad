@@ -63,7 +63,7 @@ export default function AnomalyCard({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => navigate(`/data/${anomaly_type}`)}
+            onClick={() => navigate(`/data/${anomaly_type}/${id}`)}
           >
             View
           </Button>

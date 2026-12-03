@@ -15,10 +15,19 @@ function AnomalyListPage({ title, subtitle, isActive = 1, isStarred = null }) {
           <p className="text-muted-foreground mt-1">{subtitle}</p>
         </div>
         <div className="text-right">
-          <p className="text-3xl font-bold font-mono">{list.totalCount}</p>
+          <p className="text-3xl font-bold font-mono">
+            {list.query ? list.totalCount : list.serverTotal}
+          </p>
           <p className="text-sm text-muted-foreground">matching anomalies</p>
         </div>
       </div>
+
+      {list.isTruncated && !list.query && (
+        <p className="text-sm text-amber-600" role="status">
+          Showing the first {list.loadedCount} of {list.serverTotal} matching
+          anomalies. Refine the filters to narrow the set.
+        </p>
+      )}
 
       <SearchBar onQueryChange={list.handleQueryChange} />
 

@@ -79,6 +79,26 @@ describe("AnomalyListPage", () => {
     }, { timeout: 3000 });
   }, 8000);
 
+  it("surfaces server-side truncation instead of presenting a full count", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        data: [
+          { id: 1, title: "Only Loaded", anomaly_type: "A1", severity: "HIGH", atm_id: "ATM-GB-0001", detected_at: "2026-06-24T12:00:00Z", is_active: 1, is_starred: 0, score: 10 },
+        ],
+        entities: [],
+        total: 5000,
+      }),
+    });
+
+    await renderList();
+
+    expect(
+      await screen.findByText(/Showing the first 1 of 5000 matching anomalies/)
+    ).toBeDefined();
+    expect(screen.getByText("5000")).toBeDefined();
+  }, 8000);
+
   it("shows login prompt when fetch returns 401", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

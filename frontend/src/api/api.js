@@ -110,6 +110,10 @@ export const fetchAnomalies = (is_active = 1, hours = null, sort_by = 'score', d
 export const fetchEntities = () =>
     request("/api/analytics/entities");
 
+// Fetches one anomaly by id (detail page must resolve the exact record)
+export const fetchAnomalyById = (id) =>
+    request(`/api/anomalies/${id}`);
+
 // Fetches analysis data for a specific anomaly
 export const fetchDetailedAnalysis = (anomaly_type) =>
     request(`/api/analysis/detailed?Anomaly=${anomaly_type}`);

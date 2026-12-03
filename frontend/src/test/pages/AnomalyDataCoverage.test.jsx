@@ -8,12 +8,14 @@ vi.mock("sonner", () => ({
 }));
 
 const mockFetchAnomalies = vi.fn();
+const mockFetchAnomalyById = vi.fn();
 const mockFetchDetailedAnalysis = vi.fn();
 const mockToggleComplete = vi.fn();
 const mockToggleStar = vi.fn();
 
 vi.mock("../../api/api", () => ({
   fetchAnomalies: (...args) => mockFetchAnomalies(...args),
+  fetchAnomalyById: (...args) => mockFetchAnomalyById(...args),
   fetchDetailedAnalysis: (...args) => mockFetchDetailedAnalysis(...args),
   toggleComplete: (...args) => mockToggleComplete(...args),
   toggleStar: (...args) => mockToggleStar(...args),
@@ -60,6 +62,7 @@ async function renderComponent(
 ) {
   mockFetchDetailedAnalysis.mockResolvedValue(analysisData);
   mockFetchAnomalies.mockResolvedValue(anomaliesData);
+  mockFetchAnomalyById.mockResolvedValue(anomaliesData.data?.[0] ?? null);
   mockToggleComplete.mockResolvedValue({});
   mockToggleStar.mockResolvedValue({});
 
@@ -112,13 +115,33 @@ describe("AnomalyData Coverage", () => {
     });
   });
 
-  it("calls fetchDetailedAnalysis and fetchAnomalies on mount", async () => {
+  it("resolves the exact anomaly by id on mount", async () => {
     await renderComponent();
 
     await waitFor(() => {
       expect(mockFetchDetailedAnalysis).toHaveBeenCalledWith("network");
-      expect(mockFetchAnomalies).toHaveBeenCalled();
+      expect(mockFetchAnomalyById).toHaveBeenCalledWith("1");
+      expect(mockFetchAnomalies).not.toHaveBeenCalled();
     });
+  });
+
+  it("never falls back to another type's analysis", async () => {
+    await renderComponent("A1", {
+      data: [
+        {
+          ...defaultAnalysisData.data[0],
+          Anomaly: "A2",
+          Title: "Wrong Type Title",
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("No analysis data available for this anomaly type.")
+      ).toBeDefined();
+    });
+    expect(screen.queryByText("Wrong Type Title")).toBeNull();
   });
 
   // ─── sections ─────────────────────────────────────────
@@ -708,12 +731,12 @@ describe("AnomalyData Coverage", () => {
   });
 
   it("does not call toggleStar when dbAnomaly is null", async () => {
-    mockFetchAnomalies.mockResolvedValue({ data: [] });
+    mockFetchAnomalyById.mockResolvedValue(null);
     mockFetchDetailedAnalysis.mockResolvedValue(defaultAnalysisData);
 
     const { default: AnomalyData } = await import("../../pages/AnomalyData");
     render(
-      <MemoryRouter initialEntries={["/data/unknown/1"]}>
+      <MemoryRouter initialEntries={["/data/network/999"]}>
         <Routes>
           <Route path="/data/:anomaly_type/:id" element={<AnomalyData />} />
         </Routes>
@@ -799,12 +822,12 @@ describe("AnomalyData Coverage", () => {
   });
 
   it("does not call toggleComplete when dbAnomaly is null", async () => {
-    mockFetchAnomalies.mockResolvedValue({ data: [] });
+    mockFetchAnomalyById.mockResolvedValue(null);
     mockFetchDetailedAnalysis.mockResolvedValue(defaultAnalysisData);
 
     const { default: AnomalyData } = await import("../../pages/AnomalyData");
     render(
-      <MemoryRouter initialEntries={["/data/unknown/1"]}>
+      <MemoryRouter initialEntries={["/data/network/999"]}>
         <Routes>
           <Route path="/data/:anomaly_type/:id" element={<AnomalyData />} />
         </Routes>

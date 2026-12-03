@@ -32,6 +32,7 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
   const [entities, setEntities] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [fetchError, setFetchError] = useState(false);
+  const [serverTotal, setServerTotal] = useState(0);
 
   const handleQueryChange = (newQuery) => {
     setQuery(newQuery);
@@ -70,6 +71,7 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
         );
         if (cancelled) return;
         setAllAnomalies(anomalyRes?.data || []);
+        setServerTotal(anomalyRes?.total ?? anomalyRes?.data?.length ?? 0);
         setFetchError(false);
       } catch (err) {
         if (cancelled) return;
@@ -215,6 +217,7 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
 
   return {
     // state
+    query,
     loading,
     fetchError,
     sortBy,
@@ -233,6 +236,9 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
     setCurrentPage,
     // derived
     totalCount,
+    serverTotal,
+    loadedCount: allAnomalies.length,
+    isTruncated: serverTotal > allAnomalies.length,
     totalPages,
     safePage,
     pageAnomalies,
