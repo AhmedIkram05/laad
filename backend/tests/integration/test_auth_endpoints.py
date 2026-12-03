@@ -117,9 +117,11 @@ def test_admin_create_user_endpoint(client_and_conn):
     assert data["username"] == "created_admin"
     assert data["role"] == "admin"
 
-    client.post("/auth/register", json={"username": "plainuser", "password": "pass123"})
+    client.post(
+        "/auth/register", json={"username": "plainuser", "password": "pass1234"}
+    )
     resp2 = client.post(
-        "/auth/login", data={"username": "plainuser", "password": "pass123"}
+        "/auth/login", data={"username": "plainuser", "password": "pass1234"}
     )
     assert resp2.status_code == 200
     user_token = resp2.json()["access_token"]

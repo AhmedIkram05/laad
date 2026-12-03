@@ -34,6 +34,21 @@ logger = logging.getLogger(__name__)
 
 # Config
 MIN_SECRET_KEY_BYTES = 32
+MIN_PASSWORD_BYTES = 8
+MAX_PASSWORD_BYTES = 72  # bcrypt ignores everything after 72 bytes
+MIN_USERNAME_CHARS = 3
+MAX_USERNAME_CHARS = 64
+
+# Secrets that have shipped in examples/compose files. Several are longer
+# than MIN_SECRET_KEY_BYTES, so the length check alone would accept them.
+KNOWN_WEAK_JWT_SECRETS = frozenset(
+    {
+        "dev-only-secret-change-in-production",
+        "your-secret-key-here-change-in-production",
+        "change-me-change-me-change-me-change-me",
+        "super-secret-key-change-in-production",
+    }
+)
 
 # JWT_SECRET_KEY must be set in production via AWS Secrets Manager
 
@@ -52,6 +67,12 @@ def _load_secret_key() -> str:
             "JWT_SECRET_KEY environment variable is required. "
             "Set it in production via AWS Secrets Manager."
         )
+    if secret_key in KNOWN_WEAK_JWT_SECRETS:
+        raise RuntimeError(
+            "JWT_SECRET_KEY is a known default/example value. Generate a "
+            'unique secret, e.g. python -c "import secrets; '
+            'print(secrets.token_hex(32))"'
+        )
     secret_key_bytes = len(secret_key.encode("utf-8"))
     if secret_key_bytes < MIN_SECRET_KEY_BYTES:
         raise RuntimeError(
@@ -60,6 +81,59 @@ def _load_secret_key() -> str:
             "via AWS Secrets Manager."
         )
     return secret_key
+
+
+def _resolve_cookie_secure(explicit: str | None, laad_env: str | None) -> bool:
+    """Fail closed: production cookies are Secure unless explicitly disabled.
+
+    An explicit COOKIE_SECURE value always wins (local HTTP testing sets
+    false); otherwise production defaults to true and every other environment
+    defaults to false.
+    """
+    if explicit is not None:
+        return explicit.strip().lower() in ("true", "1", "yes")
+    return (laad_env or "").strip().lower() == "production"
+
+
+def validate_username(username: str) -> None:
+    """Reject empty/oversized usernames before they reach bcrypt/Postgres."""
+    if not isinstance(username, str) or not username.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="username is required",
+        )
+    length = len(username)
+    if length < MIN_USERNAME_CHARS or length > MAX_USERNAME_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"username must be between {MIN_USERNAME_CHARS} and "
+                f"{MAX_USERNAME_CHARS} characters"
+            ),
+        )
+
+
+def validate_password(password: str, *, field_name: str = "password") -> None:
+    """Enforce the bcrypt byte window so long input cannot be silently truncated."""
+    if not isinstance(password, str) or not password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} is required",
+        )
+    length = len(password.encode("utf-8"))
+    if length < MIN_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} must be at least {MIN_PASSWORD_BYTES} characters",
+        )
+    if length > MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"{field_name} must be at most {MAX_PASSWORD_BYTES} bytes "
+                "(bcrypt truncates longer input)"
+            ),
+        )
 
 
 SECRET_KEY = _load_secret_key()
@@ -71,13 +145,47 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 _optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
 AUTH_COOKIE_NAME = "access_token"
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+_RAW_COOKIE_SECURE = os.getenv("COOKIE_SECURE")
+COOKIE_SECURE = _resolve_cookie_secure(_RAW_COOKIE_SECURE, os.getenv("LAAD_ENV"))
 
-if os.getenv("LAAD_ENV") == "production" and not COOKIE_SECURE:
+if (
+    os.getenv("LAAD_ENV") == "production"
+    and _RAW_COOKIE_SECURE is not None
+    and not COOKIE_SECURE
+):
     logger.warning(
         "COOKIE_SECURE=false with LAAD_ENV=production — auth cookies will be "
-        "sent over plaintext HTTP; set COOKIE_SECURE=true behind TLS"
+        "sent over plaintext HTTP; this should only be set for local HTTP tests"
     )
+
+# Login rate limiting keys on the client IP. Behind a trusted reverse proxy
+# (ALB/nginx) every request would otherwise share the proxy's IP and throttle
+# the whole fleet. Trusting X-Forwarded-For is only safe when the proxy
+# overwrites it, so this defaults on for production deployments and off
+# elsewhere.
+_TRUST_PROXY_ENV = os.getenv("TRUST_PROXY_HEADERS")
+TRUST_PROXY_HEADERS = (
+    _TRUST_PROXY_ENV.strip().lower() in ("true", "1", "yes")
+    if _TRUST_PROXY_ENV is not None
+    else os.getenv("LAAD_ENV") == "production"
+)
+
+
+def _client_ip(request: Request | None) -> str:
+    """Resolve the rate-limit key without letting clients spoof it directly."""
+    if request is None:
+        return "unknown"
+    if TRUST_PROXY_HEADERS:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            # Left-most entry is the original client; proxies append.
+            client = forwarded_for.split(",")[0].strip()
+            if client:
+                return client
+    if request.client is not None and request.client.host:
+        return request.client.host
+    return "unknown"
+
 
 # Burn-hash for uniform login timing: when the username is unknown we still
 # run a bcrypt comparison against this throwaway hash so response latency
@@ -142,16 +250,26 @@ def _is_token_blacklisted(token: str) -> bool:
         return False
 
 
-def _blacklist_token(token: str, expires_at: datetime) -> None:
-    """Add a token to the Redis blacklist with TTL = remaining token expiry."""
+def _blacklist_token(token: str, expires_at: datetime) -> bool:
+    """Add a token to the Redis blacklist with TTL = remaining token expiry.
+
+    Returns False when Redis is unavailable or the write fails, so callers
+    can log the degraded revocation without turning logout into a 500.
+    """
     client = get_redis_client()
     if client is None:
-        return
+        logger.error("auth_logout_fail_open reason=redis_unavailable")
+        return False
     token_hash = _get_token_hash(token)
     now = datetime.now(timezone.utc)
     ttl_seconds = max(int((expires_at - now).total_seconds()), 60)
-    client.set(f"blacklist:{token_hash}", "1", ex=ttl_seconds)
-    logger.info(f"Token blacklisted (TTL={ttl_seconds}s)")
+    try:
+        client.set(f"blacklist:{token_hash}", "1", ex=ttl_seconds)
+    except Exception as exc:
+        logger.error("auth_logout_fail_open reason=%s", exc)
+        return False
+    logger.info("Token blacklisted (TTL=%ss)", ttl_seconds)
+    return True
 
 
 # Login brute-force protection: same Redis sorted-set limiter used by the RAG
@@ -172,12 +290,18 @@ def _check_login_rate_limit(client_key: str) -> None:
 
     now = time.time()
     key = f"ratelimit:login:{client_key}"
-    pipe = client.pipeline()
-    pipe.zremrangebyscore(key, 0, now - LOGIN_RATE_LIMIT_WINDOW)
-    pipe.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
-    pipe.zcard(key)
-    pipe.expire(key, LOGIN_RATE_LIMIT_WINDOW + 10)
-    request_count = pipe.execute()[2]
+    try:
+        pipe = client.pipeline()
+        pipe.zremrangebyscore(key, 0, now - LOGIN_RATE_LIMIT_WINDOW)
+        pipe.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
+        pipe.zcard(key)
+        pipe.expire(key, LOGIN_RATE_LIMIT_WINDOW + 10)
+        request_count = pipe.execute()[2]
+    except Exception as exc:
+        # A Redis hiccup must not turn login into a 500; fail over to the
+        # per-process limiter until Redis recovers.
+        logger.error("auth_rate_limit_fallback_to_memory reason=%s", exc)
+        return _check_login_rate_limit_in_memory(client_key)
     if request_count > LOGIN_RATE_LIMIT_MAX:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -221,7 +345,12 @@ def get_current_user(
             detail="Not authenticated",
         )
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub", "role"]},
+        )
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -290,10 +419,7 @@ def login(
 ):
     """Standard username/password login. Sets httpOnly cookie + returns a JWT
     (token in body kept for backwards compat with localStorage clients)."""
-    client_ip = (
-        request.client.host if request is not None and request.client else "unknown"
-    )
-    _check_login_rate_limit(client_ip)
+    _check_login_rate_limit(_client_ip(request))
 
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
@@ -352,18 +478,8 @@ def register(
     if os.getenv("ALLOW_OPEN_REGISTRATION", "false").lower() not in ("true", "1"):
         current_user = get_current_user(token=token, request=http_request)
         require_admin(current_user, conn)
-    # Basic validation
-    if not request.username or not request.password:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="username and password are required",
-        )
-
-    if len(request.password) < 6:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="password must be at least 6 characters",
-        )
+    validate_username(request.username)
+    validate_password(request.password)
 
     # Hash the password and insert the user
     password_hash = bcrypt.hashpw(request.password.encode(), bcrypt.gensalt()).decode()
@@ -406,17 +522,32 @@ def logout(
     response.delete_cookie(AUTH_COOKIE_NAME, path="/")
     if not token:
         return {"message": "Successfully logged out"}
+
     try:
         payload = jwt.decode(
             token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False}
         )
-        expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-        _blacklist_token(token, expires_at)
-        username = payload.get("sub", "unknown")
-        logger.info(f"Logout: '{username}' — token blacklisted")
-        return {"message": "Successfully logged out"}
     except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
+        # A malformed or foreign token cannot be blacklisted, but the cookie
+        # is already cleared — logout stays idempotent instead of returning 500.
+        logger.warning("Logout with an invalid token; cookie cleared")
+        return {"message": "Successfully logged out"}
+
+    # Tokens minted before the exp requirement may lack exp; revoke them for
+    # at most one full token lifetime so they cannot outlive the blacklist.
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
+    exp = payload.get("exp")
+    if isinstance(exp, (int, float)):
+        try:
+            expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            pass
+
+    if _blacklist_token(token, expires_at):
+        logger.info("Logout: '%s' — token blacklisted", payload.get("sub", "unknown"))
+    else:
+        logger.warning(
+            "Logout: '%s' — cookie cleared but blacklist unavailable",
+            payload.get("sub", "unknown"),
         )
+    return {"message": "Successfully logged out"}

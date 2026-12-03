@@ -50,36 +50,6 @@ class TestSeedAtms:
         assert mock_logger.info.called
 
 
-class TestSeedDefaultAdmin:
-    def test_seed_default_admin_inserts(self):
-        from backend.src.database.init_db import seed_default_admin
-
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_cursor.rowcount = 1
-
-        with patch("backend.src.database.init_db.logger") as mock_logger:  # noqa: F841
-            seed_default_admin(mock_conn)
-
-        mock_conn.cursor.assert_called_once()
-        call_args = mock_cursor.execute.call_args
-        assert "INSERT INTO users" in call_args[0][0]
-
-    def test_seed_default_admin_skips_when_exists(self):
-        from backend.src.database.init_db import seed_default_admin
-
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_cursor.rowcount = 0
-
-        with patch("backend.src.database.init_db.logger") as mock_logger:
-            seed_default_admin(mock_conn)
-
-        assert mock_logger.info.called
-
-
 class TestSeedRetentionConfig:
     def test_seed_retention_config(self):
         from backend.src.database.init_db import seed_retention_config

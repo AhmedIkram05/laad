@@ -10,7 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 import psycopg2
 
-from backend.src.auth.auth_router import get_db_connection, require_admin
+from backend.src.auth.auth_router import (
+    get_db_connection,
+    require_admin,
+    validate_password,
+    validate_username,
+)
 from backend.src.admin.cleanup import run_wipe, run_cleanup
 
 logger = logging.getLogger(__name__)
@@ -133,6 +138,8 @@ def admin_create_user(
     # Ensure password confirmation matches
     if request.password != request.confirm_password:
         raise HTTPException(status_code=400, detail="passwords do not match")
+    validate_username(request.username)
+    validate_password(request.password)
     if request.role not in ("admin", "user"):
         raise HTTPException(status_code=400, detail="Role must be 'admin' or 'user'")
 

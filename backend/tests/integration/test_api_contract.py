@@ -226,8 +226,8 @@ class TestEndpointBehaviour:
             },
             json={
                 "username": "contract_admin",
-                "password": "pass123",
-                "confirm_password": "pass123",
+                "password": "pass1234",
+                "confirm_password": "pass1234",
                 "role": "admin",
             },
         )

@@ -52,17 +52,26 @@ def clear_core_tables() -> None:
 
 
 def seed_test_defaults() -> None:
-    """Re-seed minimal required rows after a truncate."""
-    from backend.src.database.init_db import (
-        seed_atms,
-        seed_default_admin,
-        seed_retention_config,
-    )
+    """Re-seed minimal required rows after a truncate.
+
+    Tests log in as admin/admin, so the fixture writes that account directly
+    instead of going through the production bootstrap path (which requires
+    ADMIN_BOOTSTRAP_PASSWORD). Bootstrap seeding is covered by its own tests.
+    """
+    import bcrypt
+
+    from backend.src.database.init_db import seed_atms, seed_retention_config
 
     conn = get_conn()
     try:
         seed_atms(conn)
-        seed_default_admin(conn)
+        with conn.cursor() as cur:
+            password_hash = bcrypt.hashpw(b"admin", bcrypt.gensalt()).decode()
+            cur.execute(
+                "INSERT INTO users (username, password_hash, role) "
+                "VALUES (%s, %s, %s) ON CONFLICT (username) DO NOTHING",
+                ("admin", password_hash, "admin"),
+            )
         seed_retention_config(conn)
         conn.commit()
     finally:
