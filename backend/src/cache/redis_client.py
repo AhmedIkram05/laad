@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Optional
 
 import redis
@@ -25,6 +26,13 @@ logger = logging.getLogger(__name__)
 
 _redis_client: Optional[redis.Redis] = None
 _redis_connection_pool: Optional[redis.ConnectionPool] = None
+# After a failed connect/ping, fail fast for a cooldown instead of paying the
+# 2s socket timeout on every authenticated request during an outage.
+_unavailable_until: float = 0.0
+try:
+    REDIS_RETRY_COOLDOWN_S = float(os.getenv("REDIS_RETRY_COOLDOWN_S", "5"))
+except (ValueError, TypeError):
+    REDIS_RETRY_COOLDOWN_S = 5.0
 
 
 def _load_redis_config() -> dict:
@@ -62,10 +70,12 @@ def get_redis_client() -> Optional[redis.Redis]:
     Returns None if Redis is unavailable — callers should handle gracefully.
     Thread-safe: connection pool is created once and shared.
     """
-    global _redis_client, _redis_connection_pool
+    global _redis_client, _redis_connection_pool, _unavailable_until
 
     if _redis_client is not None:
         return _redis_client
+    if time.monotonic() < _unavailable_until:
+        return None
 
     try:
         config = _load_redis_config()
@@ -94,12 +104,14 @@ def get_redis_client() -> Optional[redis.Redis]:
         logger.warning(f"Redis connection failed: {e}. Redis features disabled.")
         _redis_client = None
         _redis_connection_pool = None
+        _unavailable_until = time.monotonic() + REDIS_RETRY_COOLDOWN_S
         return None
 
 
 def reset_redis_client() -> None:
     """Reset the Redis client (useful for testing or reconnection)."""
-    global _redis_client, _redis_connection_pool
+    global _redis_client, _redis_connection_pool, _unavailable_until
+    _unavailable_until = 0.0
 
     if _redis_client is not None:
         try:
