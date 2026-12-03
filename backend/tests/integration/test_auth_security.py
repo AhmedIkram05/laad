@@ -234,7 +234,7 @@ def test_register_open_when_env_allows(monkeypatch):
         with TestClient(app) as client:
             client.cookies.clear()
             r = client.post(
-                "/auth/register", json={"username": "openreg1", "password": "secret1"}
+                "/auth/register", json={"username": "openreg1", "password": "secret123"}
             )
             assert r.status_code == 201, r.text
     finally:
