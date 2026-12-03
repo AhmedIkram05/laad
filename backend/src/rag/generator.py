@@ -248,13 +248,15 @@ def _extract_entities(text: str) -> dict[str, list[str]]:
 def _check_citations(answer: str, chunks: list[RetrievedChunk]) -> float:
     """Verify that entities cited in the answer exist in the source chunks.
 
-    Returns grounding_score = grounded_claims / total_claims (1.0 if no claims).
+    Returns grounding_score = grounded_claims / total_claims. An answer with
+    no verifiable entities scores 0.0: nothing grounds it, so it must not be
+    treated as perfectly grounded (and must stay eligible for the D13 retry).
     """
     cited = _extract_entities(answer)
     total_claims = sum(len(v) for v in cited.values())
 
     if total_claims == 0:
-        return 1.0
+        return 0.0
 
     chunk_text = " ".join(c.text for c in chunks).lower()
     grounded = 0

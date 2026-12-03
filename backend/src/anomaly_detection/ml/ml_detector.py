@@ -312,6 +312,18 @@ class MLAnomalyDetector:
         except FileNotFoundError:
             log.warning("Model artifacts not found at %s", ARTIFACT_DIR)
             return False
+        except Exception as exc:
+            # A corrupt/incompatible pickled artifact (EOFError, UnpicklingError,
+            # ValueError, ...) must not escape the constructor: doing so also
+            # disabled the heuristic and z-score layers.
+            log.error(
+                "Model artifacts at %s could not be loaded (%s): %s — "
+                "continuing without the ML ensemble",
+                ARTIFACT_DIR,
+                type(exc).__name__,
+                exc,
+            )
+            return False
 
     def _download_models_from_s3(self) -> None:
         """Download model artifacts from S3 to local ARTIFACT_DIR.
@@ -672,32 +684,35 @@ class MLAnomalyDetector:
 
             try:
                 features = extract_features(entity_rows).reshape(1, -1)
+                if not np.all(np.isfinite(features)):
+                    raise ValueError("non-finite features")
                 if self._scaler is not None:
                     features_scaled = self._scaler.transform(features)
                 else:
                     features_scaled = features
+                if not np.all(np.isfinite(features_scaled)):
+                    raise ValueError("non-finite scaled features")
                 if self._if_feature_indices is not None:
                     features_if = features_scaled[:, self._if_feature_indices]
                 else:
                     features_if = features_scaled
+
+                is_anomaly = self._iso.predict(features_if)[0] == -1
+                if not is_anomaly:
+                    continue
+
+                if_score = float(self._iso.score_samples(features_if)[0])
+                proba = self._clf.predict_proba(features)[0]
+                pred_idx = int(np.argmax(proba))
+                confidence = float(proba[pred_idx])
+                label = self._le.inverse_transform([pred_idx])[0]
             except Exception as e:
+                # One entity's inference failure (corrupt row, model error)
+                # must not abort the whole detection cycle.
                 log.warning(
-                    "ML[%s]: feature extraction/inference failed, entity skipped: %s",
-                    entity_id,
-                    e,
+                    "ML[%s]: inference failed, entity skipped: %s", entity_id, e
                 )
                 continue
-
-            is_anomaly = self._iso.predict(features_if)[0] == -1
-
-            if not is_anomaly:
-                continue
-
-            if_score = float(self._iso.score_samples(features_if)[0])
-            proba = self._clf.predict_proba(features)[0]
-            pred_idx = int(np.argmax(proba))
-            confidence = float(proba[pred_idx])
-            label = self._le.inverse_transform([pred_idx])[0]
             log.info(
                 "ML[%s]: IF score=%.3f, XGB=%s (conf=%.2f)",
                 entity_id,
@@ -904,29 +919,38 @@ class MLAnomalyDetector:
 
         # Also extract global features for Z-score baseline (all data combined)
         global_features = extract_features(rows).reshape(1, -1)
-
-        # Layer 1: ML_ENSEMBLE DETECTION (Primary — XGBoost + IF ensemble)
-        saved, ml_ensemble_detections = self._run_ml_ensemble(atm_groups, in_warmup)
-
-        # SageMaker cross-check: invoke the SageMaker endpoint for verification
-        # alongside local inference. Runs if SAGEMAKER_ENDPOINT_NAME is configured.
-        # Logs the prediction; cross-references with local ML ensemble results.
-        sm_result = self._sagemaker_predict(global_features)
-        if sm_result is not None:
-            raw = sm_result.get("raw_prediction", "").strip()
-            log.info(
-                "SageMaker cross-check: %s | global rows=%d, local detections=%d",
-                raw,
-                len(rows),
-                len(ml_ensemble_detections),
+        global_features_finite = bool(np.all(np.isfinite(global_features)))
+        if not global_features_finite:
+            log.error(
+                "Non-finite global feature vector — skipping SageMaker, z-score "
+                "and baseline update for this cycle"
             )
 
-        # Layer 2: ZSCORE DETECTION (Novel patterns — always runs)
-        saved += self._run_zscore_layer(global_features, in_warmup)
+        # Layer 1: ML_ENSEMBLE DETECTION (Primary — XGBoost + IF ensemble)
+        # Runs regardless: each entity is validated independently.
+        saved, ml_ensemble_detections = self._run_ml_ensemble(atm_groups, in_warmup)
 
-        # Update the baseline only after scoring: the current window must not
-        # be part of its own reference history, or sustained anomalies normalize.
-        self._baseline.update(global_features.flatten())
+        if global_features_finite:
+            # SageMaker cross-check: invoke the SageMaker endpoint for
+            # verification alongside local inference. Runs if
+            # SAGEMAKER_ENDPOINT_NAME is configured.
+            sm_result = self._sagemaker_predict(global_features)
+            if sm_result is not None:
+                raw = sm_result.get("raw_prediction", "").strip()
+                log.info(
+                    "SageMaker cross-check: %s | global rows=%d, local detections=%d",
+                    raw,
+                    len(rows),
+                    len(ml_ensemble_detections),
+                )
+
+            # Layer 2: ZSCORE DETECTION (Novel patterns — always runs)
+            saved += self._run_zscore_layer(global_features, in_warmup)
+
+            # Update the baseline only after scoring: the current window must
+            # not be part of its own reference history, or sustained anomalies
+            # normalize.
+            self._baseline.update(global_features.flatten())
 
         # Layer 3: HEURISTIC DETECTION (Final fallback — deterministic)
         heur_anomalies = self._detect_heuristic(rows, window_start, window_end)

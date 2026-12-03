@@ -161,7 +161,7 @@ class TestRagGeneratorLeftovers:
     def test_check_citations_vacuous_and_real(self):
         from backend.src.rag.generator import _check_citations
 
-        assert _check_citations("answer", []) == 1.0
+        assert _check_citations("answer", []) == 0.0
 
     def test_extract_anomaly_tag(self):
         from backend.src.rag.generator import _extract_anomaly_tag

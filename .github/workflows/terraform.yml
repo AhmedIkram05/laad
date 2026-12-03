@@ -39,6 +39,7 @@ jobs:
     if: needs.deploy-switch.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       id-token: write
       pull-requests: write     # post plan as PR comment
 
@@ -60,7 +61,6 @@ jobs:
         id: fmt
         run: terraform fmt -check -recursive -no-color
         working-directory: terraform
-        continue-on-error: true
 
       - name: Terraform Init
         id: init
@@ -86,9 +86,8 @@ jobs:
 
       - name: Terraform Plan
         id: plan
-        run: terraform plan -no-color
+        run: terraform plan -no-color -input=false
         working-directory: terraform
-        continue-on-error: true
 
       # ── Summarise results in the workflow run itself ──────────────
       - name: Summarise check results
@@ -160,9 +159,10 @@ jobs:
   apply:
     name: Apply
     needs: plan
-    if: vars.AWS_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: vars.AWS_DEPLOY_ENABLED == 'true' && needs.plan.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       id-token: write
 
     steps:
@@ -187,8 +187,14 @@ jobs:
         run: |
           aws s3 rm s3://laad-terraform-state-ahmedikram/laad/terraform.tfstate.tflock || true
 
+      # Re-plan on main and apply that exact plan: a failed/stale plan can
+      # never be applied, and there is no gap between plan and apply.
+      - name: Terraform Plan (apply input)
+        run: terraform plan -no-color -input=false -out=tfplan
+        working-directory: terraform
+
       - name: Terraform Apply
-        run: terraform apply -auto-approve -no-color
+        run: terraform apply -auto-approve -no-color -input=false tfplan
         working-directory: terraform
 
       - name: Post-apply summary
