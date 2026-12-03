@@ -624,6 +624,12 @@ def _render_row(row: dict, tool_name: str) -> str:
         "correlation_id",
         "transaction_id",
         "avg_value",
+        "description",
+        "kind",
+        "groups",
+        "sample_count",
+        "anomaly_count",
+        "avg_confidence",
     )
     for k in keys:
         if k in row and row[k] is not None:
