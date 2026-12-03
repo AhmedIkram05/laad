@@ -239,9 +239,9 @@ data "aws_iam_policy_document" "github_actions_terraform_readonly" {
       "iam:ListAttachedRolePolicies",
       "iam:ListOpenIDConnectProviders",
       "iam:ListRolePolicies",
-      # PutRolePolicy needed for Terraform to update the role's own inline
-      # policies (e.g. adding new S3/CloudFront read actions for state refresh)
-      "iam:PutRolePolicy",
+      # Deliberately no iam:PutRolePolicy: CI must never be able to grant
+      # itself new permissions. Changes to this role's own policies are a
+      # manual/bootstrap operation.
       # Service Discovery — wildcard: Terraform reads namespace/service properties
       "servicediscovery:Get*",
       "servicediscovery:List*",
@@ -253,10 +253,11 @@ data "aws_iam_policy_document" "github_actions_terraform_readonly" {
       "sns:ListSubscriptionsByTopic",
       "sns:ListTagsForResource",
       "sns:ListTopics",
-      # Secrets Manager
+      # Secrets Manager — metadata only. Terraform never reads secret
+      # values, and GetSecretValue here would let any main-branch workflow
+      # exfiltrate every application credential.
       "secretsmanager:DescribeSecret",
       "secretsmanager:GetResourcePolicy",
-      "secretsmanager:GetSecretValue",
       "secretsmanager:ListSecrets",
       # RDS
       "rds:DescribeDBInstances",
