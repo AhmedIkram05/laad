@@ -7,6 +7,7 @@
 /* External Libraries */
 import React, { useEffect, useState } from "react";
 import { AuthContext } from "./useAuth";
+import { AUTH_EXPIRED_EVENT } from "../api/api";
 
 // All API calls use relative paths — CloudFront proxies /auth/* to the ALB
 const API_BASE_URL = "";
@@ -20,6 +21,14 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         let mounted = true;
+
+        const handleExpired = () => {
+            if (mounted) {
+                setUser(null);
+                setLoading(false);
+            }
+        };
+        window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
 
         const load = async () => {
             setLoading(true);
@@ -43,6 +52,7 @@ export function AuthProvider({ children }) {
         load();
         return () => {
             mounted = false;
+            window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
         };
     }, [sessionVersion]);
 

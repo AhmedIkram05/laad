@@ -8,6 +8,10 @@
 // Kept as a no-op so existing callers do not attach a bearer token.
 export const getAuthHeaders = () => ({});
 
+// Emitted when any API call sees 401 so the auth provider can clear its
+// in-memory user and let ProtectedRoute send the user back to /login.
+export const AUTH_EXPIRED_EVENT = "laad:auth-expired";
+
 // Helper Function for Making API Requests (timeout + status-specific errors)
 const DEFAULT_TIMEOUT_MS = 15000;
 const RAG_TIMEOUT_MS = 90000;
@@ -49,6 +53,9 @@ const request = async (endpoint, options = {}) => {
             throw new Error("No relevant logs found. Try rephrasing your query.");
         }
         if (res.status === 401) {
+            if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+            }
             throw new Error("Session expired, please log in again.");
         }
         if (res.status === 429) {
