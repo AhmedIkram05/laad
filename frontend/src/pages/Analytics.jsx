@@ -216,6 +216,7 @@ function Analytics() {
       inFlight = true;
       const controller = new AbortController();
       activeController = controller;
+      const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         if (!isIntervalRefresh) {
           setLoadingEvents(true);
@@ -283,6 +284,7 @@ function Analytics() {
         setLoadingEvents(false);
         setLoadingMetrics(false);
       } finally {
+        clearTimeout(timeout);
         inFlight = false;
       }
     };
