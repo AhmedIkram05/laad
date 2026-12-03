@@ -114,6 +114,19 @@ def _percentile(series: pd.Series, q: float) -> float:
     return float(np.percentile(vals, q))
 
 
+def _finite_or(value, default: float) -> float:
+    """Coerce one payload value to a finite float, falling back to default.
+
+    Payload fields are untrusted: None, strings and NaN/inf must not abort the
+    whole feature vector for the window.
+    """
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if np.isfinite(parsed) else default
+
+
 def extract_features(rows: list[dict[str, Any]]) -> np.ndarray:
     """Extract a feature vector from a list of v_unified_analysis rows.
 
@@ -213,7 +226,7 @@ def extract_features(rows: list[dict[str, Any]]) -> np.ndarray:
     )
 
     kafka_sr = df.loc[df["source"] == "KAFKA", "raw_payload"].apply(
-        lambda p: float(parse_payload(p).get("transaction_success_rate", 100.0))
+        lambda p: _finite_or(parse_payload(p).get("transaction_success_rate"), 100.0)
     )
     kafka_sr = pd.to_numeric(kafka_sr, errors="coerce").dropna()
     kafka_sr_min = float(kafka_sr.min()) if not kafka_sr.empty else 100.0

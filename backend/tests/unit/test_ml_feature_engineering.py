@@ -75,6 +75,24 @@ class TestExtractFeatures:
         assert not np.isnan(feat).any(), "dirty metric must not poison the vector"
         assert feat[FEATURE_NAMES.index("container_restart_max")] == 0.0
 
+    @pytest.mark.parametrize("bad_value", [None, "abc", float("nan"), float("inf")])
+    def test_bad_kafka_success_rate_does_not_break_vector(self, bad_value):
+        rows = [
+            {
+                "source": "KAFKA",
+                "atm_id": "ATM-GB-0001",
+                "metric_name": None,
+                "metric_value": None,
+                "event_type": "METRIC",
+                "severity": "INFO",
+                "raw_payload": {"transaction_success_rate": bad_value},
+            }
+        ]
+        feat = extract_features(rows)
+
+        assert np.all(np.isfinite(feat))
+        assert feat[FEATURE_NAMES.index("kafka_sr_min")] == 100.0
+
     def test_string_payload_parsed_transparently(self):
         rows = [
             {
