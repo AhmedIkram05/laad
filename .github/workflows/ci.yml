@@ -321,6 +321,8 @@ jobs:
         working-directory: frontend
         env:
           BASE_URL: http://localhost:5173
+          E2E_ADMIN_USERNAME: admin
+          E2E_ADMIN_PASSWORD: ci-bootstrap-admin-password
         run: npx playwright test
 
       - name: Upload Playwright report
