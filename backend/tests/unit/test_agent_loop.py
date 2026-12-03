@@ -69,6 +69,7 @@ def _fake_config(**overrides):
     cfg.reflexion_enabled = False
     cfg.citation_grounding_enabled = False
     cfg.self_consistency_enabled = False
+    cfg.jev_escalation_threshold = 0.55
     for k, v in overrides.items():
         setattr(cfg, k, v)
     return cfg

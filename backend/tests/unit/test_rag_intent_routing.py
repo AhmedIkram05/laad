@@ -188,6 +188,9 @@ class TestJevIntentRouting:
             QueryType.TROUBLESHOOTING
         )
 
+        _, qtype = agent._plan_tools_with_type("how to fix the printer", None)
+        assert qtype is QueryType.STATS
+
     def test_option_mapping_is_case_tolerant(self, _cfg, _provider_seam):
         provider = MagicMock()
         provider.decide.return_value = {
@@ -271,7 +274,7 @@ class TestJevIntentRouting:
 # Agent-side decision.* spans
 # --------------------------------------------------------------------------
 class TestAgentDecisionSpans:
-    @pytest.fixture
+    @pytest.fixture(autouse=True)
     def _cfg(self, monkeypatch):
         monkeypatch.setattr(agent, "config", _stub_config())
 

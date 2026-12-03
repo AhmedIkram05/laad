@@ -69,6 +69,7 @@ class AgentState(TypedDict, total=False):
     fused_evidence: list
     tool_plan: list
     selected_tools: list
+    query_type: Optional[QueryType]
 
 
 # --------------------------------------------------------------------------
@@ -109,7 +110,7 @@ _INTENT_CRITERIA = {
     # Order mirrors classify_query_type's check priority (stats first).
     "stats": (
         "Question asks for counts, totals or numbers: how many, how much, "
-        "count of, number of, total, list all, sum, statistics, dashboard."
+        "count of, number of, total, list all, sum of, statistics, dashboard."
     ),
     "troubleshooting": (
         "Question asks how to fix or what to do: how to fix, how to resolve, "
@@ -504,14 +505,8 @@ def _build_tool_args(
     return {}
 
 
-def _plan_tools(query: str, atm_id: Optional[str]) -> list:
-    """Deterministic hybrid planner: search_knowledge + at most one structured tool.
-
-    Intent routing (Phase 4): when the decision provider is active, a Jev
-    Choice question classifies the query first; provider None, decision
-    failure, low confidence, or an unknown option fall back to the
-    deterministic keyword classifier (see _classify_intent).
-    """
+def _plan_tools_with_type(query: str, atm_id: Optional[str]) -> tuple[list, QueryType]:
+    """Return the hybrid tool plan and the intent that selected it."""
     qtype = _classify_intent(query) or classify_query_type(query)
     plan = ["search_knowledge"]
     if qtype == QueryType.STATS:
@@ -522,7 +517,18 @@ def _plan_tools(query: str, atm_id: Optional[str]) -> list:
         plan.append("get_atm_metrics")
     else:
         plan.append("get_machine_history")
-    return plan
+    return plan, qtype
+
+
+def _plan_tools(query: str, atm_id: Optional[str]) -> list:
+    """Deterministic hybrid planner: search_knowledge + at most one structured tool.
+
+    Intent routing (Phase 4): when the decision provider is active, a Jev
+    Choice question classifies the query first; provider None, decision
+    failure, low confidence, or an unknown option fall back to the
+    deterministic keyword classifier (see _classify_intent).
+    """
+    return _plan_tools_with_type(query, atm_id)[0]
 
 
 async def _get_hybrid_graph():
@@ -533,11 +539,15 @@ async def _get_hybrid_graph():
 
         def planner(state: dict) -> dict:
             query = state["messages"][-1].content if state.get("messages") else ""
-            plan = _plan_tools(query, state.get("atm_id"))
+            plan, qtype = _plan_tools_with_type(query, state.get("atm_id"))
             trace = _current_trace.get()
             if trace is not None:
                 trace.selected_tools = list(plan)
-            return {"tool_plan": plan, "selected_tools": list(plan)}
+            return {
+                "tool_plan": plan,
+                "selected_tools": list(plan),
+                "query_type": qtype,
+            }
 
         async def tools_node(state: dict) -> dict:
             plan = state.get("tool_plan") or []
@@ -654,7 +664,13 @@ def fuse_evidence(evidence: list, atm_id: Optional[str]) -> list:
     return list(chunks.values())
 
 
-def _generate(query: str, atm_id: Optional[str], evidence: list, top_k: Optional[int]):
+def _generate(
+    query: str,
+    atm_id: Optional[str],
+    evidence: list,
+    top_k: Optional[int],
+    query_type: Optional[QueryType] = None,
+):
     """Post-loop generation: fuse -> rerank -> truncate -> generate + estimate."""
     from backend.src.rag.generator import get_generator
     from backend.src.rag.uncertainty import emit_gate_event, get_uncertainty_estimator
@@ -675,7 +691,7 @@ def _generate(query: str, atm_id: Optional[str], evidence: list, top_k: Optional
         query,
         chunks,
         include_sources=True,
-        query_type=classify_query_type(query),
+        query_type=query_type or classify_query_type(query),
         enable_reflexion=config.reflexion_enabled,
         enable_citation_grounding=config.citation_grounding_enabled,
         enable_self_consistency=config.self_consistency_enabled,
@@ -801,10 +817,13 @@ async def run_agent_query(
             )
             human_message = HumanMessage(content=query)
 
+            resolved_query_type: Optional[QueryType] = None
+
             async def run_once(extra_messages: Optional[list] = None) -> None:
+                nonlocal resolved_query_type
                 trace.rounds += 1
                 messages = [system_message, human_message] + (extra_messages or [])
-                await graph.ainvoke(
+                state = await graph.ainvoke(
                     {
                         "messages": messages,
                         "atm_id": atm_id,
@@ -815,6 +834,9 @@ async def run_agent_query(
                     },
                     config={"recursion_limit": 10},
                 )
+                state_query_type = state.get("query_type")
+                if isinstance(state_query_type, QueryType):
+                    resolved_query_type = state_query_type
 
             t_graph = time.perf_counter()
             await run_once()
@@ -824,7 +846,7 @@ async def run_agent_query(
             t_gen = time.perf_counter()
             # _generate blocks on LLM/Chroma I/O; keep it off the event loop.
             response, uncertainty, chunks = await asyncio.to_thread(
-                _generate, query, atm_id, evidence, top_k
+                _generate, query, atm_id, evidence, top_k, resolved_query_type
             )
             generation_s = time.perf_counter() - t_gen
             # Decision-layer escalation count on the root span (getattr: test
@@ -870,7 +892,7 @@ async def run_agent_query(
                 tools_s = sum(c.duration_s for c in trace.tool_calls)
                 t_gen2 = time.perf_counter()
                 response, uncertainty, chunks = await asyncio.to_thread(
-                    _generate, query, atm_id, evidence, top_k
+                    _generate, query, atm_id, evidence, top_k, resolved_query_type
                 )
                 generation_s += time.perf_counter() - t_gen2
                 span.set_attribute(
