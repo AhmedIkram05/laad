@@ -923,7 +923,7 @@ Embeddings remain local: `chroma_buffer` / `kafka-consumer` embed via Ollama `no
 
 **Agentic API (`POST /api/rag/agent`):**
 
-Request `AgentQueryRequest { query, mode (hybrid|agentic), atm_id? }`, response `AgentQueryResponse { answer, sources, confidence, citations, trace_id, ... }`. Request guards, in order: rate limit (per `RAG_RATE_LIMIT`) → sanitization (unsafe tokens replaced with `[FILTERED]`, never a 400) → Redis cache (`rag:agent:{mode}:{atm_id|none}:{sanitized_query}`, 300s TTL). Every run persists a trace (`rag_agent_traces` table) recording tool calls, rounds, model calls, latency, and selected tools for observability and eval. The legacy `POST /api/rag/query` remains as the non-agent baseline.
+Request `AgentQueryRequest { query, mode (hybrid|agentic), atm_id? }`, response `AgentQueryResponse { answer, sources, confidence, citations, trace_id, ... }`. Request guards, in order: rate limit (per `RAG_RATE_LIMIT`) → sanitization (unsafe tokens replaced with `[FILTERED]`, never a 400) → Redis cache (`rag:agent:{mode}:{atm_id|none}:{top_k|default}:{0|1 include_trace}:{sanitized_query}`, 300s TTL). Every run persists a trace (`rag_agent_traces` table) recording tool calls, rounds, model calls, latency, and selected tools for observability and eval. The legacy `POST /api/rag/query` remains as the non-agent baseline.
 
 **Evaluation & CI:**
 
