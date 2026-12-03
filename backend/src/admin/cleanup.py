@@ -123,6 +123,26 @@ def run_cleanup() -> dict:
             row = cur.fetchone()
             retention_days = row[0] if row else 7
 
+        # Out-of-band writes/restores can leave a zero, negative, or huge
+        # value that the old startup reseed used to overwrite. Never let such
+        # a value drive deletes: fall back to the documented default.
+        if (
+            not isinstance(retention_days, int)
+            or isinstance(retention_days, bool)
+            or retention_days < 1
+        ):
+            logger.warning(
+                "Invalid retention_days=%r in retention_config; using 7",
+                retention_days,
+            )
+            retention_days = 7
+        elif retention_days > 365:
+            logger.warning(
+                "retention_days=%s exceeds the 365-day maximum; clamping",
+                retention_days,
+            )
+            retention_days = 365
+
         cutoff = (
             datetime.now(timezone.utc) - timedelta(days=retention_days)
         ).isoformat()
