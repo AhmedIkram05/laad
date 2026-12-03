@@ -765,7 +765,9 @@ class TestAdminLeftovers:
         with pytest.raises(HTTPException) as exc:
             ar.admin_create_user(
                 ar.AdminCreateUserRequest(
-                    username="u", password="a", confirm_password="a"
+                    username="dupuser",
+                    password="pass1234",
+                    confirm_password="pass1234",
                 ),
                 conn=conn,
                 current_user={"sub": "admin"},

@@ -140,6 +140,8 @@ def test_client_ip_without_socket_address(monkeypatch):
 
 
 def test_rate_limit_falls_back_when_redis_raises(monkeypatch):
+    monkeypatch.setattr(auth_router, "LOGIN_RATE_LIMIT_MAX", 10)
+
     class BrokenClient:
         def pipeline(self):
             raise ConnectionError("redis down")
