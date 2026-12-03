@@ -4,11 +4,14 @@ import './index.css'
 import App from './App.jsx'
 import { ThemeProvider } from './providers/ThemeProvider'
 import { Toaster } from './components/ui/toast'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ThemeProvider>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
       <Toaster />
     </ThemeProvider>
   </StrictMode>,

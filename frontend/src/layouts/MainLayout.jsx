@@ -6,8 +6,11 @@ import { RAGProvider } from "../providers/RAGProvider";
 
 export default function MainLayout() {
   const [collapsed, setCollapsed] = useState(() => {
-    const stored = localStorage.getItem("sidebar-collapsed");
-    return stored ? JSON.parse(stored) : false;
+    try {
+      return JSON.parse(localStorage.getItem("sidebar-collapsed")) === true;
+    } catch {
+      return false;
+    }
   });
 
   useEffect(() => {
