@@ -50,6 +50,7 @@ def search_knowledge(
                 "chunk_id": c.chunk_id,
                 "atm_id": c.atm_id,
                 "timestamp": c.timestamp,
+                "distance": c.distance,
                 "confidence_score": c.confidence_score,
             }
             for c in chunks
