@@ -600,8 +600,12 @@ async def agent_query(
         sanitized_query = sanitize_query(request.query)
         atm_id = request.atm_id or extract_atm_id_from_query(request.query)
 
-        # mode + atm_id are part of the cache key (D10)
-        cache_key = f"rag:agent:{request.mode}:{atm_id or 'none'}:{sanitized_query}"
+        # Everything that changes the response shape is part of the key.
+        cache_key = (
+            f"rag:agent:{request.mode}:{atm_id or 'none'}:"
+            f"{request.top_k or 'default'}:{int(request.include_trace)}:"
+            f"{sanitized_query}"
+        )
         cached = get_cached_response(cache_key)
         if cached:
             # A cached answer still needs a query id for feedback; never reuse

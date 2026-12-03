@@ -401,7 +401,9 @@ class TestAgentEndpoint:
         assert body["query_id"] is not None
         # cache key includes mode + atm_id
         key = mock_set_cache.call_args[0][0]
-        assert key == "rag:agent:hybrid:ATM-GB-0001:troubleshoot ATM-GB-0001"
+        assert key == (
+            "rag:agent:hybrid:ATM-GB-0001:default:1:troubleshoot ATM-GB-0001"
+        )
         assert "query_id" not in mock_set_cache.call_args[0][1]
         # run_agent_query received the parsed mode + extracted atm_id
         _, kwargs = mock_run.call_args
