@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import psycopg2
 import psycopg2.pool
 import psycopg2.extras
@@ -14,6 +16,18 @@ _pool: Optional[psycopg2.pool.ThreadedConnectionPool] = None
 _pool_lock = threading.Lock()
 
 
+def _pool_limit(name: str, default: int) -> int:
+    """Read a positive pool size from the environment, falling back safely."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
 def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
     global _pool
     if _pool is None:
@@ -21,13 +35,15 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
         # not each construct a pool (the loser leaks its connections).
         with _pool_lock:
             if _pool is None:
-                # Increased from maxconn=20 to 50 to handle concurrent loads from:
-                # - Multiple API client requests (typically 4-8 concurrent)
-                # - Generator (1 per second)
-                # - ML detector (1 per 10 seconds)
-                # - Background cleanup tasks
+                # Each process owns one pool. With 4 uvicorn workers plus the
+                # consumer, generator, and MCP server, 10 each keeps the
+                # worst case at 70 connections (< PostgreSQL's default 100).
+                minconn = _pool_limit("DB_POOL_MIN", 2)
+                maxconn = _pool_limit("DB_POOL_MAX", 10)
+                if maxconn < minconn:
+                    maxconn = minconn
                 _pool = psycopg2.pool.ThreadedConnectionPool(
-                    minconn=5, maxconn=50, **DB_CONFIG
+                    minconn=minconn, maxconn=maxconn, **DB_CONFIG
                 )
     return _pool
 
