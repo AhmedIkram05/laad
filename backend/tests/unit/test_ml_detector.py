@@ -65,6 +65,65 @@ class TestLoadModels:
 
         assert detector._loaded is False
 
+    def test_corrupt_artifact_does_not_raise_from_constructor(self, tmp_path):
+        """A bad pickle disables the ML layer, not the whole detector."""
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=ValueError("corrupt artifact"),
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
+
+class TestMLEnsembleResilience:
+    def _detector(self):
+        detector = MLAnomalyDetector.__new__(MLAnomalyDetector)
+        detector._loaded = True
+        detector._scaler = None
+        detector._if_feature_indices = None
+        detector._if_unknown_threshold = -0.5
+        detector._iso = MagicMock()
+        detector._clf = MagicMock()
+        detector._le = MagicMock()
+        detector._is_active = MagicMock(return_value=False)
+        detector._save_anomaly = MagicMock()
+        return detector
+
+    def test_one_entity_inference_error_does_not_abort_others(self):
+        detector = self._detector()
+        detector._iso.predict.side_effect = [RuntimeError("boom"), np.array([-1])]
+        detector._iso.score_samples.return_value = np.array([-0.9])
+        detector._clf.predict_proba.return_value = np.array([[0.1, 0.9]])
+        detector._le.inverse_transform.return_value = np.array(["A1"])
+
+        groups = {"ATM-A": [{}, {}, {}], "ATM-B": [{}, {}, {}]}
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.extract_features",
+            return_value=np.ones(FEATURE_COUNT),
+        ):
+            saved, detections = detector._run_ml_ensemble(groups, in_warmup=False)
+
+        assert saved == 1
+        assert detections == {("A1", "ATM-B")}
+        detector._save_anomaly.assert_called_once()
+
+    def test_non_finite_features_skip_entity(self):
+        detector = self._detector()
+        groups = {"ATM-A": [{}, {}, {}]}
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.extract_features",
+            return_value=np.full(FEATURE_COUNT, np.inf),
+        ):
+            saved, detections = detector._run_ml_ensemble(groups, in_warmup=False)
+
+        assert saved == 0
+        assert detections == set()
+        detector._iso.predict.assert_not_called()
+
 
 class TestQueryWindow:
     def test_queries_and_returns_tuple(self):
