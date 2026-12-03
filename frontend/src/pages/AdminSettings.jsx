@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth } from "../auth/useAuth";
 
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -14,7 +13,6 @@ import { formatUKDateTime } from "../lib/utils";
 const RETENTION_OPTIONS = [1, 7, 30, 60, 90, 365];
 
 function AdminSettings() {
-  const { token: jwt } = useAuth();
   const [retentionDays, setRetentionDays] = useState(7);
   const [retentionUpdatedAt, setRetentionUpdatedAt] = useState(null);
   const [savingRetention, setSavingRetention] = useState(false);
@@ -43,7 +41,7 @@ function AdminSettings() {
     let cancelled = false;
     async function loadRetention() {
       try {
-        const res = await fetch("/api/admin/retention", { headers: { Authorization: `Bearer ${jwt}` }});
+        const res = await fetch("/api/admin/retention", { credentials: "include" });
         const data = await res.json();
         if (!cancelled && res.ok) {
           setRetentionDays(data.retention_days);
@@ -56,7 +54,7 @@ function AdminSettings() {
     async function loadErrors() {
       try {
         const res = await fetch(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=0`, {
-          headers: { Authorization: `Bearer ${jwt}` },
+          credentials: "include",
         });
         const data = await res.json();
         if (!cancelled && res.ok) {
@@ -73,11 +71,11 @@ function AdminSettings() {
     loadRetention();
     loadErrors();
     return () => { cancelled = true; };
-  }, [jwt]);
+  }, []);
 
   const loadRetention = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/retention", { headers: { Authorization: `Bearer ${jwt}` }});
+      const res = await fetch("/api/admin/retention", { credentials: "include" });
       const data = await res.json();
       if (res.ok) {
         setRetentionDays(data.retention_days);
@@ -86,14 +84,14 @@ function AdminSettings() {
     } catch {
       console.error("Failed to load retention");
     }
-  }, [jwt]);
+  }, []);
 
   const loadIngestionErrors = async (page) => {
     setIngestionLoading(true);
     const offset = (page - 1) * INGESTION_PER_PAGE;
     try {
       const res = await fetch(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=${offset}`, {
-        headers: { Authorization: `Bearer ${jwt}` },
+        credentials: "include",
       });
       const data = await res.json();
       if (res.ok) {
@@ -113,7 +111,7 @@ function AdminSettings() {
     try {
       const res = await fetch("/api/admin/ingestion-errors", {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${jwt}` },
+        credentials: "include",
       });
       const data = await res.json();
       if (res.ok) {
@@ -132,7 +130,7 @@ function AdminSettings() {
     try {
       const res = await fetch("/api/admin/retention", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+        headers: { "Content-Type": "application/json" }, credentials: "include",
         body: JSON.stringify({ days: retentionDays }),
       });
       if (res.ok) {
@@ -156,7 +154,7 @@ function AdminSettings() {
     try {
       const res = await fetch("/api/admin/cleanup/run", {
         method: "POST",
-        headers: { Authorization: `Bearer ${jwt}` },
+        credentials: "include",
       });
       const data = await res.json();
       if (res.ok) {
@@ -179,7 +177,7 @@ function AdminSettings() {
     try {
       const res = await fetch("/api/admin/cleanup/wipe", {
         method: "POST",
-        headers: { Authorization: `Bearer ${jwt}` },
+        credentials: "include",
       });
       const data = await res.json();
       if (res.ok) {
@@ -209,7 +207,7 @@ function AdminSettings() {
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+        headers: { "Content-Type": "application/json" }, credentials: "include",
         body: JSON.stringify({ username: cUsername, password: cPassword, confirm_password: cPasswordConfirm, role: cRole }),
       });
       const data = await res.json();

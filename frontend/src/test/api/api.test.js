@@ -17,11 +17,10 @@ describe("API Client", () => {
       expect(getAuthHeaders()).toEqual({});
     });
 
-    it("returns Authorization header when token exists", async () => {
+    it("never returns an Authorization header (cookie auth)", async () => {
       window.localStorage.setItem("jwt", "test-token");
       const { getAuthHeaders } = await import("../../api/api");
-      const headers = getAuthHeaders();
-      expect(headers).toEqual({ Authorization: "Bearer test-token" });
+      expect(getAuthHeaders()).toEqual({});
     });
   });
 
@@ -44,7 +43,6 @@ describe("API Client", () => {
         ok: true,
         json: () => Promise.resolve([]),
       });
-      window.localStorage.setItem("jwt", "t");
       const { fetchAnomalies } = await import("../../api/api");
       await fetchAnomalies(1, 24, "severity", "ML_ENSEMBLE", 1, "ATM-001", "A1", "CRITICAL", "atm");
 

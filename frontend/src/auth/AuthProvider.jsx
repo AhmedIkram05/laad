@@ -12,10 +12,11 @@ import { AuthContext } from "./useAuth";
 const API_BASE_URL = "";
 
 export function AuthProvider({ children }) {
-    // Legacy localStorage token kept as fallback; httpOnly cookie is primary.
-    const [token, setToken] = useState(() => localStorage.getItem("jwt") || null);
+    // The backend sets an HttpOnly cookie; the client never stores the JWT.
+    // sessionVersion re-runs /auth/me after a successful login.
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [sessionVersion, setSessionVersion] = useState(0);
 
     useEffect(() => {
         let mounted = true;
@@ -25,15 +26,9 @@ export function AuthProvider({ children }) {
             try {
                 const res = await fetch(`${API_BASE_URL}/auth/me`, {
                     credentials: "include",
-                    ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
                 });
-
                 if (!res.ok) {
-                    localStorage.removeItem("jwt");
-                    if (mounted) {
-                        setToken(null);
-                        setUser(null);
-                    }
+                    if (mounted) setUser(null);
                 } else {
                     const data = await res.json();
                     if (mounted) setUser(data);
@@ -49,12 +44,13 @@ export function AuthProvider({ children }) {
         return () => {
             mounted = false;
         };
-    }, [token]);
+    }, [sessionVersion]);
 
-    const login = (newToken) => {
-        if (newToken) localStorage.setItem("jwt", newToken);
-        setLoading(true); // Prevent ProtectedRoute from redirecting before /auth/me resolves
-        setToken(newToken || null);
+    const login = () => {
+        // The login response already set the HttpOnly cookie. Bumping the
+        // version re-runs /auth/me so ProtectedRoute waits for the real user.
+        setLoading(true);
+        setSessionVersion((v) => v + 1);
     };
 
     const logout = async () => {
@@ -62,18 +58,16 @@ export function AuthProvider({ children }) {
             await fetch(`${API_BASE_URL}/auth/logout`, {
                 method: "POST",
                 credentials: "include",
-                ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
             });
         } catch {
-            // Clear local state even if the server call fails
+            // Clear local state even if the server call fails.
         }
-        localStorage.removeItem("jwt");
-        setToken(null);
         setUser(null);
+        setLoading(false);
     };
 
     return (
-        <AuthContext.Provider value={{ token, user, loading, login, logout }}>
+        <AuthContext.Provider value={{ user, loading, login, logout }}>
             {children}
         </AuthContext.Provider>
     );

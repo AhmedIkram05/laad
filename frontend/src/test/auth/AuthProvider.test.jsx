@@ -1,13 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { AuthProvider } from "../../auth/AuthProvider";
 import { useAuth } from "../../auth/useAuth";
 
-function TestConsumer({ label = "ctx" }) {
+function TestConsumer() {
   const auth = useAuth();
   return (
     <div>
-      <div data-testid={label}>{auth.token ? "has-token" : "no-token"}</div>
       <div data-testid="user">{auth.user ? JSON.stringify(auth.user) : "null"}</div>
       <div data-testid="loading">{String(auth.loading)}</div>
     </div>
@@ -28,25 +27,7 @@ describe("AuthProvider", () => {
     window.localStorage.clear();
   });
 
-  it("provides auth context to children", async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ username: "admin", role: "admin" }),
-    });
-    renderWithAuth();
-    expect(await screen.findByTestId("ctx")).toBeDefined();
-  });
-
-  it("starts with no token when localStorage is empty", async () => {
-    global.fetch = vi.fn();
-    renderWithAuth();
-    await screen.findByTestId("ctx");
-
-    expect(screen.getByTestId("user").textContent).toBe("null");
-  });
-
-  it("calls /auth/me when token exists in localStorage", async () => {
-    window.localStorage.setItem("jwt", "test-token");
+  it("loads the session from the HttpOnly cookie on mount", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({ username: "admin", role: "admin" }),
@@ -54,30 +35,34 @@ describe("AuthProvider", () => {
 
     renderWithAuth();
 
-    await screen.findByTestId("ctx");
+    await waitFor(() =>
+      expect(screen.getByTestId("user").textContent).toContain("admin")
+    );
     expect(global.fetch).toHaveBeenCalledWith(
       expect.stringContaining("/auth/me"),
-      expect.objectContaining({
-        headers: { Authorization: "Bearer test-token" },
-      })
+      expect.objectContaining({ credentials: "include" })
     );
   });
 
-  it("clears token on /auth/me failure", async () => {
-    window.localStorage.setItem("jwt", "bad-token");
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-    });
+  it("shows no user when /auth/me rejects the session", async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 401 });
 
     renderWithAuth();
 
-    await screen.findByTestId("ctx");
-    expect(window.localStorage.getItem("jwt")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("false"));
+    expect(screen.getByTestId("user").textContent).toBe("null");
   });
 
-  it("sets loading true initially when token exists", async () => {
-    window.localStorage.setItem("jwt", "some-token");
+  it("clears loading on a network error", async () => {
+    global.fetch = vi.fn().mockRejectedValue(new Error("down"));
+
+    renderWithAuth();
+
+    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("false"));
+    expect(screen.getByTestId("user").textContent).toBe("null");
+  });
+
+  it("never persists a JWT in localStorage", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({ username: "admin" }),
@@ -85,9 +70,7 @@ describe("AuthProvider", () => {
 
     renderWithAuth();
 
-    const loading = await screen.findByTestId("loading");
-    await vi.waitFor(() => {
-      expect(loading.textContent).toBe("false");
-    });
+    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("false"));
+    expect(window.localStorage.getItem("jwt")).toBeNull();
   });
 });

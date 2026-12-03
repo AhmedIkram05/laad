@@ -33,7 +33,6 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { Button } from "../components/ui/button";
-import { getAuthHeaders } from "../api/api";
 import { toast } from "sonner";
 
 ChartJS.register(
@@ -223,16 +222,16 @@ function Analytics() {
         }
 
         const [realtimeRes, eventsRes, metricsRes, metricsListRes] = await Promise.all([
-          fetch(`/api/insights/stats/realtime?hours=${timeRange.value}`, { headers: getAuthHeaders(), signal: controller.signal }),
+          fetch(`/api/insights/stats/realtime?hours=${timeRange.value}`, { credentials: "include", signal: controller.signal }),
           fetch(
             `/api/insights/events?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${selectedEventSources.join(",")}`,
-            { headers: getAuthHeaders(), signal: controller.signal }
+            { credentials: "include", signal: controller.signal }
           ),
           fetch(
             `/api/insights/metrics?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${selectedMetricSources.join(",")}`,
-            { headers: getAuthHeaders(), signal: controller.signal }
+            { credentials: "include", signal: controller.signal }
           ),
-          fetch("/api/insights/metrics/list", { headers: getAuthHeaders(), signal: controller.signal }),
+          fetch("/api/insights/metrics/list", { credentials: "include", signal: controller.signal }),
         ]);
 
         if (ignore) return;
