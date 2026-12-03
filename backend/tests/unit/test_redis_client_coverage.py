@@ -4,6 +4,21 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_redis_state():
+    from backend.src.cache import redis_client
+
+    redis_client._redis_client = None
+    redis_client._redis_connection_pool = None
+    redis_client._unavailable_until = 0.0
+    yield
+    redis_client._redis_client = None
+    redis_client._redis_connection_pool = None
+    redis_client._unavailable_until = 0.0
+
 
 class TestLoadRedisConfigInvalidDb:
     """Test _load_redis_config with invalid REDIS_DB values."""
@@ -398,3 +413,60 @@ class TestGetRedisClientPoolAlreadyInitialized:
         get_redis_client()
 
         mock_redis_class.assert_called_once_with(connection_pool=existing_pool)
+
+
+class TestRedisCircuitBreaker:
+    """A failed ping must fail fast for the cooldown window."""
+
+    @patch("backend.src.cache.redis_client.redis.ConnectionPool")
+    @patch("backend.src.cache.redis_client.redis.Redis")
+    def test_failure_skips_reconnect_during_cooldown(
+        self, mock_redis_class, mock_pool_class, monkeypatch
+    ):
+        from backend.src.cache import redis_client as mod
+
+        now = [100.0]
+        monkeypatch.setattr(
+            "backend.src.cache.redis_client.time.monotonic", lambda: now[0]
+        )
+        mock_instance = MagicMock()
+        mock_instance.ping.side_effect = ConnectionError("down")
+        mock_redis_class.return_value = mock_instance
+        mock_pool_class.return_value = MagicMock()
+
+        assert mod.get_redis_client() is None
+        assert mock_pool_class.call_count == 1
+
+        # Within the 5s cooldown: no new pool, no new 2s connect attempt.
+        now[0] = 101.0
+        assert mod.get_redis_client() is None
+        assert mock_pool_class.call_count == 1
+
+    @patch("backend.src.cache.redis_client.redis.ConnectionPool")
+    @patch("backend.src.cache.redis_client.redis.Redis")
+    def test_retries_after_cooldown(
+        self, mock_redis_class, mock_pool_class, monkeypatch
+    ):
+        from backend.src.cache import redis_client as mod
+
+        now = [100.0]
+        monkeypatch.setattr(
+            "backend.src.cache.redis_client.time.monotonic", lambda: now[0]
+        )
+        failing = MagicMock()
+        failing.ping.side_effect = ConnectionError("down")
+        healthy = MagicMock()
+        mock_redis_class.side_effect = [failing, healthy]
+        mock_pool_class.return_value = MagicMock()
+
+        assert mod.get_redis_client() is None
+        now[0] = 106.0
+        assert mod.get_redis_client() is healthy
+        assert mock_pool_class.call_count == 2
+
+    def test_reset_clears_the_cooldown(self):
+        from backend.src.cache import redis_client as mod
+
+        mod._unavailable_until = 9999999999.0
+        mod.reset_redis_client()
+        assert mod._unavailable_until == 0.0
