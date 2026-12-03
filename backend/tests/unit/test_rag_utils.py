@@ -116,6 +116,8 @@ class TestClassifyQueryType:
 
     def test_sum_of_is_stats(self):
         assert classify_query_type("sum of errors today") == QueryType.STATS
+        assert classify_query_type("what is the sum") == QueryType.STATS
+        assert classify_query_type("sum errors") == QueryType.STATS
 
     def test_stats_keywords_number_of(self):
         assert classify_query_type("number of critical issues") == QueryType.STATS

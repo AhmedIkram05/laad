@@ -162,6 +162,10 @@ def classify_query_type(query: str) -> QueryType:
         "problem with",
     ]
 
+    # sum catches "what is the sum" without matching "summary"/"assume".
+    if re.search(r"\bsum\b", query_lower):
+        return QueryType.STATS
+
     for kw in stats_keywords:
         if kw in query_lower:
             return QueryType.STATS
