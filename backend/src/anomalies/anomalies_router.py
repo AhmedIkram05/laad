@@ -2,6 +2,7 @@
 
 Endpoints:
     GET   /anomalies                    — paginated, filterable anomaly list (supports grouping)
+    GET   /anomalies/{id}               — fetch one anomaly by id (detail page identity)
     PATCH /anomalies/{id}/resolve       — mark anomaly inactive
     PATCH /anomalies/{id}/star          — toggle starred
 """
@@ -448,6 +449,26 @@ def listAnomalies(
     }
     _cache_result(cache_params, result)
     return result
+
+
+@router.get("/{anomalyId}")
+def getAnomaly(
+    anomalyId: int,
+    currentUser: dict = Depends(get_current_user),
+    conn=Depends(get_db_connection),
+):
+    """Return one anomaly by id.
+
+    The detail page must be able to resolve the exact record an operator
+    clicked; selecting the first row of a type is ambiguous when several ATMs
+    share that type.
+    """
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute("SELECT * FROM anomalies WHERE id = %s", (anomalyId,))
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Anomaly not found")
+    return dict(row)
 
 
 @router.patch("/{anomalyId}/resolve")

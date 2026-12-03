@@ -259,3 +259,51 @@ def test_star_toggle():
     finally:
         app.dependency_overrides.clear()
         release_conn(conn)
+
+
+def test_get_anomaly_by_id_returns_exact_record_and_404():
+    conn = _setup_client_and_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO anomalies
+                (detected_at, anomaly_type, atm_id, severity, title,
+                 explanation, recommended_action, sources_involved, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    datetime.now(timezone.utc),
+                    "A1",
+                    None,
+                    "HIGH",
+                    "Exact record",
+                    "explain",
+                    "act",
+                    Json(["ATM_APP"]),
+                    1,
+                ),
+            )
+            anomaly_id = cur.fetchone()[0]
+        conn.commit()
+
+        with TestClient(app) as client:
+            unauthenticated = client.get(f"/anomalies/{anomaly_id}")
+            assert unauthenticated.status_code == 401
+
+            login = client.post(
+                "/auth/login", data={"username": "admin", "password": "admin"}
+            )
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            detail = client.get(f"/anomalies/{anomaly_id}", headers=headers)
+            assert detail.status_code == 200
+            assert detail.json()["id"] == anomaly_id
+            assert detail.json()["title"] == "Exact record"
+
+            missing = client.get("/anomalies/999999999", headers=headers)
+            assert missing.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+        release_conn(conn)
