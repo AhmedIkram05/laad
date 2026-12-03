@@ -49,7 +49,13 @@ def _load_adapter_with_fakes():
         if k not in saved:
             saved[k] = None  # marker: did not exist
 
-    calls = {"create_connected": 0, "http_client": 0, "sessions": 0, "converted": 0}
+    calls = {
+        "create_connected": 0,
+        "http_client": 0,
+        "sessions": 0,
+        "converted": 0,
+        "kwargs": {},
+    }
 
     class FakeTool:
         def __init__(self, name):
@@ -84,8 +90,9 @@ def _load_adapter_with_fakes():
         async def __aexit__(self, *a):
             return False
 
-    def fake_http_client(url):
+    def fake_http_client(url, **kwargs):
         assert url  # URL branch only called with non-empty url
+        calls["kwargs"] = kwargs
         return FakeHttpCM()
 
     class FakeMemCM:
@@ -192,12 +199,24 @@ class TestAdapter:
 
     def test_url_branch(self, adapter_mod, monkeypatch):
         mod, calls = adapter_mod
+        monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
         monkeypatch.setenv("MCP_SERVER_URL", "http://mcp:8001/mcp")
         tools = asyncio.run(mod.get_langchain_tools())
         assert len(tools) == 2
         assert calls["http_client"] == 1
         assert calls["sessions"] == 1
         assert calls["create_connected"] == 0
+        assert calls["kwargs"].get("http_client") is None
+
+    def test_url_branch_sends_bearer_token(self, adapter_mod, monkeypatch):
+        mod, calls = adapter_mod
+        monkeypatch.setenv("MCP_SERVER_URL", "http://mcp:8001/mcp")
+        monkeypatch.setenv("MCP_AUTH_TOKEN", "shared-secret")
+        asyncio.run(mod.get_langchain_tools())
+        client = calls["kwargs"]["http_client"]
+        assert client is not None
+        assert client.headers["authorization"] == "Bearer shared-secret"
+        asyncio.run(client.aclose())
 
     def test_reset_drops_cache(self, adapter_mod, monkeypatch):
         mod, calls = adapter_mod
@@ -275,9 +294,16 @@ class TestServer:
     def test_main_http(self, monkeypatch):
         mod, instances, restore = _load_server_with_fakes([])
         try:
+            fake_uvicorn = types.ModuleType("uvicorn")
+            fake_uvicorn.run = MagicMock()
+            monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+            monkeypatch.setattr(mod, "create_app", lambda: "app")
             monkeypatch.setattr(sys, "argv", ["server", "--transport", "http"])
             mod.main()
-            assert instances[0].run_kwargs == {"transport": "streamable-http"}
+            fake_uvicorn.run.assert_called_once_with(
+                "app", host="0.0.0.0", port=8001, log_level="info"
+            )
+            assert instances[0].run_kwargs is None
         finally:
             restore()
 
@@ -293,9 +319,13 @@ class TestServer:
     def test_main_default_is_http(self, monkeypatch):
         mod, instances, restore = _load_server_with_fakes([])
         try:
+            fake_uvicorn = types.ModuleType("uvicorn")
+            fake_uvicorn.run = MagicMock()
+            monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+            monkeypatch.setattr(mod, "create_app", lambda: "app")
             monkeypatch.setattr(sys, "argv", ["server"])
             mod.main()
-            assert instances[0].run_kwargs == {"transport": "streamable-http"}
+            fake_uvicorn.run.assert_called_once()
         finally:
             restore()
 
