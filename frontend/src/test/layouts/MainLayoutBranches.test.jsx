@@ -47,6 +47,19 @@ describe("MainLayout branches", () => {
     expect(main.className).toContain("ml-16");
   });
 
+  it("falls back to expanded when stored state is corrupt", async () => {
+    window.localStorage.setItem("sidebar-collapsed", "{not-json");
+    await renderLayout();
+    expect(screen.getByTestId("sidebar").textContent).toContain("false");
+    expect(window.localStorage.getItem("sidebar-collapsed")).toBe("false");
+  });
+
+  it("rejects non-boolean JSON values", async () => {
+    window.localStorage.setItem("sidebar-collapsed", "1");
+    await renderLayout();
+    expect(screen.getByTestId("sidebar").textContent).toContain("false");
+  });
+
   it("applies expanded margin when not collapsed", async () => {
     window.localStorage.setItem("sidebar-collapsed", "false");
     await renderLayout();
