@@ -2,7 +2,7 @@ import { useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Star, CheckCircle, Circle } from "lucide-react";
 import { toast } from "sonner";
-import { fetchAnomalies, fetchDetailedAnalysis, toggleComplete, toggleStar } from "../api/api";
+import { fetchAnomalyById, fetchAnomalies, fetchDetailedAnalysis, toggleComplete, toggleStar } from "../api/api";
 import BackButton from "../components/BackButton";
 import { Skeleton } from "../components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
@@ -18,7 +18,7 @@ const severityColors = {
 };
 
 function AnomalyData() {
-  const { anomaly_type } = useParams();
+  const { anomaly_type, id } = useParams();
   const [data, setData] = useState(null);
   const [isCompleted, setIsCompleted] = useState(true);
   const [isStarred, setIsStarred] = useState(false);
@@ -49,25 +49,36 @@ function AnomalyData() {
 
   useEffect(() => {
     const load = async () => {
+      setLoaded(false);
+      setData(null);
+      setDbAnomaly(null);
       try {
         const [analysisRes, anomaliesRes] = await Promise.all([
           fetchDetailedAnalysis(anomaly_type),
-          fetchAnomalies(),
+          id ? fetchAnomalyById(id) : fetchAnomalies(null),
         ]);
 
-        const analysis = analysisRes.data.find(
-          (item) => item.Anomaly === anomaly_type
-        ) || analysisRes.data[0];
+        // Never fall back to another type's analysis: showing the wrong root
+        // cause is worse than showing "no analysis available".
+        const analysis =
+          (analysisRes?.data || []).find(
+            (item) => item.Anomaly === anomaly_type
+          ) || null;
 
-        const matchedAnomaly = anomaliesRes.data.find(
-          (a) => a.anomaly_type === anomaly_type
-        );
+        const matchedAnomaly = id
+          ? anomaliesRes
+          : (anomaliesRes?.data || []).find(
+              (a) => a.anomaly_type === anomaly_type
+            );
 
         if (analysis) setData(analysis);
         if (matchedAnomaly) {
           setIsStarred(matchedAnomaly.is_starred === 1);
           setIsCompleted(matchedAnomaly.is_active === 0);
           setDbAnomaly(matchedAnomaly);
+        } else {
+          setIsStarred(false);
+          setIsCompleted(true);
         }
       } catch (err) {
         console.error("Failed to fetch data", err);
@@ -77,7 +88,7 @@ function AnomalyData() {
     };
 
     load();
-  }, [anomaly_type]);
+  }, [anomaly_type, id]);
 
   if (!data && !loaded) return (
     <div className="space-y-4 p-4">
