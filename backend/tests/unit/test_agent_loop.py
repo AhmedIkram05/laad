@@ -325,3 +325,27 @@ class TestCapsAndConfig:
             result = _run(run_agent_query("q"))
         assert "error" in result
         assert result["answer"] == "I encountered an error processing your request."
+
+
+class TestRenderRow:
+    def test_includes_structured_evidence_fields(self):
+        from backend.src.rag.agent import _render_row
+
+        rendered = _render_row(
+            {
+                "atm_id": "ATM-GB-0001",
+                "description": "Card reader offline",
+                "kind": "event",
+                "groups": [{"key": "A1", "count": 2}],
+                "sample_count": 4,
+                "anomaly_count": 2,
+                "avg_confidence": 0.87,
+            },
+            "get_machine_history",
+        )
+
+        assert "description=Card reader offline" in rendered
+        assert "groups=" in rendered
+        assert "sample_count=4" in rendered
+        assert "anomaly_count=2" in rendered
+        assert "avg_confidence=0.87" in rendered
