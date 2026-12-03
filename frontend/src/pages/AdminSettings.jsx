@@ -9,6 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Trash2, Save, UserPlus, RefreshCw, AlertCircle, Eye, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import { formatUKDateTime } from "../lib/utils";
+import { notifyAuthExpired } from "../api/api";
 
 const RETENTION_OPTIONS = [1, 7, 30, 60, 90, 365];
 
@@ -42,6 +43,7 @@ function AdminSettings() {
     async function loadRetention() {
       try {
         const res = await fetch("/api/admin/retention", { credentials: "include" });
+        if (res.status === 401) { notifyAuthExpired(); return; }
         const data = await res.json();
         if (!cancelled && res.ok) {
           setRetentionDays(data.retention_days);
@@ -56,6 +58,7 @@ function AdminSettings() {
         const res = await fetch(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=0`, {
           credentials: "include",
         });
+        if (res.status === 401) { notifyAuthExpired(); return; }
         const data = await res.json();
         if (!cancelled && res.ok) {
           setIngestionErrors(data.data || []);
@@ -76,6 +79,7 @@ function AdminSettings() {
   const loadRetention = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/retention", { credentials: "include" });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       const data = await res.json();
       if (res.ok) {
         setRetentionDays(data.retention_days);
@@ -93,6 +97,7 @@ function AdminSettings() {
       const res = await fetch(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=${offset}`, {
         credentials: "include",
       });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       const data = await res.json();
       if (res.ok) {
         setIngestionErrors(data.data || []);
@@ -113,6 +118,7 @@ function AdminSettings() {
         method: "DELETE",
         credentials: "include",
       });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       const data = await res.json();
       if (res.ok) {
         toast.success(`Cleared ${data.deleted} ingestion errors`);
@@ -133,6 +139,7 @@ function AdminSettings() {
         headers: { "Content-Type": "application/json" }, credentials: "include",
         body: JSON.stringify({ days: retentionDays }),
       });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       if (res.ok) {
         toast.success("Retention settings saved");
         await loadRetention();
@@ -156,6 +163,7 @@ function AdminSettings() {
         method: "POST",
         credentials: "include",
       });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       const data = await res.json();
       if (res.ok) {
         setRetentionCleanupResult(data);
@@ -179,6 +187,7 @@ function AdminSettings() {
         method: "POST",
         credentials: "include",
       });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       const data = await res.json();
       if (res.ok) {
         setCleanupResult(data);
@@ -210,6 +219,7 @@ function AdminSettings() {
         headers: { "Content-Type": "application/json" }, credentials: "include",
         body: JSON.stringify({ username: cUsername, password: cPassword, confirm_password: cPasswordConfirm, role: cRole }),
       });
+      if (res.status === 401) { notifyAuthExpired(); return; }
       const data = await res.json();
       if (res.ok) {
         setCreateMsg(`Created user ${data.username} (${data.role})`);

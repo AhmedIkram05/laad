@@ -7,7 +7,11 @@
 /* External Libraries */
 import React, { useEffect, useState } from "react";
 import { AuthContext } from "./useAuth";
-import { AUTH_EXPIRED_EVENT } from "../api/api";
+import {
+    AUTH_EXPIRED_EVENT,
+    beginAuthSession,
+    getAuthEpoch,
+} from "../api/api";
 
 // All API calls use relative paths — CloudFront proxies /auth/* to the ALB
 const API_BASE_URL = "";
@@ -22,11 +26,14 @@ export function AuthProvider({ children }) {
     useEffect(() => {
         let mounted = true;
 
-        const handleExpired = () => {
-            if (mounted) {
-                setUser(null);
-                setLoading(false);
+        const handleExpired = (event) => {
+            const eventEpoch = event?.detail?.epoch;
+            if (eventEpoch !== undefined && eventEpoch !== getAuthEpoch()) {
+                return;
             }
+            // Do not touch loading: an in-flight /auth/me owns that flag and
+            // must be allowed to confirm a newly established session.
+            if (mounted) setUser(null);
         };
         window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
 
@@ -59,11 +66,13 @@ export function AuthProvider({ children }) {
     const login = () => {
         // The login response already set the HttpOnly cookie. Bumping the
         // version re-runs /auth/me so ProtectedRoute waits for the real user.
+        beginAuthSession();
         setLoading(true);
         setSessionVersion((v) => v + 1);
     };
 
     const logout = async () => {
+        beginAuthSession();
         try {
             await fetch(`${API_BASE_URL}/auth/logout`, {
                 method: "POST",
