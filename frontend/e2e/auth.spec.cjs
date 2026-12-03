@@ -1,13 +1,14 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
+const { ADMIN_USERNAME, ADMIN_PASSWORD } = require("./helpers.cjs");
 
 test.describe("Authentication", () => {
   test("successful login redirects to dashboard", async ({ page }) => {
     await page.goto("/login");
 
     // Fill in login form
-    await page.fill("#username", "admin");
-    await page.fill("#password", "admin");
+    await page.fill("#username", ADMIN_USERNAME);
+    await page.fill("#password", ADMIN_PASSWORD);
 
     // Click sign in button
     await page.click("button[type=submit]");
@@ -24,7 +25,7 @@ test.describe("Authentication", () => {
     await page.goto("/login");
 
     // Fill in login form with bad password
-    await page.fill("#username", "admin");
+    await page.fill("#username", ADMIN_USERNAME);
     await page.fill("#password", "wrongpassword");
 
     // Click sign in
