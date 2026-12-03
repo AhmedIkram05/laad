@@ -35,11 +35,11 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
         # not each construct a pool (the loser leaks its connections).
         with _pool_lock:
             if _pool is None:
-                # Each uvicorn worker owns one pool. Keep the per-worker cap
-                # modest so 4 workers plus the generator/consumer do not
-                # exceed PostgreSQL's default max_connections.
+                # Each process owns one pool. With 4 uvicorn workers plus the
+                # consumer, generator, and MCP server, 10 each keeps the
+                # worst case at 70 connections (< PostgreSQL's default 100).
                 minconn = _pool_limit("DB_POOL_MIN", 2)
-                maxconn = _pool_limit("DB_POOL_MAX", 15)
+                maxconn = _pool_limit("DB_POOL_MAX", 10)
                 if maxconn < minconn:
                     maxconn = minconn
                 _pool = psycopg2.pool.ThreadedConnectionPool(

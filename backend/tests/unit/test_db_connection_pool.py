@@ -44,6 +44,20 @@ def test_pool_limits_are_env_tunable(monkeypatch):
     assert kwargs["maxconn"] == 12
 
 
+def test_pool_max_is_clamped_up_to_min(monkeypatch):
+    with (
+        patch.object(conn_mod, "_pool", None),
+        patch.object(conn_mod.psycopg2.pool, "ThreadedConnectionPool") as pool_cls,
+    ):
+        monkeypatch.setenv("DB_POOL_MIN", "20")
+        monkeypatch.setenv("DB_POOL_MAX", "5")
+        _get_pool()
+
+    _, kwargs = pool_cls.call_args
+    assert kwargs["minconn"] == 20
+    assert kwargs["maxconn"] == 20
+
+
 def test_invalid_pool_limits_fall_back(monkeypatch):
     with (
         patch.object(conn_mod, "_pool", None),
@@ -55,4 +69,4 @@ def test_invalid_pool_limits_fall_back(monkeypatch):
 
     _, kwargs = pool_cls.call_args
     assert kwargs["minconn"] == 2
-    assert kwargs["maxconn"] == 15
+    assert kwargs["maxconn"] == 10

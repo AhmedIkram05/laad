@@ -77,16 +77,14 @@
 
 ## Database Connection Pool
 
-| Parameter | Value |
-|---|---|
-| Pool type | `ThreadedConnectionPool` |
-| minconn | 5 |
-| maxconn | 50 |
-| Retry attempts | 3 |
-| Backoff | Exponential (100ms → 200ms) |
-| Cursor type | `RealDictCursor` |
+| Parameter | Value | Description |
+|---|---|---|
+| Pool type | `ThreadedConnectionPool` | Thread-safe lazy pool |
 | `DB_POOL_MIN` | 2 | Minimum PostgreSQL connections per process |
-| `DB_POOL_MAX` | 15 | Maximum PostgreSQL connections per process (uvicorn runs 4 workers) |
+| `DB_POOL_MAX` | 10 | Maximum connections per process (4 workers + 3 services = 70 worst case) |
+| Retry attempts | 3 | Pool-exhaustion retries |
+| Backoff | Exponential (100ms → 200ms) | Retry delay |
+| Cursor type | `RealDictCursor` | Dict-shaped rows |
 
 ## ML Inference
 

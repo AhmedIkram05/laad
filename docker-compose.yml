@@ -153,6 +153,8 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - DB_POOL_MIN=${DB_POOL_MIN:-2}
+      - DB_POOL_MAX=${DB_POOL_MAX:-10}
       - MLFLOW_TRACKING_URI=http://mlflow:5000
       - GIT_COMMIT_SHA=${GIT_COMMIT_SHA:-}
       - REDIS_HOST=${REDIS_HOST:-redis}
@@ -191,6 +193,8 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - DB_POOL_MIN=${DB_POOL_MIN:-2}
+      - DB_POOL_MAX=${DB_POOL_MAX:-10}
       # Required: compose refuses to start without a real secret. Generate
       # one with: python -c "import secrets; print(secrets.token_hex(32))"
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set (see .env.example)}
@@ -273,6 +277,8 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - DB_POOL_MIN=${DB_POOL_MIN:-2}
+      - DB_POOL_MAX=${DB_POOL_MAX:-10}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
       - OTEL_SERVICE_NAME=atm-mcp
@@ -313,6 +319,8 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - DB_POOL_MIN=${DB_POOL_MIN:-2}
+      - DB_POOL_MAX=${DB_POOL_MAX:-10}
       - OTEL_SERVICE_NAME=atm-generator
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
       # OpenLLMetry emits gen_ai.task.input/output with full prompts/tool

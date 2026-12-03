@@ -466,8 +466,8 @@ FULL OUTER JOIN metrics m ON e.atm_id = m.entity_id
 
 | Parameter | Value | Purpose |
 | --- | --- | --- |
-| `minconn` | 5 | Keep 5 connections warm for low-latency API responses |
-| `maxconn` | 50 | Upper bound - each consumer poll (up to 500 records) may need 5+ connections for parallel writes |
+| `DB_POOL_MIN` | 2 | Keep 2 connections warm for low-latency API responses |
+| `DB_POOL_MAX` | 10 | Per-process upper bound; 4 workers + consumer + generator + MCP = 70 worst case |
 | `retry_backoff` | 3 retries, exponential | Covers transient RDS failover, load spikes |
 | `PoolClass` | `ThreadedConnectionPool` | Thread-safe - shared by API (4 uvicorn workers) and consumer (single process) via import |
 | `health_check` | `pg_isready` in Docker Compose | Container-level dependency resolution before service starts |
