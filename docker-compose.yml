@@ -207,6 +207,7 @@ services:
       - LLM_API_KEY=${WANDB_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31B-it}
       - MCP_SERVER_URL=http://mcp-server:8001/mcp
+      - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
       - RAG_TOP_K=${RAG_TOP_K:-3}
       - RAG_SAMPLES=${RAG_SAMPLES:-3}
       - RAG_TEMPERATURE=${RAG_TEMPERATURE:-0.6}
@@ -276,6 +277,7 @@ services:
       - REDIS_PORT=${REDIS_PORT:-6379}
       - OTEL_SERVICE_NAME=atm-mcp
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+      - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
       # OpenLLMetry emits gen_ai.task.input/output with full prompts/tool
       # outputs by default — plan §7 forbids bodies in spans (ADR-0002 paths,
       # honest attributes only).
@@ -414,6 +416,7 @@ services:
       - LLM_API_KEY=${WANDB_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31B-it}
       - MCP_SERVER_URL=http://mcp-server:8001/mcp
+      - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
       - RAG_TOP_K=${RAG_TOP_K:-3}
       - RAG_SAMPLES=${RAG_SAMPLES:-3}
       - RAG_TEMPERATURE=${RAG_TEMPERATURE:-0.6}
