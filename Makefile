@@ -123,7 +123,7 @@ test-backend:
 	docker compose --profile test up -d postgres_test
 	@echo "==> Waiting for test services to be ready..."
 	@sleep 8
-	-docker compose run --rm --build pytest
+	docker compose run --rm --build pytest
 	@echo "==> Stopping backend test environment..."
 	-docker compose stop postgres_test backend pytest redis 2>/dev/null; true
 	-docker compose rm -f postgres_test backend pytest redis 2>/dev/null; true
