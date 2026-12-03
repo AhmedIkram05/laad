@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 
+import httpx
 from langchain_mcp_adapters.tools import convert_mcp_tool_to_langchain_tool
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -31,7 +32,13 @@ async def get_langchain_tools() -> list:
         return _shared[1]
     url = os.getenv("MCP_SERVER_URL", "")
     if url:
-        cm = streamable_http_client(url)
+        token = os.getenv("MCP_AUTH_TOKEN", "").strip()
+        http_client = (
+            httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"})
+            if token
+            else None
+        )
+        cm = streamable_http_client(url, http_client=http_client)
         read, write, _ = await cm.__aenter__()
         session = await ClientSession(read, write).__aenter__()
         await session.initialize()
