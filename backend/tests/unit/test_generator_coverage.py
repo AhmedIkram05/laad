@@ -313,14 +313,9 @@ class TestMain:
 
         assert tick_count[0] >= 3
 
-    def test_main_live_loop_handles_tick_exception(self):
-        """Test that the live loop continues after a tick failure.
-
-        Note: the source code has ``backoff = min(60, backoff * 2)`` in the
-        except block, but ``backoff`` is only assigned on the *success* path.
-        So the first tick *must* succeed to initialise ``backoff``; only the
-        second tick can fail.
-        """
+    def test_main_live_loop_handles_first_tick_exception(self):
+        """The backoff must be initialised before the loop, so the first
+        failing tick retries instead of raising UnboundLocalError."""
         import backend.generator.continuous_generator as cg
 
         with self._main_patches(fetchone_result={"count": 5}) as (
@@ -329,17 +324,17 @@ class TestMain:
         ):
             tick_count = [0]
 
-            def succeed_then_fail_then_succeed(*args, **kwargs):
+            def fail_first_then_succeed(*args, **kwargs):
                 tick_count[0] += 1
-                if tick_count[0] == 2:
-                    raise RuntimeError("Second tick fails")
-                if tick_count[0] >= 4:
+                if tick_count[0] == 1:
+                    raise RuntimeError("First tick fails")
+                if tick_count[0] >= 3:
                     cg._shutdown_requested = True
 
             with patch("backend.generator.continuous_generator.BACKFILL_MINUTES", 0):
                 with patch(
                     "backend.generator.continuous_generator.emit_tick",
-                    side_effect=succeed_then_fail_then_succeed,
+                    side_effect=fail_first_then_succeed,
                 ):
                     from backend.generator.continuous_generator import main
 

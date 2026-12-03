@@ -167,6 +167,7 @@ def main() -> None:
 
     log.info("Entering live generation loop...")
     anomaly_last: dict[str, datetime] = {}
+    backoff = TICK_SECONDS
 
     while not _shutdown_requested:
         t = now_utc()
