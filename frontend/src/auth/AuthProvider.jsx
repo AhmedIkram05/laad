@@ -39,9 +39,12 @@ export function AuthProvider({ children }) {
 
         const load = async () => {
             setLoading(true);
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
             try {
                 const res = await fetch(`${API_BASE_URL}/auth/me`, {
                     credentials: "include",
+                    signal: controller.signal,
                 });
                 if (!res.ok) {
                     if (mounted) setUser(null);
@@ -52,6 +55,7 @@ export function AuthProvider({ children }) {
             } catch {
                 if (mounted) setUser(null);
             } finally {
+                clearTimeout(timeout);
                 if (mounted) setLoading(false);
             }
         };
