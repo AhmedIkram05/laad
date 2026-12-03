@@ -85,6 +85,8 @@
 | Retry attempts | 3 |
 | Backoff | Exponential (100ms → 200ms) |
 | Cursor type | `RealDictCursor` |
+| `DB_POOL_MIN` | 2 | Minimum PostgreSQL connections per process |
+| `DB_POOL_MAX` | 15 | Maximum PostgreSQL connections per process (uvicorn runs 4 workers) |
 
 ## ML Inference
 

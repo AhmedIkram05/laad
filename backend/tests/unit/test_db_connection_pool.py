@@ -28,3 +28,31 @@ def test_get_pool_concurrent_calls_share_one_pool():
 
         assert results[0] is results[1]
         assert pool_cls.call_count == 1
+
+
+def test_pool_limits_are_env_tunable(monkeypatch):
+    with (
+        patch.object(conn_mod, "_pool", None),
+        patch.object(conn_mod.psycopg2.pool, "ThreadedConnectionPool") as pool_cls,
+    ):
+        monkeypatch.setenv("DB_POOL_MIN", "3")
+        monkeypatch.setenv("DB_POOL_MAX", "12")
+        _get_pool()
+
+    _, kwargs = pool_cls.call_args
+    assert kwargs["minconn"] == 3
+    assert kwargs["maxconn"] == 12
+
+
+def test_invalid_pool_limits_fall_back(monkeypatch):
+    with (
+        patch.object(conn_mod, "_pool", None),
+        patch.object(conn_mod.psycopg2.pool, "ThreadedConnectionPool") as pool_cls,
+    ):
+        monkeypatch.setenv("DB_POOL_MIN", "nope")
+        monkeypatch.setenv("DB_POOL_MAX", "0")
+        _get_pool()
+
+    _, kwargs = pool_cls.call_args
+    assert kwargs["minconn"] == 2
+    assert kwargs["maxconn"] == 15
