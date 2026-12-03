@@ -31,12 +31,23 @@ def _patch_mlflow():
 
 class TestLoadModels:
     def test_loads_successfully_when_artifacts_exist(self, tmp_path):
+        import json
+
         mock_iso = MagicMock()
         mock_clf = MagicMock()
         mock_le = MagicMock()
         mock_scaler = MagicMock()
         # Must satisfy the stale-artifact feature-count guard in _load_models.
         mock_scaler.n_features_in_ = FEATURE_COUNT
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
 
         with patch(
             "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
@@ -52,6 +63,45 @@ class TestLoadModels:
         assert detector._clf is mock_clf
         assert detector._le is mock_le
         assert detector._scaler is mock_scaler
+
+    def test_window_mismatch_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS + 1,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), MagicMock(), mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
+    def test_missing_metadata_returns_false(self, tmp_path):
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), MagicMock(), mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
 
     def test_returns_false_when_artifact_missing(self, tmp_path):
         with patch(
