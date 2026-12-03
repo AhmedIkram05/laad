@@ -35,6 +35,7 @@ function App() {
                         <Route path="/starred" element={<Starred />} />
                         <Route path="/completed" element={<Completed />} />
                         <Route path="/data/:anomaly_type" element={<AnomalyData />} />
+                        <Route path="/data/:anomaly_type/:id" element={<AnomalyData />} />
                         <Route path="/diagnostic" element={<DiagnosticAssistant />} />
                         <Route element={<AdminRoute />}>
                             <Route path="/admin/settings" element={<AdminSettings />} />
