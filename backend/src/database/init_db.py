@@ -128,13 +128,13 @@ def seed_retention_config(conn) -> None:
             """
             INSERT INTO retention_config (id, retention_days, updated_at)
             VALUES (1, %s, %s)
-            ON CONFLICT (id) DO UPDATE
-            SET retention_days = EXCLUDED.retention_days,
-                updated_at = EXCLUDED.updated_at
+            ON CONFLICT (id) DO NOTHING
             """,
             (7, datetime.now(timezone.utc)),
         )
-        logger.info("Seeded retention config: 7 days")
+        # Only seed the default; an admin's configured retention must survive
+        # restarts and rescales (the hourly cleanup acts on this value).
+        logger.info("Ensured retention config exists (existing value preserved)")
 
 
 def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) -> bool:
