@@ -146,6 +146,7 @@ jobs:
           POSTGRES_USER: atm_user
           POSTGRES_PASSWORD: test_password
           LAAD_ENV: production
+          ADMIN_BOOTSTRAP_PASSWORD: ci-bootstrap-admin-password
         run: python -c "from backend.src.database.init_db import init_db; init_db()"
 
       - name: Run backend tests
@@ -157,6 +158,7 @@ jobs:
           TEST_POSTGRES_PASSWORD: test_password
           JWT_SECRET_KEY: ci-test-secret-key-for-laad-pipeline
           LAAD_ENV: production
+          COOKIE_SECURE: "false"
           REDIS_HOST: localhost
           REDIS_PORT: 6379
           CHROMA_HOST: localhost
@@ -274,6 +276,7 @@ jobs:
           POSTGRES_USER: atm_user
           POSTGRES_PASSWORD: test_password
           LAAD_ENV: production
+          ADMIN_BOOTSTRAP_PASSWORD: ci-bootstrap-admin-password
         run: python -c "from backend.src.database.init_db import init_db; init_db()"
 
       - name: Start FastAPI backend
@@ -285,6 +288,7 @@ jobs:
           POSTGRES_PASSWORD: test_password
           JWT_SECRET_KEY: ci-test-secret-key-for-laad-pipeline
           LAAD_ENV: production
+          COOKIE_SECURE: "false"
           LOGIN_RATE_LIMIT: "0"
         run: |
           uvicorn backend.src.api.server:app --host 0.0.0.0 --port 8000 &

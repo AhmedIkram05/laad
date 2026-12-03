@@ -1418,7 +1418,10 @@ cp .env.example .env
 make all                           # Start ALL services (frontend + backend)
 ```
 
-Default credentials: username=`admin`, password=`admin`
+There is no default admin password. Set `ADMIN_BOOTSTRAP_PASSWORD` (12–72
+bytes) and optionally `ADMIN_BOOTSTRAP_USERNAME` in `.env` before the first
+start. The account is seeded only when it does not already exist; production
+startup fails closed if the variable is missing on a fresh database.
 
 > For a full reference of all configuration parameters (generator, Kafka, Redis, ML, RAG, Docker), see the [Configuration Reference](docs/configuration.md).
 
