@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from uuid import uuid4
 from datetime import datetime
 
@@ -91,17 +92,34 @@ class ATMProducer:
             "message_id": msg.get("message_id", ""),
             "atm_id": msg.get("atm_id") or msg.get("entity_id") or "",
         }
+        # Key by entity so every message for one ATM lands on the same
+        # partition and preserves per-ATM order.
+        entity = msg.get("atm_id") or msg.get("entity_id") or msg.get("message_id")
+        key = entity.encode("utf-8") if entity else None
+        message_id = msg.get("message_id", "")
         try:
             with _tracer.start_as_current_span(
                 _PRODUCE_SPAN_NAMES[topic], attributes=attributes
             ):
                 headers: dict[str, str] = {}
                 _propagator.inject(carrier=headers)
-                self._producer.send(
+                future = self._producer.send(
                     topic,
                     value=msg,
+                    key=key,
                     headers=[(k, v.encode("utf-8")) for k, v in headers.items()],
                 )
+                # kafka-python reports most delivery failures asynchronously;
+                # without an errback they disappear silently.
+                if future is not None and hasattr(future, "add_errback"):
+                    future.add_errback(
+                        lambda exc: log.error(
+                            "Async Kafka send failed (topic=%s, message_id=%s): %s",
+                            topic,
+                            message_id,
+                            exc,
+                        )
+                    )
         except KafkaError as exc:
             log.error("Failed to send to %s: %s", topic, exc)
 
@@ -115,10 +133,14 @@ class ATMProducer:
 
 
 _producer_instance = None
+_producer_lock = threading.Lock()
 
 
 def get_producer() -> ATMProducer:
+    """Return the process-wide producer, constructing it exactly once."""
     global _producer_instance
     if _producer_instance is None:
-        _producer_instance = ATMProducer()
+        with _producer_lock:
+            if _producer_instance is None:
+                _producer_instance = ATMProducer()
     return _producer_instance

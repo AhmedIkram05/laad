@@ -3,6 +3,8 @@
 from __future__ import annotations
 from unittest.mock import MagicMock, patch
 import sys
+import threading
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -140,6 +142,68 @@ class TestATMProducer:
             )
 
 
+class TestProducerOrderingAndDelivery:
+    def test_send_event_keys_by_atm_id(self):
+        with patch("backend.kafka.producer.KafkaProducer") as mock_klass:
+            mock_instance = MagicMock()
+            mock_klass.return_value = mock_instance
+
+            producer = ATMProducer()
+            producer.send_event(
+                {
+                    "source": "ATM_APP",
+                    "atm_id": "ATM-GB-0001",
+                    "timestamp": "2026-05-12T10:00:00Z",
+                    "severity": "INFO",
+                    "payload": {},
+                }
+            )
+
+            assert mock_instance.send.call_args.kwargs["key"] == b"ATM-GB-0001"
+
+    def test_send_metric_keys_by_entity_id(self):
+        with patch("backend.kafka.producer.KafkaProducer") as mock_klass:
+            mock_instance = MagicMock()
+            mock_klass.return_value = mock_instance
+
+            producer = ATMProducer()
+            producer.send_metric(
+                {
+                    "source": "PROMETHEUS",
+                    "entity_id": "pod-0",
+                    "timestamp": "2026-05-12T10:00:00Z",
+                    "metric_name": "cpu",
+                    "metric_value": 0.5,
+                    "payload": {},
+                }
+            )
+
+            assert mock_instance.send.call_args.kwargs["key"] == b"pod-0"
+
+    def test_async_send_failure_is_logged(self):
+        with patch("backend.kafka.producer.KafkaProducer") as mock_klass:
+            future = MagicMock()
+            mock_instance = MagicMock()
+            mock_instance.send.return_value = future
+            mock_klass.return_value = mock_instance
+
+            producer = ATMProducer()
+            producer.send_event(
+                {
+                    "source": "ATM_APP",
+                    "timestamp": "2026-05-12T10:00:00Z",
+                    "severity": "INFO",
+                    "payload": {},
+                }
+            )
+
+            future.add_errback.assert_called_once()
+            errback = future.add_errback.call_args[0][0]
+            with patch("backend.kafka.producer.log") as mock_log:
+                errback(RuntimeError("broker gone"))
+            mock_log.error.assert_called_once()
+
+
 class TestGetProducer:
     def test_singleton(self):
         import backend.kafka.producer as mod
@@ -150,5 +214,34 @@ class TestGetProducer:
             p1 = get_producer()
             p2 = get_producer()
             assert p1 is p2
+        finally:
+            mod._producer_instance = old
+
+    def test_construction_is_thread_safe(self):
+        import backend.kafka.producer as mod
+
+        old = getattr(mod, "_producer_instance", None)
+        mod._producer_instance = None
+        created: list[object] = []
+
+        class SlowProducer:
+            def __init__(self):
+                time.sleep(0.01)
+                created.append(self)
+
+        barrier = threading.Barrier(8)
+
+        def worker():
+            barrier.wait()
+            get_producer()
+
+        try:
+            with patch.object(mod, "ATMProducer", SlowProducer):
+                threads = [threading.Thread(target=worker) for _ in range(8)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+            assert len(created) == 1
         finally:
             mod._producer_instance = old
