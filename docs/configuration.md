@@ -63,6 +63,7 @@
 | `REDIS_DB` | `0` | Database number |
 | `REDIS_PASSWORD` | (none) | Auth password |
 | `REDIS_CACHE_TTL` | `300` | Default TTL (seconds) |
+| `REDIS_RETRY_COOLDOWN_S` | `5` | Fail-fast seconds after a failed connect/ping before retrying Redis |
 
 ## ChromaDB Buffer
 

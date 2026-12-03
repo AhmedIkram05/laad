@@ -65,6 +65,21 @@ from backend.tests.eval.systems import _ensure_patched  # noqa: E402
 
 _ensure_patched()
 
+
+@pytest.fixture(autouse=True)
+def reset_redis_breaker():
+    """Clear the process-global Redis cooldown between tests.
+
+    A test that probes a failing Redis leaves a 5s cooldown behind; without
+    this, any later test that touches the singleton sees None.
+    """
+    from backend.src.cache import redis_client
+
+    redis_client._unavailable_until = 0.0
+    yield
+    redis_client._unavailable_until = 0.0
+
+
 _kafka_mock = None
 
 
