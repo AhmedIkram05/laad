@@ -46,14 +46,17 @@ from backend.src.anomaly_detection.ml.feature_engineering import (
     FEATURE_COUNT,
     extract_features,
 )
+from backend.src.anomaly_detection.ml.window_config import (
+    FALLBACK_WINDOW_SECONDS,
+    WINDOW_SECONDS,
+    load_training_metadata,
+)
 from backend.src.anomaly_detection.anomaly_detector import detect_anomalies_from_window
 from backend.src.analytics.analytics_router import increment_anomaly_counter
 
 log = logging.getLogger(__name__)
 
 ARTIFACT_DIR = Path(__file__).parent / "artifacts"
-WINDOW_SECONDS = int(os.getenv("ML_WINDOW_SECONDS", "600"))
-FALLBACK_WINDOW_SECONDS = 3600
 CONFIDENCE_THRESHOLD = 0.70
 UNKNOWN_ANOMALY_THRESHOLD = float(os.getenv("ML_UNKNOWN_THRESHOLD", "-0.75"))
 WARMUP_SKIP_CYCLES = int(os.getenv("ML_WARMUP_CYCLES", "20"))
@@ -284,6 +287,24 @@ class MLAnomalyDetector:
                     "Stale model artifacts: scaler expects %d features, code has %d — "
                     "treating artifacts as missing (retrain required)",
                     n_actual,
+                    n_expected,
+                )
+                return False
+
+            metadata = load_training_metadata(ARTIFACT_DIR)
+            trained_window = metadata.get("window_seconds")
+            if trained_window != WINDOW_SECONDS:
+                log.error(
+                    "Stale model artifacts: trained window=%s, inference window=%s — "
+                    "treating artifacts as missing (retrain required)",
+                    trained_window,
+                    WINDOW_SECONDS,
+                )
+                return False
+            if metadata.get("feature_count", n_expected) != n_expected:
+                log.error(
+                    "Stale model artifacts: metadata feature_count=%s, code has %s",
+                    metadata.get("feature_count"),
                     n_expected,
                 )
                 return False

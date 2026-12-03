@@ -1,8 +1,8 @@
 """Training pipeline for the ML anomaly detector.
 
 Steps:
-    1. Query v_unified_analysis from PostgreSQL, cut into 60s windows at a 30s
-       step (consecutive windows overlap 50%; the temporal train/holdout
+    1. Query v_unified_analysis from PostgreSQL, cut into ML_WINDOW_SECONDS
+       windows at an ML_STEP_SECONDS step (default 600s/300s, 50% overlap; the temporal train/holdout
        boundary is de-conflicted so no row appears in both splits)
     2. Extract features and labels per window
     3. Train XGBoost on all labelled windows (normal + anomaly types) with class balancing
@@ -63,8 +63,12 @@ log = logging.getLogger(__name__)
 
 ARTIFACT_DIR = Path(__file__).parent / "artifacts"
 TRAINING_DATA = Path(os.getenv("TRAINING_DATA_PATH", "/app/data/training_data.json"))
-WINDOW_SECONDS = 60
-STEP_SECONDS = 30
+# Window/step come from the same config inference uses (window_config.py).
+from backend.src.anomaly_detection.ml.window_config import (  # noqa: E402
+    STEP_SECONDS,
+    WINDOW_SECONDS,
+)
+
 IF_CONTAMINATION = 0.1
 XGB_N_ESTIMATORS = 100
 MLFLOW_EXPERIMENT = "atm-anomaly-detection"
@@ -232,7 +236,7 @@ def _temporal_split(
 def _build_windows(
     all_rows: list[dict],
 ) -> tuple[np.ndarray, list[str | None], list[datetime]]:
-    """Group rows by ATM, cut 60s windows at 30s step, extract features/labels."""
+    """Group rows by ATM, cut configured windows, extract features/labels."""
     window_delta = timedelta(seconds=WINDOW_SECONDS)
     step_delta = timedelta(seconds=STEP_SECONDS)
 
@@ -356,7 +360,7 @@ def _log_label_distribution(X_all: np.ndarray, labels: list[str | None]) -> None
     label_counts = {str(lb): labels.count(lb) for lb in set(labels) if lb is not None}
     label_counts["NORMAL"] = labels.count(None)
     print(
-        f"Loaded {len(X_all)} windows (60s @ 30s step, 50% overlap). "
+        f"Loaded {len(X_all)} windows ({WINDOW_SECONDS}s @ {STEP_SECONDS}s step, 50% overlap). "
         f"Label distribution: {label_counts}"
     )
 
@@ -719,6 +723,18 @@ def _log_and_persist_models(
     with open(ARTIFACT_DIR / "feature_names.json", "w") as f:
         json.dump(FEATURE_NAMES, f)
     mlflow.log_artifact(str(ARTIFACT_DIR / "feature_names.json"))
+
+    # Stamp the window contract into the artifacts so a consumer can reject a
+    # model trained on a different window instead of serving mismatched data.
+    _atomic_write_json(
+        ARTIFACT_DIR / "training_metadata.json",
+        {
+            "window_seconds": WINDOW_SECONDS,
+            "step_seconds": STEP_SECONDS,
+            "feature_count": FEATURE_COUNT,
+        },
+    )
+    mlflow.log_artifact(str(ARTIFACT_DIR / "training_metadata.json"))
 
     feat_imp = pd.Series(clf.feature_importances_, index=FEATURE_NAMES).sort_values(
         ascending=False

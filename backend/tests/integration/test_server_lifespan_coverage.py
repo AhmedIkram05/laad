@@ -188,7 +188,16 @@ class TestCheckAndRetrainOnStartup:
         mock_joblib = MagicMock()
         mock_joblib.load.return_value = mock_scaler
         with patch.dict(sys.modules, {"joblib": mock_joblib}):
-            server_module._check_and_retrain_on_startup()
+            with patch(
+                "backend.src.anomaly_detection.ml.window_config.load_training_metadata",
+                return_value={
+                    "window_seconds": __import__(
+                        "backend.src.anomaly_detection.ml.window_config",
+                        fromlist=["WINDOW_SECONDS"],
+                    ).WINDOW_SECONDS,
+                },
+            ):
+                server_module._check_and_retrain_on_startup()
 
         mock_do_retrain.assert_not_called()
         assert mock_joblib.load.call_count == 4

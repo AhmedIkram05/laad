@@ -126,7 +126,13 @@ class TestTrain:
         assert not (tmp_path / "isolation_forest.joblib").exists()
         assert not (tmp_path / "xgb_classifier.joblib").exists()
 
-    def test_saves_all_artifacts(self, tmp_path):
+    def test_saves_all_artifacts(self, tmp_path, monkeypatch):
+        import backend.src.anomaly_detection.ml.train as tr
+
+        # Exercise the pipeline mechanics on the short fixture; the production
+        # default is asserted separately in TestConstants.
+        monkeypatch.setattr(tr, "WINDOW_SECONDS", 60)
+        monkeypatch.setattr(tr, "STEP_SECONDS", 30)
         now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
         rows = []
@@ -238,14 +244,17 @@ class TestTrain:
         assert (tmp_path / "if_feature_indices.json").exists()
         assert (tmp_path / "if_unknown_threshold.json").exists()
         assert (tmp_path / "scaler.joblib").exists()
+        metadata = json.loads((tmp_path / "training_metadata.json").read_text())
+        assert metadata["window_seconds"] == 60
+        assert metadata["step_seconds"] == 30
 
 
 class TestConstants:
-    def test_window_seconds_is_60(self):
-        assert WINDOW_SECONDS == 60
+    def test_window_seconds_is_600(self):
+        assert WINDOW_SECONDS == 600
 
-    def test_step_seconds_is_30(self):
-        assert STEP_SECONDS == 30
+    def test_step_seconds_is_300(self):
+        assert STEP_SECONDS == 300
 
     def test_if_contamination_is_010(self):
         assert IF_CONTAMINATION == 0.1
@@ -400,9 +409,11 @@ class TestAtomicArtifactWrites:
 
 
 class TestOutOfSampleThresholdCalibration:
-    def test_if_fit_and_calibrated_on_disjoint_subsets(self, tmp_path):
+    def test_if_fit_and_calibrated_on_disjoint_subsets(self, tmp_path, monkeypatch):
         import backend.src.anomaly_detection.ml.train as tr
 
+        monkeypatch.setattr(tr, "WINDOW_SECONDS", 60)
+        monkeypatch.setattr(tr, "STEP_SECONDS", 30)
         rows = _training_rows()
 
         calibration_calls: list[tuple[np.ndarray, np.ndarray]] = []

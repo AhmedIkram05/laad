@@ -111,6 +111,18 @@ def _check_and_retrain_on_startup() -> None:
                 f"stale artifacts: scaler expects {n_actual} features, "
                 f"code has {FEATURE_COUNT}"
             )
+
+        from backend.src.anomaly_detection.ml.window_config import (
+            WINDOW_SECONDS,
+            load_training_metadata,
+        )
+
+        metadata = load_training_metadata(ARTIFACT_DIR)
+        if metadata.get("window_seconds") != WINDOW_SECONDS:
+            raise ValueError(
+                f"stale artifacts: trained window={metadata.get('window_seconds')}, "
+                f"inference window={WINDOW_SECONDS}"
+            )
         logger.info("Model artifacts are valid — using existing models")
         return
     except Exception as e:
