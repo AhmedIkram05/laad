@@ -175,6 +175,10 @@ class TestJevIntentRouting:
 
         assert plan == ["search_knowledge", expected]
 
+    def test_general_query_uses_machine_history_when_atm_is_known(self):
+        plan = agent._plan_tools("summarize the fleet", "ATM-GB-0001")
+        assert plan == ["search_knowledge", "get_machine_history"]
+
     def test_jev_overrides_deterministic_classification(self, _cfg, _provider_seam):
         """'how to fix' is deterministically troubleshooting; Jev says stats."""
         provider = MagicMock()

@@ -604,7 +604,22 @@ async def agent_query(
         cache_key = f"rag:agent:{request.mode}:{atm_id or 'none'}:{sanitized_query}"
         cached = get_cached_response(cache_key)
         if cached:
-            return AgentQueryResponse(**cached)
+            # A cached answer still needs a query id for feedback; never reuse
+            # the id from the response that populated the cache.
+            user_id = _get_user_id_from_username(user_key)
+            query_id = _save_query_history(
+                user_id=user_id,
+                query=request.query,
+                answer=cached["answer"],
+                uncertainty_score=cached.get("uncertainty_score", 0.5),
+            )
+            if query_id is None:
+                query_id = _save_query_history_fallback(
+                    query=request.query,
+                    answer=cached["answer"],
+                    uncertainty_score=cached.get("uncertainty_score", 0.5),
+                )
+            return AgentQueryResponse(**{**cached, "query_id": query_id})
 
         # Lazy import: agent.py pulls in langchain + MCP machinery at import time.
         from backend.src.rag.agent import run_agent_query
