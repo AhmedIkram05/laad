@@ -150,24 +150,18 @@ class TestJWTTampering:
         assert resp.status_code == 401
 
     def test_missing_exp_claim(self, client):
-        """Token without expiration claim — PyJWT does not require 'exp' by default.
-        The token is validly signed and decodes successfully."""
+        """An exp-less token must be rejected, not accepted forever."""
         token = jwt.encode(
             {"sub": "admin", "role": "admin"},
             auth_router.SECRET_KEY,
             algorithm=auth_router.ALGORITHM,
         )
         resp = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
-        # Current design: PyJWT default options do not require 'exp'.
-        # The token is accepted if present but valid, absent = no expiry check.
-        assert resp.status_code == 200
+        assert resp.status_code == 401
+        assert resp.json()["detail"] == "Invalid token"
 
     def test_missing_role_claim(self, client):
-        """Token without role claim — decodes successfully, but /auth/me
-        crashes with KeyError since it assumes 'role' is always present.
-        This reveals a bug: the endpoint should handle missing claims gracefully.
-        With TestClient the error bubbles up as an unhandled exception; the
-        global exception handler would return 500 in production."""
+        """A token missing a required claim is rejected with 401, never a 500."""
         token = jwt.encode(
             {
                 "sub": "admin",
@@ -179,14 +173,9 @@ class TestJWTTampering:
             auth_router.SECRET_KEY,
             algorithm=auth_router.ALGORITHM,
         )
-        # TestClient may raise the exception directly; wrap in try/except
-        try:
-            resp = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
-            # If it returns, should be 500 (global handler) or 401/403
-            assert resp.status_code in (401, 403, 500)
-        except (KeyError, RuntimeError):
-            # The KeyError bubbles through TestClient in some configurations
-            pass
+        resp = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 401
+        assert resp.json()["detail"] == "Invalid token"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -205,8 +194,8 @@ class TestRBACEscalation:
             "/admin/users",
             json={
                 "username": "should_fail",
-                "password": "pass123",
-                "confirm_password": "pass123",
+                "password": "pass1234",
+                "confirm_password": "pass1234",
                 "role": "admin",
             },
             headers=headers,

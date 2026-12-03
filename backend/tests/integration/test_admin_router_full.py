@@ -174,8 +174,8 @@ class TestAdminCreateUser:
                     "/admin/users",
                     json={
                         "username": "newguy",
-                        "password": "pass123",
-                        "confirm_password": "pass123",
+                        "password": "pass1234",
+                        "confirm_password": "pass1234",
                         "role": "user",
                     },
                     headers=headers,
@@ -198,7 +198,7 @@ class TestAdminCreateUser:
                     "/admin/users",
                     json={
                         "username": "badpwd",
-                        "password": "pass123",
+                        "password": "pass1234",
                         "confirm_password": "wrong",
                         "role": "user",
                     },
@@ -220,8 +220,8 @@ class TestAdminCreateUser:
                     "/admin/users",
                     json={
                         "username": "dupuser",
-                        "password": "pass123",
-                        "confirm_password": "pass123",
+                        "password": "pass1234",
+                        "confirm_password": "pass1234",
                         "role": "user",
                     },
                     headers=headers,
@@ -231,8 +231,8 @@ class TestAdminCreateUser:
                     "/admin/users",
                     json={
                         "username": "dupuser",
-                        "password": "pass123",
-                        "confirm_password": "pass123",
+                        "password": "pass1234",
+                        "confirm_password": "pass1234",
                         "role": "user",
                     },
                     headers=headers,
@@ -252,8 +252,8 @@ class TestAdminCreateUser:
                     "/admin/users",
                     json={
                         "username": "badrole",
-                        "password": "pass123",
-                        "confirm_password": "pass123",
+                        "password": "pass1234",
+                        "confirm_password": "pass1234",
                         "role": "superadmin",
                     },
                     headers=headers,

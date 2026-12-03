@@ -12,6 +12,11 @@ from backend.src.database.connection import get_conn, release_conn
 logger = logging.getLogger(__name__)
 THIS_DIR = Path(__file__).resolve().parent
 
+# Bootstrap admin policy. The password is supplied by the operator through
+# ADMIN_BOOTSTRAP_PASSWORD; there is deliberately no hard-coded fallback.
+MIN_ADMIN_PASSWORD_BYTES = 12
+MAX_ADMIN_PASSWORD_BYTES = 72  # bcrypt ignores everything after 72 bytes
+
 
 def _read_schema(schema_path: str = "schema.sql") -> str:
     full_schema_path = THIS_DIR / schema_path
@@ -59,7 +64,48 @@ def seed_atm_fleet() -> None:
 
 
 def seed_default_admin(conn) -> None:
-    password_hash = bcrypt.hashpw(b"admin", bcrypt.gensalt()).decode()
+    """Create the initial administrator from ADMIN_BOOTSTRAP_PASSWORD.
+
+    No credential is ever hard-coded. A fresh production database without the
+    bootstrap password fails closed (RuntimeError) instead of starting with a
+    publicly known login; non-production environments skip the seed and log a
+    warning so local developers can supply the variable when they want an admin.
+    """
+    username = (os.environ.get("ADMIN_BOOTSTRAP_USERNAME") or "admin").strip()
+    if not username:
+        username = "admin"
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM users WHERE username = %s", (username,))
+        if cur.fetchone() is not None:
+            logger.info("Admin user already exists, skipping")
+            return
+
+    password = os.environ.get("ADMIN_BOOTSTRAP_PASSWORD") or ""
+    if not password:
+        message = (
+            "ADMIN_BOOTSTRAP_PASSWORD is not set; no admin account was seeded. "
+            "Set it to a strong password before the first start."
+        )
+        if os.environ.get("LAAD_ENV") == "production":
+            raise RuntimeError(message)
+        logger.warning(message)
+        return
+
+    password_bytes = password.encode("utf-8")
+    if len(password_bytes) < MIN_ADMIN_PASSWORD_BYTES:
+        raise RuntimeError(
+            f"ADMIN_BOOTSTRAP_PASSWORD must be at least "
+            f"{MIN_ADMIN_PASSWORD_BYTES} bytes (got {len(password_bytes)})"
+        )
+    if len(password_bytes) > MAX_ADMIN_PASSWORD_BYTES:
+        raise RuntimeError(
+            f"ADMIN_BOOTSTRAP_PASSWORD must be at most "
+            f"{MAX_ADMIN_PASSWORD_BYTES} bytes because bcrypt truncates "
+            f"longer input (got {len(password_bytes)})"
+        )
+
+    password_hash = bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode()
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -67,13 +113,13 @@ def seed_default_admin(conn) -> None:
             VALUES (%s, %s, %s, %s)
             ON CONFLICT (username) DO NOTHING
             """,
-            ("admin", password_hash, "admin", datetime.now(timezone.utc)),
+            (username, password_hash, "admin", datetime.now(timezone.utc)),
         )
         affected = cur.rowcount
-        if affected > 0:
-            logger.info("Seeded default admin user: admin (role=admin)")
-        else:
-            logger.info("Admin user already exists, skipping")
+    if affected > 0:
+        logger.info("Seeded bootstrap admin user: %s (role=admin)", username)
+    else:
+        logger.info("Admin user already exists, skipping")
 
 
 def seed_retention_config(conn) -> None:
