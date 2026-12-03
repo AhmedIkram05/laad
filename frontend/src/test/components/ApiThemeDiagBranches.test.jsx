@@ -15,10 +15,17 @@ describe("api error branches", () => {
     await expect(fetchAnomalies()).rejects.toThrow("No relevant logs found");
   });
 
-  it("maps 401 to session-expired message", async () => {
+  it("maps 401 to session-expired message and emits the expiry event", async () => {
     global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 401 });
-    const { fetchEntities } = await import("../../api/api");
-    await expect(fetchEntities()).rejects.toThrow("Session expired");
+    const { fetchEntities, AUTH_EXPIRED_EVENT } = await import("../../api/api");
+    const onExpired = vi.fn();
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    try {
+      await expect(fetchEntities()).rejects.toThrow("Session expired");
+    } finally {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    }
+    expect(onExpired).toHaveBeenCalledTimes(1);
   });
 
   it("maps 429 to rate-limit message", async () => {
