@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -426,9 +427,8 @@ class TestRedisCircuitBreaker:
         from backend.src.cache import redis_client as mod
 
         now = [100.0]
-        monkeypatch.setattr(
-            "backend.src.cache.redis_client.time.monotonic", lambda: now[0]
-        )
+        monkeypatch.setenv("REDIS_RETRY_COOLDOWN_S", "5")
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now[0]))
         mock_instance = MagicMock()
         mock_instance.ping.side_effect = ConnectionError("down")
         mock_redis_class.return_value = mock_instance
@@ -436,9 +436,10 @@ class TestRedisCircuitBreaker:
 
         assert mod.get_redis_client() is None
         assert mock_pool_class.call_count == 1
+        assert mod._unavailable_until == 105.0
 
         # Within the 5s cooldown: no new pool, no new 2s connect attempt.
-        now[0] = 101.0
+        now[0] = 104.9
         assert mod.get_redis_client() is None
         assert mock_pool_class.call_count == 1
 
@@ -450,9 +451,8 @@ class TestRedisCircuitBreaker:
         from backend.src.cache import redis_client as mod
 
         now = [100.0]
-        monkeypatch.setattr(
-            "backend.src.cache.redis_client.time.monotonic", lambda: now[0]
-        )
+        monkeypatch.setenv("REDIS_RETRY_COOLDOWN_S", "5")
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now[0]))
         failing = MagicMock()
         failing.ping.side_effect = ConnectionError("down")
         healthy = MagicMock()
@@ -460,9 +460,22 @@ class TestRedisCircuitBreaker:
         mock_pool_class.return_value = MagicMock()
 
         assert mod.get_redis_client() is None
-        now[0] = 106.0
+        now[0] = 105.0
         assert mod.get_redis_client() is healthy
         assert mock_pool_class.call_count == 2
+
+    def test_invalid_cooldown_values_fall_back_to_default(self, monkeypatch):
+        from backend.src.cache import redis_client as mod
+
+        for raw in ("inf", "nan", "-1", "not-a-number"):
+            monkeypatch.setenv("REDIS_RETRY_COOLDOWN_S", raw)
+            assert mod._retry_cooldown_s() == 5.0
+
+    def test_valid_cooldown_is_parsed_per_call(self, monkeypatch):
+        from backend.src.cache import redis_client as mod
+
+        monkeypatch.setenv("REDIS_RETRY_COOLDOWN_S", "1.5")
+        assert mod._retry_cooldown_s() == 1.5
 
     def test_reset_clears_the_cooldown(self):
         from backend.src.cache import redis_client as mod

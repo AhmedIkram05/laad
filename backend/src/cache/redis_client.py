@@ -16,7 +16,9 @@ Usage:
 from __future__ import annotations
 
 import logging
+import math
 import os
+import threading
 import time
 from typing import Optional
 
@@ -29,10 +31,22 @@ _redis_connection_pool: Optional[redis.ConnectionPool] = None
 # After a failed connect/ping, fail fast for a cooldown instead of paying the
 # 2s socket timeout on every authenticated request during an outage.
 _unavailable_until: float = 0.0
-try:
-    REDIS_RETRY_COOLDOWN_S = float(os.getenv("REDIS_RETRY_COOLDOWN_S", "5"))
-except (ValueError, TypeError):
-    REDIS_RETRY_COOLDOWN_S = 5.0
+_client_lock = threading.Lock()
+_REDIS_RETRY_COOLDOWN_DEFAULT_S = 5.0
+
+
+def _retry_cooldown_s() -> float:
+    """Parse REDIS_RETRY_COOLDOWN_S, rejecting non-finite/negative values."""
+    raw = os.getenv("REDIS_RETRY_COOLDOWN_S", "5")
+    try:
+        value = float(raw)
+    except (ValueError, TypeError):
+        logger.warning("Invalid REDIS_RETRY_COOLDOWN_S=%r, defaulting to 5", raw)
+        return _REDIS_RETRY_COOLDOWN_DEFAULT_S
+    if not math.isfinite(value) or value < 0:
+        logger.warning("Invalid REDIS_RETRY_COOLDOWN_S=%r, defaulting to 5", raw)
+        return _REDIS_RETRY_COOLDOWN_DEFAULT_S
+    return value
 
 
 def _load_redis_config() -> dict:
@@ -61,6 +75,7 @@ def _load_redis_config() -> dict:
         "db": db,
         "password": password,
         "cache_ttl": cache_ttl,
+        "retry_cooldown_s": _retry_cooldown_s(),
     }
 
 
@@ -77,53 +92,68 @@ def get_redis_client() -> Optional[redis.Redis]:
     if time.monotonic() < _unavailable_until:
         return None
 
-    try:
-        config = _load_redis_config()
+    with _client_lock:
+        # Re-check under the lock: another caller may have connected while we
+        # waited.
+        if _redis_client is not None:
+            return _redis_client
+        if time.monotonic() < _unavailable_until:
+            return None
 
-        if _redis_connection_pool is None:
-            _redis_connection_pool = redis.ConnectionPool(
-                host=config["host"],
-                port=config["port"],
-                db=config["db"],
-                password=config["password"],
-                max_connections=20,
-                decode_responses=True,
-                socket_connect_timeout=2,
-                socket_timeout=2,
-                retry_on_timeout=True,
+        config: dict | None = None
+        try:
+            config = _load_redis_config()
+
+            if _redis_connection_pool is None:
+                _redis_connection_pool = redis.ConnectionPool(
+                    host=config["host"],
+                    port=config["port"],
+                    db=config["db"],
+                    password=config["password"],
+                    max_connections=20,
+                    decode_responses=True,
+                    socket_connect_timeout=2,
+                    socket_timeout=2,
+                    retry_on_timeout=True,
+                )
+
+            _redis_client = redis.Redis(connection_pool=_redis_connection_pool)
+            _redis_client.ping()
+            logger.info(
+                f"Connected to Redis at {config['host']}:{config['port']} (db={config['db']})"
             )
+            return _redis_client
 
-        _redis_client = redis.Redis(connection_pool=_redis_connection_pool)
-        _redis_client.ping()
-        logger.info(
-            f"Connected to Redis at {config['host']}:{config['port']} (db={config['db']})"
-        )
-        return _redis_client
-
-    except Exception as e:
-        logger.warning(f"Redis connection failed: {e}. Redis features disabled.")
-        _redis_client = None
-        _redis_connection_pool = None
-        _unavailable_until = time.monotonic() + REDIS_RETRY_COOLDOWN_S
-        return None
+        except Exception as e:
+            logger.warning(f"Redis connection failed: {e}. Redis features disabled.")
+            _redis_client = None
+            _redis_connection_pool = None
+            cooldown = (
+                config["retry_cooldown_s"]
+                if config is not None
+                else _REDIS_RETRY_COOLDOWN_DEFAULT_S
+            )
+            _unavailable_until = time.monotonic() + cooldown
+            return None
 
 
 def reset_redis_client() -> None:
     """Reset the Redis client (useful for testing or reconnection)."""
     global _redis_client, _redis_connection_pool, _unavailable_until
-    _unavailable_until = 0.0
+    with _client_lock:
+        _unavailable_until = 0.0
 
-    if _redis_client is not None:
-        try:
-            _redis_client.close()
-        except Exception:
-            pass
+        if _redis_client is not None:
+            try:
+                _redis_client.close()
+            except Exception:
+                pass
 
-    if _redis_connection_pool is not None:
-        try:
-            _redis_connection_pool.disconnect()
-        except Exception:
-            pass
+        if _redis_connection_pool is not None:
+            try:
+                _redis_connection_pool.disconnect()
+            except Exception:
+                pass
 
-    _redis_client = None
-    _redis_connection_pool = None
+        _redis_client = None
+        _redis_connection_pool = None
