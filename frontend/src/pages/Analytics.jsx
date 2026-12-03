@@ -23,6 +23,7 @@ import {
   Filter,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "../components/ui/card";
+import { notifyAuthExpired } from "../api/api";
 import { Skeleton } from "../components/ui/skeleton";
 import { Badge } from "../components/ui/badge";
 import {
@@ -235,6 +236,10 @@ function Analytics() {
         ]);
 
         if (ignore) return;
+
+        if ([realtimeRes, eventsRes, metricsRes, metricsListRes].some((res) => res.status === 401)) {
+          notifyAuthExpired();
+        }
 
         // Reset the once-per-outage toast gate only on a fully clean cycle.
         if (realtimeRes.ok && eventsRes.ok && metricsRes.ok && metricsListRes.ok) {

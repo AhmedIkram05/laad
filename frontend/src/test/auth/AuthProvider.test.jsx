@@ -80,6 +80,26 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("loading").textContent).toBe("false");
   });
 
+  it("ignores an expiry event from a previous session epoch", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ username: "admin" }),
+    });
+
+    renderWithAuth();
+    await waitFor(() =>
+      expect(screen.getByTestId("user").textContent).toContain("admin")
+    );
+
+    const { AUTH_EXPIRED_EVENT, beginAuthSession } = await import("../../api/api");
+    beginAuthSession();
+    window.dispatchEvent(
+      new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { epoch: 0 } })
+    );
+
+    expect(screen.getByTestId("user").textContent).toContain("admin");
+  });
+
   it("never persists a JWT in localStorage", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,

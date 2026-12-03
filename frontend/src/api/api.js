@@ -12,11 +12,30 @@ export const getAuthHeaders = () => ({});
 // in-memory user and let ProtectedRoute send the user back to /login.
 export const AUTH_EXPIRED_EVENT = "laad:auth-expired";
 
+// Monotonic session epoch. Requests capture it when they start and include it
+// in the expiry event; login/logout bump it so a late 401 from a previous
+// session cannot clear a freshly authenticated one.
+let authEpoch = 0;
+
+export const getAuthEpoch = () => authEpoch;
+export const beginAuthSession = () => {
+    authEpoch += 1;
+    return authEpoch;
+};
+export const notifyAuthExpired = (epoch = authEpoch) => {
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { epoch } })
+        );
+    }
+};
+
 // Helper Function for Making API Requests (timeout + status-specific errors)
 const DEFAULT_TIMEOUT_MS = 15000;
 const RAG_TIMEOUT_MS = 90000;
 
 const request = async (endpoint, options = {}) => {
+    const requestEpoch = authEpoch;
     const { headers: optionHeaders, timeoutMs, signal: externalSignal, ...restOptions } = options;
     const controller = new AbortController();
     // A caller-supplied signal must abort alongside the internal timeout abort.
@@ -53,9 +72,7 @@ const request = async (endpoint, options = {}) => {
             throw new Error("No relevant logs found. Try rephrasing your query.");
         }
         if (res.status === 401) {
-            if (typeof window !== "undefined") {
-                window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-            }
+            notifyAuthExpired(requestEpoch);
             throw new Error("Session expired, please log in again.");
         }
         if (res.status === 429) {
