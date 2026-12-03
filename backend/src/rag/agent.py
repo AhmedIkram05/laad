@@ -834,7 +834,9 @@ async def run_agent_query(
                     },
                     config={"recursion_limit": 10},
                 )
-                state_query_type = state.get("query_type")
+                state_query_type = (
+                    state.get("query_type") if isinstance(state, dict) else None
+                )
                 if isinstance(state_query_type, QueryType):
                     resolved_query_type = state_query_type
 

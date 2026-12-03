@@ -155,7 +155,7 @@ def test_run_agent_query_generates_off_event_loop():
 
     seen_threads = []
 
-    def fake_generate(query, atm_id, evidence, top_k):
+    def fake_generate(query, atm_id, evidence, top_k, query_type=None):
         seen_threads.append(threading.get_ident())
         response = SimpleNamespace(decision_escalations=0, decision_cost_usd=None)
         return response, SimpleNamespace(), []
