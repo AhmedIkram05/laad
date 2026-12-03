@@ -117,7 +117,7 @@ def classify_query_type(query: str) -> QueryType:
         "total",
         "list all",
         "what is the total",
-        "sum",
+        "sum of",
         "quantity",
         "how many",
         "statistics",

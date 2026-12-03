@@ -110,6 +110,13 @@ class TestClassifyQueryType:
         assert classify_query_type("total errors") == QueryType.STATS
         assert classify_query_type("what is the total count") == QueryType.STATS
 
+    def test_summary_is_not_stats(self):
+        assert classify_query_type("summarise the network issues") == QueryType.GENERAL
+        assert classify_query_type("give me a summary") == QueryType.GENERAL
+
+    def test_sum_of_is_stats(self):
+        assert classify_query_type("sum of errors today") == QueryType.STATS
+
     def test_stats_keywords_number_of(self):
         assert classify_query_type("number of critical issues") == QueryType.STATS
         assert classify_query_type("number of ATMs with issues") == QueryType.STATS

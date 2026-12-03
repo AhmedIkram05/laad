@@ -469,6 +469,7 @@ class TestAgentCostWiring:
         ]
         agent_module._generate("q", "ATM-GB-0001", evidence, None)
 
+        assert generator.generate.call_args.kwargs["query_type"] == QueryType.GENERAL
         assert trace.provider == "jev"
         assert trace.cost_usd == pytest.approx(0.00005)
 

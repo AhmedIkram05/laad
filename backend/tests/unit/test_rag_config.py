@@ -57,6 +57,15 @@ class TestRAGConfig:
             assert config.cache_ttl == 600
             assert config.llm_model == "test-model"
 
+    def test_invalid_cache_ttl_falls_back(self):
+        with patch.dict(os.environ, {"REDIS_CACHE_TTL": "not-a-number"}, clear=True):
+            from importlib import reload
+            import backend.src.rag.config as cfg
+
+            reload(cfg)
+            config = cfg.RAGConfig()
+            assert config.cache_ttl == 300
+
     def test_is_configured_false_no_keys(self):
         with patch.dict(os.environ, {}, clear=True):
             from importlib import reload
