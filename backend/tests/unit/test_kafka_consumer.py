@@ -48,6 +48,10 @@ class TestDeserialise:
         result = _deserialise(raw)
         assert result is None
 
+    @pytest.mark.parametrize("raw", [b"[]", b"42", b'"a string"', b"null"])
+    def test_non_object_json_returns_none(self, raw):
+        assert _deserialise(raw) is None
+
 
 class TestTriggerAnomalyDetection:
     @patch("backend.kafka.consumer._cached_detector", None)
@@ -519,6 +523,38 @@ class TestRunConsumerRouting:
                 pass
 
         mock_dedup.mark_batch.assert_not_called()
+        mock_consumer.commit.assert_not_called()
+
+    def test_commit_failure_does_not_kill_consumer(self):
+        """A rebalance/fenced commit must be logged, not raised."""
+        mock_record = MagicMock()
+        mock_record.value = b'{"message_id": "c2", "timestamp": "2026-05-12T10:00:00Z", "source": "ATM_APP", "severity": "INFO"}'
+        mock_tp = MagicMock()
+        mock_tp.topic = TOPIC_EVENTS
+
+        mock_consumer = MagicMock()
+        mock_consumer.poll = self._make_poll(mock_tp, mock_record)
+        mock_consumer.commit = MagicMock(side_effect=RuntimeError("rebalance"))
+        mock_consumer.close = MagicMock()
+        mock_dedup = MagicMock()
+        mock_dedup.is_duplicate.return_value = False
+
+        with (
+            patch("backend.kafka.consumer.KafkaConsumer", return_value=mock_consumer),
+            patch("backend.kafka.consumer.Deduplicator", return_value=mock_dedup),
+            patch("backend.kafka.consumer.ChromaBuffer", return_value=MagicMock()),
+            patch.object(event_handler, "handle_event", return_value=True),
+            patch("backend.kafka.consumer.route_raw_ingestion_errors"),
+            patch(
+                "backend.kafka.consumer.time.monotonic", side_effect=cycle([0.0, 1.0])
+            ),
+        ):
+            try:
+                run_consumer()
+            except _PollOnceThenStop:
+                pass
+
+        mock_consumer.commit.assert_called_once()
 
     def test_successful_flush_marks_ids(self):
         mock_record = MagicMock()
