@@ -154,7 +154,11 @@ class RAGConfig:
         except (ValueError, TypeError):
             logger.warning("Invalid REDIS_PORT, defaulting to 6379")
             self.redis_port = 6379
-        self.cache_ttl: int = int(os.getenv("REDIS_CACHE_TTL", "300"))
+        try:
+            self.cache_ttl: int = int(os.getenv("REDIS_CACHE_TTL", "300"))
+        except (ValueError, TypeError):
+            logger.warning("Invalid REDIS_CACHE_TTL, defaulting to 300")
+            self.cache_ttl = 300
 
         self._check_configured()
 

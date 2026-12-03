@@ -675,6 +675,7 @@ def _generate(query: str, atm_id: Optional[str], evidence: list, top_k: Optional
         query,
         chunks,
         include_sources=True,
+        query_type=classify_query_type(query),
         enable_reflexion=config.reflexion_enabled,
         enable_citation_grounding=config.citation_grounding_enabled,
         enable_self_consistency=config.self_consistency_enabled,
