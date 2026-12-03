@@ -132,7 +132,7 @@ def seed_retention_config(conn) -> None:
             """,
             (7, datetime.now(timezone.utc)),
         )
-        inserted = cur.rowcount > 0
+        inserted = getattr(cur, "rowcount", 0) == 1
         # Only seed the default; an admin's configured retention must survive
         # restarts and rescales (the hourly cleanup acts on this value).
         if inserted:
