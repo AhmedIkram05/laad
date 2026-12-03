@@ -25,6 +25,8 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         let mounted = true;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
 
         const handleExpired = (event) => {
             const eventEpoch = event?.detail?.epoch;
@@ -39,8 +41,6 @@ export function AuthProvider({ children }) {
 
         const load = async () => {
             setLoading(true);
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 15000);
             try {
                 const res = await fetch(`${API_BASE_URL}/auth/me`, {
                     credentials: "include",
@@ -63,6 +63,8 @@ export function AuthProvider({ children }) {
         load();
         return () => {
             mounted = false;
+            controller.abort();
+            clearTimeout(timeout);
             window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
         };
     }, [sessionVersion]);
