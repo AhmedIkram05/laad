@@ -191,7 +191,14 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev-only-secret-change-in-production}
+      # Required: compose refuses to start without a real secret. Generate
+      # one with: python -c "import secrets; print(secrets.token_hex(32))"
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set (see .env.example)}
+      # Bootstrap admin password; required on a fresh database (>=12 bytes).
+      - ADMIN_BOOTSTRAP_USERNAME=${ADMIN_BOOTSTRAP_USERNAME:-admin}
+      - ADMIN_BOOTSTRAP_PASSWORD=${ADMIN_BOOTSTRAP_PASSWORD:-}
+      # Set true only when running behind a trusted proxy that overwrites XFF.
+      - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-false}
       - MLFLOW_TRACKING_URI=http://mlflow:5000
       - GIT_COMMIT_SHA=${GIT_COMMIT_SHA:-}
       - CHROMA_HOST=chromadb
