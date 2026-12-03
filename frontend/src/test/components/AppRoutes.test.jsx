@@ -53,7 +53,6 @@ describe("App routes", () => {
   });
 
   it("redirects root to dashboard for authenticated user", async () => {
-    window.localStorage.setItem("jwt", "test-token");
     window.history.pushState({}, "", "/");
     render(<App />);
     await waitFor(() => {

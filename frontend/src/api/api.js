@@ -4,11 +4,9 @@
  * Connects to backend API and attaches authentication headers.
  */
 
-// Generates Authorisation Headers Using JWT
-export const getAuthHeaders = () => {
-    const token = localStorage.getItem("jwt");
-    return token ? { Authorization: `Bearer ${token}` } : {};
-};
+// Auth is carried by the backend's HttpOnly cookie (credentials: "include").
+// Kept as a no-op so existing callers do not attach a bearer token.
+export const getAuthHeaders = () => ({});
 
 // Helper Function for Making API Requests (timeout + status-specific errors)
 const DEFAULT_TIMEOUT_MS = 15000;
