@@ -90,7 +90,10 @@
 
 | Parameter | Default | Description |
 |---|---|---|
-| `ML_WINDOW_SECONDS` | 600 | Data window for inference queries (was 60s, bumped to 600s to capture longer anomaly cascades) |
+| `ML_WINDOW_SECONDS` | 600 | Data window used by both training and inference (kept identical to avoid train/serve skew) |
+| `ML_STEP_SECONDS` | 300 | Step between training windows (50% overlap) |
+| `ML_FALLBACK_WINDOW_SECONDS` | 3600 | Wider window used only when the primary window has fewer than 5 rows; ML ensemble and z-score layers are skipped for that cycle |
+| `ML_MODEL_RELOAD_INTERVAL_SECONDS` | 300 | How often a detector that failed to load artifacts retries, so a completed retrain is picked up without a restart |
 | `ML_UNKNOWN_THRESHOLD` | -0.75 | IF score threshold for UNKNOWN classification (overridden by trained artifact `if_unknown_threshold.json`) |
 | `ML_WARMUP_CYCLES` | 2 | Number of initial detection cycles to skip UNKNOWN savings (prevents cold-start flood; typed A1-A7 still save) |
 
@@ -98,10 +101,11 @@
 
 | Parameter | Value |
 |---|---|
-| Window size | 60 seconds |
-| Step size | 30 seconds |
+| Window size | `ML_WINDOW_SECONDS` (default 600 seconds) |
+| Step size | `ML_STEP_SECONDS` (default 300 seconds) |
 | Query window (LIVE) | 360 minutes (6 hours) |
 | Min rows per window | 5 |
+| Artifact contract | `training_metadata.json` records window/step/feature count; inference rejects artifacts that do not match |
 | CV folds | up to 5 (StratifiedKFold) |
 | Class balancing | `sample_weight = normal_count / class_count` |
 

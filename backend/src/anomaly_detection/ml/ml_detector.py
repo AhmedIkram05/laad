@@ -48,6 +48,7 @@ from backend.src.anomaly_detection.ml.feature_engineering import (
 )
 from backend.src.anomaly_detection.ml.window_config import (
     FALLBACK_WINDOW_SECONDS,
+    METADATA_FILENAME,
     WINDOW_SECONDS,
     load_training_metadata,
 )
@@ -68,6 +69,9 @@ SAGEMAKER_READ_TIMEOUT_S = 60
 MLFLOW_EXPERIMENT = "atm-anomaly-detection"
 ZSCORE_WINDOW_SIZE = 20
 ZSCORE_THRESHOLD = 3.0
+# How often a detector that failed to load artifacts retries, so a completed
+# retrain is picked up without restarting the consumer.
+MODEL_RELOAD_INTERVAL_S = float(os.getenv("ML_MODEL_RELOAD_INTERVAL_SECONDS", "300"))
 
 SEVERITY_MAP = {
     "A1": "CRITICAL",
@@ -218,6 +222,8 @@ class MLAnomalyDetector:
         self._if_feature_indices: list[int] | None = None
         self._if_unknown_threshold: float = UNKNOWN_ANOMALY_THRESHOLD
         self._sm_runtime = None
+        self._last_window_used_fallback = False
+        self._last_reload_attempt = 0.0
         self._loaded = self._load_models()
         if not self._loaded:
             self._download_models_from_s3()
@@ -301,7 +307,7 @@ class MLAnomalyDetector:
                     WINDOW_SECONDS,
                 )
                 return False
-            if metadata.get("feature_count", n_expected) != n_expected:
+            if metadata.get("feature_count") != n_expected:
                 log.error(
                     "Stale model artifacts: metadata feature_count=%s, code has %s",
                     metadata.get("feature_count"),
@@ -346,6 +352,23 @@ class MLAnomalyDetector:
             )
             return False
 
+    def _maybe_reload_models(self) -> None:
+        """Retry loading artifacts when the ML ensemble is disabled.
+
+        A retrain (manual or startup) writes the metadata file after the model
+        files; throttling the retry keeps a broken/missing artifact set from
+        reloading on every detection cycle.
+        """
+        if self._loaded:
+            return
+        now = time.monotonic()
+        if now - self._last_reload_attempt < MODEL_RELOAD_INTERVAL_S:
+            return
+        self._last_reload_attempt = now
+        self._loaded = self._load_models()
+        if self._loaded:
+            log.info("ML model artifacts reloaded after retrain")
+
     def _download_models_from_s3(self) -> None:
         """Download model artifacts from S3 to local ARTIFACT_DIR.
 
@@ -365,6 +388,7 @@ class MLAnomalyDetector:
             "scaler.joblib",
             "if_feature_indices.json",
             "if_unknown_threshold.json",
+            METADATA_FILENAME,
         ]
 
         # Avoid redundant downloads
@@ -509,6 +533,7 @@ class MLAnomalyDetector:
         now = datetime.now(timezone.utc)
         window_end = now
         window_start = now - timedelta(seconds=window_seconds)
+        self._last_window_used_fallback = False
         with get_cursor() as cur:
             cur.execute(
                 """
@@ -541,6 +566,7 @@ class MLAnomalyDetector:
                 rows = [dict(r) for r in cur.fetchall()]
                 window_start = fallback_start
                 window_end = fallback_end
+                self._last_window_used_fallback = True
 
         return rows, window_start, window_end
 
@@ -919,10 +945,12 @@ class MLAnomalyDetector:
         self._last_saved_anomalies = []
         self.sm_crosscheck = None
         self._warmup_cycles += 1
+        self._maybe_reload_models()
         rows, window_start, window_end = self._query_window()
         if len(rows) < 5:
             log.debug("Not enough data in window (%d rows) — skipping.", len(rows))
             return 0
+        used_fallback = self._last_window_used_fallback
 
         in_warmup = self._warmup_cycles <= WARMUP_SKIP_CYCLES
         if in_warmup:
@@ -938,20 +966,35 @@ class MLAnomalyDetector:
             key = r.get("atm_id")
             atm_groups.setdefault(key, []).append(r)
 
-        # Also extract global features for Z-score baseline (all data combined)
-        global_features = extract_features(rows).reshape(1, -1)
-        global_features_finite = bool(np.all(np.isfinite(global_features)))
-        if not global_features_finite:
-            log.error(
-                "Non-finite global feature vector — skipping SageMaker, z-score "
-                "and baseline update for this cycle"
+        # A fallback window is much wider than the window the models were
+        # trained on. Running the 600s model (or its z-score baseline) on 3600s
+        # aggregates reintroduces the train/serve skew, so only the heuristic
+        # layer runs when the fallback fires.
+        saved = 0
+        ml_ensemble_detections: set[tuple[str, str | None]] = set()
+        if used_fallback:
+            log.warning(
+                "Only %d rows in %ds window — using %ds fallback; skipping ML "
+                "ensemble and z-score layers for this cycle",
+                len(rows),
+                WINDOW_SECONDS,
+                FALLBACK_WINDOW_SECONDS,
             )
+        else:
+            # Also extract global features for Z-score baseline (all data combined)
+            global_features = extract_features(rows).reshape(1, -1)
+            global_features_finite = bool(np.all(np.isfinite(global_features)))
+            if not global_features_finite:
+                log.error(
+                    "Non-finite global feature vector — skipping SageMaker, z-score "
+                    "and baseline update for this cycle"
+                )
 
-        # Layer 1: ML_ENSEMBLE DETECTION (Primary — XGBoost + IF ensemble)
-        # Runs regardless: each entity is validated independently.
-        saved, ml_ensemble_detections = self._run_ml_ensemble(atm_groups, in_warmup)
+            # Layer 1: ML_ENSEMBLE DETECTION (Primary — XGBoost + IF ensemble)
+            # Runs regardless: each entity is validated independently.
+            saved, ml_ensemble_detections = self._run_ml_ensemble(atm_groups, in_warmup)
 
-        if global_features_finite:
+        if not used_fallback and global_features_finite:
             # SageMaker cross-check: invoke the SageMaker endpoint for
             # verification alongside local inference. Runs if
             # SAGEMAKER_ENDPOINT_NAME is configured.

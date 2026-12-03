@@ -19,9 +19,11 @@ Usage:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import logging
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -65,6 +67,7 @@ ARTIFACT_DIR = Path(__file__).parent / "artifacts"
 TRAINING_DATA = Path(os.getenv("TRAINING_DATA_PATH", "/app/data/training_data.json"))
 # Window/step come from the same config inference uses (window_config.py).
 from backend.src.anomaly_detection.ml.window_config import (  # noqa: E402
+    METADATA_FILENAME,
     STEP_SECONDS,
     WINDOW_SECONDS,
 )
@@ -273,6 +276,15 @@ def _build_windows(
     return np.stack(X_list), labels, times
 
 
+def _temp_path(final_path: Path) -> Path:
+    """Create a unique sibling temp path so concurrent trainers cannot collide."""
+    fd, name = tempfile.mkstemp(
+        prefix=final_path.name + ".", suffix=".tmp", dir=final_path.parent
+    )
+    os.close(fd)
+    return Path(name)
+
+
 def _atomic_dump_models(models: list[tuple[object, Path]]) -> None:
     """Dump models to temp files, then os.replace each into place.
 
@@ -283,7 +295,7 @@ def _atomic_dump_models(models: list[tuple[object, Path]]) -> None:
     written: list[tuple[Path, Path]] = []
     try:
         for obj, final_path in models:
-            tmp_path = final_path.with_name(final_path.name + ".tmp")
+            tmp_path = _temp_path(final_path)
             written.append((tmp_path, final_path))
             joblib.dump(obj, tmp_path)
         for tmp_path, final_path in written:
@@ -295,7 +307,7 @@ def _atomic_dump_models(models: list[tuple[object, Path]]) -> None:
 
 def _atomic_write_json(path: Path, data) -> None:
     """Write JSON to a temp file, then os.replace it into place atomically."""
-    tmp_path = path.with_name(path.name + ".tmp")
+    tmp_path = _temp_path(path)
     try:
         with open(tmp_path, "w") as f:
             json.dump(data, f)
@@ -727,14 +739,14 @@ def _log_and_persist_models(
     # Stamp the window contract into the artifacts so a consumer can reject a
     # model trained on a different window instead of serving mismatched data.
     _atomic_write_json(
-        ARTIFACT_DIR / "training_metadata.json",
+        ARTIFACT_DIR / METADATA_FILENAME,
         {
             "window_seconds": WINDOW_SECONDS,
             "step_seconds": STEP_SECONDS,
             "feature_count": FEATURE_COUNT,
         },
     )
-    mlflow.log_artifact(str(ARTIFACT_DIR / "training_metadata.json"))
+    mlflow.log_artifact(str(ARTIFACT_DIR / METADATA_FILENAME))
 
     feat_imp = pd.Series(clf.feature_importances_, index=FEATURE_NAMES).sort_values(
         ascending=False
@@ -805,8 +817,8 @@ def _register_champion_models(
     print(f"Training complete. Artifacts saved to {ARTIFACT_DIR}")
 
 
-def train() -> None:
-    """Run the full training pipeline."""
+def _train_impl() -> None:
+    """Run the full training pipeline (caller holds the training lock)."""
     ARTIFACT_DIR.mkdir(exist_ok=True)
 
     git_sha = _resolve_git_sha()
@@ -883,6 +895,23 @@ def train() -> None:
             macro_f1=macro_f1,
             temporal_f1=temporal_f1,
         )
+
+
+def train() -> None:
+    """Run training under a cross-process lock.
+
+    Multiple API workers share the artifact directory; without the lock a
+    restart can start several trainers that overwrite each other's temp files
+    and artifacts.
+    """
+    ARTIFACT_DIR.mkdir(exist_ok=True)
+    lock_path = ARTIFACT_DIR / ".training.lock"
+    with open(lock_path, "w") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            _train_impl()
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
 if __name__ == "__main__":

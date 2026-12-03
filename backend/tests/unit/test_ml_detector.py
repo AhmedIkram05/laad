@@ -103,6 +103,60 @@ class TestLoadModels:
 
         assert detector._loaded is False
 
+    def test_s3_download_includes_training_metadata(self, tmp_path, monkeypatch):
+        import sys
+        import types
+        from pathlib import Path
+
+        from backend.src.anomaly_detection.ml.window_config import METADATA_FILENAME
+
+        downloaded: list[str] = []
+
+        class _FakeS3:
+            def download_file(self, _bucket, _key, local_path):
+                downloaded.append(Path(local_path).name)
+                Path(local_path).write_text("{}")
+
+        monkeypatch.setenv("S3_MODEL_ARTIFACTS_PATH", "s3://bucket/models/")
+        monkeypatch.setitem(
+            sys.modules,
+            "boto3",
+            types.SimpleNamespace(client=lambda *a, **k: _FakeS3()),
+        )
+        with (
+            patch(
+                "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+            ),
+            patch.object(MLAnomalyDetector, "_load_models", return_value=False),
+        ):
+            MLAnomalyDetector()
+
+        assert METADATA_FILENAME in downloaded
+
+    def test_missing_feature_count_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                }
+            )
+        )
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), MagicMock(), mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
     def test_returns_false_when_artifact_missing(self, tmp_path):
         with patch(
             "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
@@ -293,6 +347,41 @@ class TestDetectHeuristic:
         detector = MLAnomalyDetector()
         result = detector._detect_heuristic([], None, None)
         assert result == []
+
+
+class TestReloadModels:
+    def test_reloads_once_artifacts_become_valid(self):
+        detector = MLAnomalyDetector()
+        detector._loaded = False
+        detector._last_reload_attempt = 0.0
+
+        with (
+            patch.object(detector, "_load_models", return_value=True) as load,
+            patch(
+                "backend.src.anomaly_detection.ml.ml_detector.time.monotonic",
+                return_value=1000.0,
+            ),
+        ):
+            detector._maybe_reload_models()
+
+        load.assert_called_once()
+        assert detector._loaded is True
+
+    def test_reload_is_throttled(self):
+        detector = MLAnomalyDetector()
+        detector._loaded = False
+        detector._last_reload_attempt = 999.0
+
+        with (
+            patch.object(detector, "_load_models", return_value=True) as load,
+            patch(
+                "backend.src.anomaly_detection.ml.ml_detector.time.monotonic",
+                return_value=1000.0,
+            ),
+        ):
+            detector._maybe_reload_models()
+
+        load.assert_not_called()
 
 
 class TestDetectAndSave:
@@ -813,6 +902,24 @@ class TestQueryWindowFallback:
             result = detector.detect_and_save()
             assert result == 0
 
+    def test_fallback_skips_ml_and_zscore_layers(self):
+        detector = MLAnomalyDetector()
+        detector._loaded = True
+        detector._last_window_used_fallback = True
+        rows = [{"atm_id": "ATM-GB-0001"}] * 6
+
+        with (
+            patch.object(detector, "_query_window", return_value=(rows, None, None)),
+            patch.object(detector, "_run_ml_ensemble") as mock_ml,
+            patch.object(detector, "_run_zscore_layer") as mock_z,
+            patch.object(detector, "_detect_heuristic", return_value=[]),
+        ):
+            result = detector.detect_and_save()
+
+        assert result == 0
+        mock_ml.assert_not_called()
+        mock_z.assert_not_called()
+
     def test_fallback_widens_window_when_primary_window_sparse(self):
         detector = MLAnomalyDetector()
         detector._loaded = True
@@ -863,6 +970,7 @@ class TestQueryWindowFallback:
             rows, window_start, _window_end = detector._query_window()
 
         assert len(rows) == 6, "fallback must recover rows beyond the primary window"
+        assert detector._last_window_used_fallback is True
         assert window_start <= now - timedelta(seconds=WINDOW_SECONDS), (
             "fallback window must be wider than the primary 600s window"
         )
