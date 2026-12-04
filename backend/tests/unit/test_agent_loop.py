@@ -445,7 +445,7 @@ def test_chat_model_uses_resolved_provider():
             "api_key": "or-key",
             "base_url": "https://openrouter.ai/api/v1",
         },
-        llm_model="open/model",
+        llm_model="wandb/model",
         temperature=0.2,
     )
 

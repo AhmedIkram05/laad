@@ -244,7 +244,10 @@ class TestProviderSelection:
 
     def test_typesafe_api_key_used_as_openrouter_key(self):
         cfg = _make_config(is_configured=False, llm_api_key="")
-        with patch.dict(os.environ, {"TYPESAFE_API_KEY": "legacy-or-key"}):
+        with patch.dict(
+            os.environ,
+            {"OPENROUTER_API_KEY": "", "TYPESAFE_API_KEY": "legacy-or-key"},
+        ):
             with patch("backend.src.rag.llm_client.config", cfg):
                 from backend.src.rag.llm_client import LLMClient
 
