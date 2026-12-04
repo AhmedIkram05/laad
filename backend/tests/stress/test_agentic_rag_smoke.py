@@ -51,8 +51,13 @@ MINI = [  # one semantic, one structured, one hybrid
 ]
 
 requires_llm = pytest.mark.skipif(
-    not (os.getenv("LLM_API_KEY") or os.getenv("WANDB_API_KEY")),
-    reason="no LLM API key configured (set LLM_API_KEY or WANDB_API_KEY)",
+    not (
+        os.getenv("LLM_API_KEY")
+        or os.getenv("WANDB_API_KEY")
+        or os.getenv("OPENROUTER_API_KEY")
+        or os.getenv("TYPESAFE_API_KEY")
+    ),
+    reason="no LLM API key configured",
 )
 
 
@@ -115,12 +120,15 @@ def test_ragas_import_and_evaluate():
             }
         ]
     )
-    judge = OpenAI(api_key=config.llm_api_key, base_url=config.llm_base_url)
+    provider = config.chat_provider
+    if provider is None:
+        pytest.skip("no chat provider configured")
+    judge = OpenAI(api_key=provider["api_key"], base_url=provider["base_url"])
     result = evaluate(
         ds,
         metrics=[LLMContextRecall(), LLMContextPrecisionWithReference()],
         llm=llm_factory(
-            model=os.getenv("RAG_JUDGE_MODEL", "Qwen/Qwen3-30B-A3B-Instruct-2507"),
+            model=os.getenv("RAG_JUDGE_MODEL") or provider["model"],
             provider="openai",
             client=judge,
         ),

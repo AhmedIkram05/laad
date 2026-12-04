@@ -485,10 +485,13 @@ _hybrid_graph = None
 
 
 def _chat_model(model: str | None = None) -> ChatOpenAI:
+    provider = config.chat_provider
+    if provider is None:
+        raise RuntimeError("No LLM provider configured for the agent")
     return ChatOpenAI(
-        model=model or config.llm_model,
-        api_key=config.llm_api_key,
-        base_url=config.llm_base_url,
+        model=model or provider["model"],
+        api_key=provider["api_key"],
+        base_url=provider["base_url"],
         temperature=config.temperature,
     )
 
@@ -826,8 +829,8 @@ async def run_agent_query(
     if not config.is_configured:
         return {
             "error": (
-                "No LLM providers configured. Set at least one of LLM_API_KEY or "
-                "WANDB_API_KEY environment variables."
+                "No LLM providers configured. Set LLM_API_KEY/WANDB_API_KEY or "
+                "OPENROUTER_API_KEY/TYPESAFE_API_KEY."
             ),
             "answer": "I encountered an error processing your request.",
         }

@@ -107,8 +107,20 @@ _judge_client: OpenAI | None = None
 def _get_judge_client() -> OpenAI:
     global _judge_client
     if _judge_client is None:
-        _judge_client = OpenAI(api_key=config.llm_api_key, base_url=config.llm_base_url)
+        provider = config.chat_provider
+        if provider is None:
+            raise RuntimeError("No chat provider configured for the RAGAS judge")
+        _judge_client = OpenAI(
+            api_key=provider["api_key"], base_url=provider["base_url"]
+        )
     return _judge_client
+
+
+def _get_judge_model() -> str:
+    provider = config.chat_provider
+    if provider is None:
+        raise RuntimeError("No chat provider configured for the RAGAS judge")
+    return os.getenv("RAG_JUDGE_MODEL") or provider["model"]
 
 
 from backend.src.rag.agent_types import AgentMode  # noqa: E402
@@ -239,10 +251,10 @@ def score_system(results):
     scorer = evaluate(
         dataset,
         metrics=[metric for _, metric in METRICS],
-        # RAG_JUDGE_MODEL: eval-only judge model (defaults to the query model);
-        # plan §2.1 sanctions a cheap model for the judge role.
+        # RAG_JUDGE_MODEL: eval-only judge model (defaults to the resolved
+        # provider model); plan §2.1 sanctions a cheap model for the judge role.
         llm=llm_factory(
-            model=os.getenv("RAG_JUDGE_MODEL"),
+            model=_get_judge_model(),
             provider="openai",
             client=_get_judge_client(),
         ),

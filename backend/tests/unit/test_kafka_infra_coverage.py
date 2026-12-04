@@ -1194,7 +1194,13 @@ class TestGapClosers:
         env = {
             k: v
             for k, v in os.environ.items()
-            if k not in ("LLM_API_KEY", "WANDB_API_KEY")
+            if k
+            not in (
+                "LLM_API_KEY",
+                "WANDB_API_KEY",
+                "OPENROUTER_API_KEY",
+                "TYPESAFE_API_KEY",
+            )
         }
         with patch.dict("os.environ", env, clear=True):
             c = cfg_mod.RAGConfig()

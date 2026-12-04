@@ -910,7 +910,7 @@ The fusion weights are static calibrated values fixed at deploy time - there is 
 
 **LLM Provider:**
 
-A single env-driven OpenAI-compatible provider. OpenRouter and Ollama Cloud are no longer functional as LLM providers and were removed (not kept as fallback). Provider configuration is a `.env` edit, never a code change.
+W&B Serverless Inference is primary via `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`. When no W&B key is set, OpenRouter (`OPENROUTER_API_KEY` or the legacy `TYPESAFE_API_KEY`) serves chat with `OPENROUTER_MODEL`. Ollama Cloud is not a chat provider; the local Ollama container is embeddings-only. Provider configuration is a `.env` edit, never a code change.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
@@ -1281,7 +1281,7 @@ Key architectural decisions that shaped the platform, beyond what the Engineerin
 | **Manual offset commits (not auto-commit)** | `enable.auto.commit=True` | Auto-commit can commit offsets before handler writes succeed → message loss on crash. Manual commits after handler success guarantee at-least-once delivery; an in-memory 10k-LRU idempotency filter keyed by `message_id` approximates effectively-once within its window. Exactly-once would require Kafka transactions. |
 | **No ZooKeeper (pure KRaft)** | ZooKeeper-based Kafka | Eliminates an entire cluster dependency - fewer containers, less memory, simpler deployment, faster startup. KRaft metadata quorum handles controller election and metadata management without a separate system. |
 | **Static-weight fusion over runtime recalibration** | Fixed thresholds, online Platt/ECE recalibration | LLM confidence is systematically miscalibrated, so four signals (retrieval 0.30, self-consistency 0.25, verbalized 0.25, grounding 0.20) are fused as a weighted average with weights fixed at deploy time. Missing signals are renormalised away rather than imputed. There is no online recalibration loop to operate or drift - the estimate is stable and explainable, and degrades gracefully as signals drop out. |
-| **Single LLM provider (W&B Serverless Inference)** | Ollama Cloud primary + OpenRouter fallback | One env-driven OpenAI-compatible endpoint (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`) serves all LLM calls - the agent, generator, self-consistency, reflexion, and the RAGAS judge - so RAGAS deltas are retrieval-only. OpenRouter/Ollama-Cloud providers are dead and removed (not kept as fallback); a provider change is a `.env` edit, never a code change. On total outage the system degrades to structured log extraction (no LLM). |
+| **W&B primary with OpenRouter fallback** | Ollama Cloud primary + OpenRouter fallback | One resolver feeds every LLM call - the agent, generator, self-consistency, reflexion, and the RAGAS judge - so RAGAS deltas are retrieval-only. W&B (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`) is preferred; OpenRouter (`OPENROUTER_API_KEY`/`TYPESAFE_API_KEY`, `OPENROUTER_MODEL`) is the chat fallback and the only provider when no W&B key exists. A provider change is a `.env` edit, never a code change. On total outage the system degrades to structured log extraction (no LLM). |
 
 ---
 

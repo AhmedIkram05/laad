@@ -8,6 +8,8 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
 
 class RAGConfig:
     """Configuration for RAG diagnostic assistant."""
@@ -118,11 +120,16 @@ class RAGConfig:
             self.champion_fallback = True
             self.rate_limit_per_min = 20
 
-        # Jev / System One typed decision client (OpenRouter decision endpoint,
-        # NOT chat completions). Key resolves OPENROUTER_API_KEY first, with
-        # TYPESAFE_API_KEY as the legacy alias that currently holds the key.
+        # OpenRouter serves the Jev decision endpoint and is the chat-LLM
+        # fallback when no W&B key is present. Key resolves OPENROUTER_API_KEY
+        # first, with TYPESAFE_API_KEY as the legacy alias.
         self.openrouter_api_key: Optional[str] = os.getenv("OPENROUTER_API_KEY") or (
             os.getenv("TYPESAFE_API_KEY")
+        )
+        self.openrouter_model: str = (
+            os.getenv("OPENROUTER_MODEL")
+            or os.getenv("LLM_MODEL")
+            or "google/gemma-4-31b-it"
         )
         self.decision_provider: str = os.getenv(
             "RAG_DECISION_PROVIDER", "heuristic"
@@ -164,15 +171,34 @@ class RAGConfig:
 
     def _check_configured(self) -> None:
         """Log warning if RAG is not fully configured."""
-        if not (self.llm_api_key):
+        if not self.chat_provider:
             logger.warning(
                 "No LLM API keys set - RAG diagnostic assistant will not be available"
             )
 
     @property
+    def chat_provider(self) -> Optional[dict]:
+        """Resolve the chat-completions provider shared by every RAG path."""
+        if self.llm_api_key:
+            return {
+                "name": "llm",
+                "model": self.llm_model,
+                "api_key": self.llm_api_key,
+                "base_url": self.llm_base_url,
+            }
+        if self.openrouter_api_key:
+            return {
+                "name": "openrouter",
+                "model": self.openrouter_model,
+                "api_key": self.openrouter_api_key,
+                "base_url": OPENROUTER_BASE_URL,
+            }
+        return None
+
+    @property
     def is_configured(self) -> bool:
         """Check if RAG is configured with at least one API key."""
-        return bool(self.llm_api_key)
+        return self.chat_provider is not None
 
     @property
     def is_production(self) -> bool:
