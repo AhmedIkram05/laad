@@ -37,8 +37,7 @@ import joblib
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.model_selection import (
-    StratifiedKFold,
-    cross_val_predict,
+    TimeSeriesSplit,
     cross_val_score,
     train_test_split,
 )
@@ -48,6 +47,8 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     f1_score,
+    precision_score,
+    recall_score,
     roc_auc_score,
 )
 from collections import Counter
@@ -234,6 +235,27 @@ def _temporal_split(
     train_mask = epoch + WINDOW_SECONDS <= cutoff
     test_mask = epoch >= cutoff
     return train_mask, test_mask
+
+
+def _time_ordered_train_data(
+    X: np.ndarray,
+    y: np.ndarray,
+    train_times: list[datetime],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return train windows in wall-clock order for time-series CV."""
+    order = np.argsort([t.timestamp() for t in train_times], kind="stable")
+    return X[order], y[order]
+
+
+def _binary_detection_metrics(
+    y_true: np.ndarray, y_pred: np.ndarray
+) -> tuple[float, float, float]:
+    """Precision, recall and F1 for an anomaly/not-anomaly prediction."""
+    return (
+        float(precision_score(y_true, y_pred, zero_division=0)),
+        float(recall_score(y_true, y_pred, zero_division=0)),
+        float(f1_score(y_true, y_pred, zero_division=0)),
+    )
 
 
 def _build_windows(
@@ -465,49 +487,30 @@ def _train_and_evaluate_xgb(
         log.warning("Not enough samples per class for CV. Skipping cross-validation.")
         cv_scores = np.array([np.nan])
     else:
-        cv = StratifiedKFold(n_splits=cv_n_splits, shuffle=True, random_state=42)
+        # Windows overlap in time; shuffled folds leak near-duplicate
+        # neighbours into validation. Evaluate on contiguous time blocks.
+        X_ordered, y_ordered = _time_ordered_train_data(
+            X_tr,
+            y_tr,
+            [t for t, keep in zip(times, train_mask) if keep],
+        )
+        cv = TimeSeriesSplit(n_splits=cv_n_splits)
         cv_scores = cross_val_score(
-            clf, X_tr, y_tr, cv=cv, scoring="accuracy", n_jobs=-1
+            clf,
+            X_ordered,
+            y_ordered,
+            cv=cv,
+            scoring="accuracy",
+            n_jobs=1,
+            error_score=np.nan,
         )
-        # Held-out predictions across the train portion — per-class metrics
-        # must never be computed from predictions on the training set.
-        y_pred_cv = cross_val_predict(
-            clf, X_tr, y_tr, cv=cv, n_jobs=-1, params={"sample_weight": w_tr}
-        )
-        macro_f1 = float(f1_score(y_tr, y_pred_cv, average="macro"))
-        balanced_acc = float(balanced_accuracy_score(y_tr, y_pred_cv))
 
-    cv_mean = float(cv_scores.mean()) if not np.isnan(cv_scores.mean()) else 0.0
-    cv_std = float(cv_scores.std()) if not np.isnan(cv_scores.std()) else 0.0
+    valid_cv = cv_scores[~np.isnan(cv_scores)]
+    cv_mean = float(valid_cv.mean()) if valid_cv.size else 0.0
+    cv_std = float(valid_cv.std()) if valid_cv.size else 0.0
     mlflow.log_metric("xgb_cv_accuracy_mean", cv_mean)
     mlflow.log_metric("xgb_cv_accuracy_std", cv_std)
-    print(f"XGBoost CV accuracy: {cv_mean:.3f} ± {cv_std:.3f}")
-
-    if macro_f1 is not None:
-        mlflow.log_metric("xgb_cv_macro_f1", macro_f1)
-        mlflow.log_metric("xgb_cv_balanced_accuracy", balanced_acc)
-        print(
-            f"XGBoost held-out macro-F1: {macro_f1:.3f} "
-            f"· balanced accuracy: {balanced_acc:.3f}"
-        )
-        report = classification_report(
-            y_tr,
-            y_pred_cv,
-            target_names=le.classes_,
-            output_dict=True,
-            zero_division=0,
-        )
-        for cls, metrics in report.items():
-            if isinstance(metrics, dict):
-                for metric, val in metrics.items():
-                    if not np.isnan(float(val)):
-                        mlflow.log_metric(
-                            f"xgb_{cls}_{metric}".replace(" ", "_"), float(val)
-                        )
-        cm = confusion_matrix(y_tr, y_pred_cv).tolist()
-        with open(ARTIFACT_DIR / "xgb_confusion_matrix.json", "w") as f:
-            json.dump({"classes": le.classes_.tolist(), "matrix": cm}, f)
-        mlflow.log_artifact(str(ARTIFACT_DIR / "xgb_confusion_matrix.json"))
+    print(f"XGBoost time-series CV accuracy: {cv_mean:.3f} ± {cv_std:.3f}")
 
     # Temporal holdout: evaluate on the last 20% of wall-clock windows the
     # model never saw, then refit the champion on all data.
@@ -542,7 +545,11 @@ def _train_and_evaluate_xgb(
         ).tolist()
         with open(ARTIFACT_DIR / "xgb_temporal_confusion_matrix.json", "w") as f:
             json.dump({"classes": le.classes_.tolist(), "matrix": cm_t}, f)
+        with open(ARTIFACT_DIR / "xgb_confusion_matrix.json", "w") as f:
+            json.dump({"classes": le.classes_.tolist(), "matrix": cm_t}, f)
         mlflow.log_artifact(str(ARTIFACT_DIR / "xgb_temporal_confusion_matrix.json"))
+        mlflow.log_artifact(str(ARTIFACT_DIR / "xgb_confusion_matrix.json"))
+        macro_f1 = temporal_f1
 
     # Refit champion on ALL windows — shipped model behavior unchanged.
     clf.fit(X_all, y, sample_weight=sample_weights)
@@ -658,20 +665,24 @@ def _fit_and_calibrate_if(
     iso_forest = IsolationForest(**final_params)
     iso_forest.fit(X_normal_fit_if)
 
-    # Evaluate IF anomaly detection accuracy on all windows
-    X_all_scaled = scaler.transform(X_all)
-    X_all_scaled_if = X_all_scaled[:, if_feature_indices]
-    if_scores = iso_forest.predict(X_all_scaled_if)
-    if_precision = float(
-        np.mean(
-            [
-                (if_scores[i] == -1) == (labels[i] is not None)
-                for i in range(len(labels))
-            ]
-        )
+    # Evaluate the IF on held-out normal windows plus all anomaly windows.
+    # Predicting on the windows it was fitted on would report training fit,
+    # not detection quality.
+    eval_X = (
+        np.vstack([X_normal_calib_if, X_anomaly_scaled_if])
+        if len(X_anomaly_scaled_if) > 0
+        else X_normal_calib_if
     )
+    eval_y = np.array([0] * len(X_normal_calib_if) + [1] * len(X_anomaly_scaled_if))
+    eval_pred = (iso_forest.predict(eval_X) == -1).astype(int)
+    if_precision, if_recall, if_f1 = _binary_detection_metrics(eval_y, eval_pred)
     mlflow.log_metric("if_anomaly_precision", if_precision)
-    print(f"Isolation Forest anomaly detection precision: {if_precision:.3f}")
+    mlflow.log_metric("if_anomaly_recall", if_recall)
+    mlflow.log_metric("if_anomaly_f1", if_f1)
+    print(
+        f"Isolation Forest held-out precision: {if_precision:.3f} "
+        f"· recall: {if_recall:.3f} · F1: {if_f1:.3f}"
+    )
 
     # Calibrate UNKNOWN anomaly threshold via F1 score maximization —
     # scored on held-out normal windows plus all anomaly windows, so

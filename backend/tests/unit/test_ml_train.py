@@ -41,6 +41,36 @@ class TestLoadOfflineDataset:
         assert USE_OFFLINE_DATA is False
 
 
+class TestTrainingEvaluationIntegrity:
+    def test_time_ordered_train_data_sorts_by_wall_clock(self):
+        from backend.src.anomaly_detection.ml.train import _time_ordered_train_data
+
+        times = [
+            datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc),
+            datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
+            datetime(2025, 1, 1, 11, 0, tzinfo=timezone.utc),
+        ]
+        X = np.array([[12], [10], [11]])
+        y = np.array([2, 0, 1])
+        X_ordered, y_ordered = _time_ordered_train_data(
+            X, y, [times[0], times[1], times[2]]
+        )
+        assert X_ordered[:, 0].tolist() == [10, 11, 12]
+        assert y_ordered.tolist() == [0, 1, 2]
+
+    def test_binary_detection_metrics_is_precision_not_accuracy(self):
+        from backend.src.anomaly_detection.ml.train import _binary_detection_metrics
+
+        # 98 true negatives dominate accuracy, but only 1 of 2 predicted
+        # anomalies is real: precision 1/2, recall 1/2.
+        y_true = np.array([0] * 98 + [1, 1])
+        y_pred = np.array([0] * 97 + [1, 1, 0])
+        precision, recall, f1 = _binary_detection_metrics(y_true, y_pred)
+        assert precision == pytest.approx(1 / 2)
+        assert recall == pytest.approx(1 / 2)
+        assert f1 == pytest.approx(1 / 2)
+
+
 class TestTemporalSplit:
     def test_monotonic_times_get_80_20_split(self):
         from backend.src.anomaly_detection.ml.train import _temporal_split
