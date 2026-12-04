@@ -617,13 +617,16 @@ class TestA7Detection:
                 "atm_id": "ATM-A7",
                 "raw_payload": json.dumps({"kafka_offset": 4050}),
                 "timestamp": datetime(2024, 1, 1, 9, 30, tzinfo=timezone.utc),
-                "atm_status": None,
+                "atm_status": "Online",
+                "transaction_rate_tps": 2.0,
             },
             {
                 "source": "KAFKA",
                 "atm_id": "ATM-A7",
                 "raw_payload": json.dumps({"kafka_offset": 4051}),
                 "timestamp": datetime(2024, 1, 1, 9, 28, tzinfo=timezone.utc),
+                "atm_status": "Online",
+                "transaction_rate_tps": 2.0,
             },
             {
                 "source": "PROMETHEUS",
@@ -633,7 +636,9 @@ class TestA7Detection:
             },
         ]
         anomalies = a7_detection(data, ingestion_errors=[])
-        assert [a for a in anomalies if a["atm_id"] == "ATM-A7"]
+        assert len(anomalies) == 1
+        assert anomalies[0]["atm_id"] == "ATM-A7"
+        assert json.loads(anomalies[0]["explanation"])["out_of_order"] is True
 
     def test_ingestion_errors_pairs_produce_a7(self):
         data = []
