@@ -42,7 +42,8 @@ class TestPubSubAlerts:
         mock_get_client.return_value = mock_client
 
         assert publish_anomaly({"anomaly_type": "A1", "atm_id": "ATM-GB-0001"}) is False
-        mock_client.pipeline.assert_not_called()
+        # The leaderboard counts detected anomalies, not delivered alerts.
+        mock_client.pipeline.return_value.execute.assert_called_once()
 
     @patch("backend.src.alerts.pubsub.get_redis_client")
     def test_ranking_failure_does_not_report_delivery_failure(self, mock_get_client):
@@ -55,6 +56,7 @@ class TestPubSubAlerts:
         mock_get_client.return_value = mock_client
 
         assert publish_anomaly({"anomaly_type": "A1", "atm_id": "ATM-GB-0001"}) is True
+        mock_client.pipeline.assert_called_once()
 
     @patch("backend.src.alerts.pubsub.get_redis_client")
     def test_publish_anomaly_returns_false_when_redis_down(self, mock_get_client):

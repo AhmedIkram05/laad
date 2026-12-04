@@ -44,13 +44,6 @@ def publish_anomaly(anomaly_data: Dict[str, Any]) -> bool:
     try:
         message = json.dumps(anomaly_data)
         receivers = client.publish(ANOMALY_CHANNEL, message)
-        if not receivers:
-            logger.warning(
-                "No Redis Pub/Sub subscribers received anomaly %s for %s",
-                anomaly_data.get("anomaly_type"),
-                anomaly_data.get("atm_id") or "all ATMs",
-            )
-            return False
 
         atm_id = anomaly_data.get("atm_id")
         if atm_id:
@@ -63,6 +56,14 @@ def publish_anomaly(anomaly_data: Dict[str, Any]) -> bool:
                 pipe.execute()
             except Exception as e:
                 logger.warning("Failed to update ATM anomaly ranking: %s", e)
+
+        if not receivers:
+            logger.warning(
+                "No Redis Pub/Sub subscribers received anomaly %s for %s",
+                anomaly_data.get("anomaly_type"),
+                anomaly_data.get("atm_id") or "all ATMs",
+            )
+            return False
 
         logger.debug(
             f"Published anomaly to Redis Pub/Sub: {anomaly_data.get('anomaly_type')}"
