@@ -25,7 +25,9 @@ def _cfg(**overrides) -> SimpleNamespace:
         llm_api_key="key",
         llm_model="m",
         llm_base_url="http://x",
+        openrouter_model="m",
         rate_limit_per_min=0,
+        llm_request_budget_s=120.0,
         temperature=0.1,
     )
     base.update(overrides)

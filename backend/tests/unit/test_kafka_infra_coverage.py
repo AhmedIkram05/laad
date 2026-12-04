@@ -869,7 +869,10 @@ class TestSmallRagModules:
 
         client = llc.LLMClient()
         provider = {"model": "m", "api_key": "k", "base_url": "http://x", "name": "llm"}
-        with patch("requests.post", side_effect=RuntimeError("net")):
+        with patch(
+            "backend.src.rag.llm_client._http.post",
+            side_effect=RuntimeError("net"),
+        ):
             with pytest.raises(RuntimeError):
                 client._call_llm(provider, "p", None, 0.5, 10)
         resp = MagicMock()
@@ -877,12 +880,12 @@ class TestSmallRagModules:
             "choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}],
             "model": "m",
         }
-        with patch("requests.post", return_value=resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=resp):
             out = client._call_llm(provider, "p", "sys", 0.5, 10)
             assert out.text == "hi"
         bad_resp = MagicMock()
         bad_resp.json.return_value = {"error": {"message": "bad"}}
-        with patch("requests.post", return_value=bad_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=bad_resp):
             with pytest.raises(RuntimeError):
                 client._call_llm(provider, "p", None, 0.5, 10)
 

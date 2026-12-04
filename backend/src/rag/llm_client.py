@@ -205,24 +205,36 @@ class LLMClient:
                 "LLM_API_KEY, OPENROUTER_API_KEY, or TYPESAFE_API_KEY."
             )
 
-        if config.rate_limit_per_min > 0 and not _rate_limiter.acquire(
-            rate_limit_key or "global", max_wait=RATE_LIMIT_MAX_WAIT_S
-        ):
-            raise RuntimeError(
-                f"Rate limit exceeded. Still saturated after waiting "
-                f"{RATE_LIMIT_MAX_WAIT_S:.0f}s — please retry later."
-            )
-
         deadline = time.monotonic() + config.llm_request_budget_s
+        if config.rate_limit_per_min > 0:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(
+                    f"LLM request budget of {config.llm_request_budget_s:.0f}s exceeded"
+                )
+            if not _rate_limiter.acquire(
+                rate_limit_key or "global",
+                max_wait=min(RATE_LIMIT_MAX_WAIT_S, remaining),
+            ):
+                raise RuntimeError(
+                    f"Rate limit exceeded. Still saturated after waiting "
+                    f"{RATE_LIMIT_MAX_WAIT_S:.0f}s — please retry later."
+                )
+
         last_error = None
 
-        for provider in self.providers:
+        for index, provider in enumerate(self.providers):
+            # Reserve part of the remaining budget for later providers so a
+            # hanging primary cannot starve the OpenRouter fallback.
+            providers_left = len(self.providers) - index
+            slice_s = (deadline - time.monotonic()) / providers_left
+            provider_deadline = min(deadline, time.monotonic() + slice_s)
             # 429s wait out Retry-After without consuming the attempt budget,
             # so the MAX_RATE_LIMIT_RETRIES constant is actually reachable.
             rate_limit_retries = 0
             attempts = 0
             while attempts <= MAX_RETRIES:
-                remaining = deadline - time.monotonic()
+                remaining = provider_deadline - time.monotonic()
                 if remaining <= 0:
                     raise RuntimeError(
                         f"LLM request budget of {config.llm_request_budget_s:.0f}s exceeded"
@@ -254,7 +266,7 @@ class LLMClient:
                     )
                     if attempts <= MAX_RETRIES:
                         # Back off before re-hitting a timing-out provider.
-                        _sleep_within_budget(RETRY_DELAY * attempts, deadline)
+                        _sleep_within_budget(RETRY_DELAY * attempts, provider_deadline)
                 except requests.exceptions.HTTPError as e:
                     if e.response is not None and e.response.status_code == 429:
                         retry_after = 5
@@ -274,7 +286,7 @@ class LLMClient:
                             f"Provider {provider['name']} rate limited, waiting {retry_after + 1}s (retry {rate_limit_retries}/{MAX_RATE_LIMIT_RETRIES})"
                         )
                         last_error = e
-                        _sleep_within_budget(retry_after + 1, deadline)
+                        _sleep_within_budget(retry_after + 1, provider_deadline)
                         continue
                     logger.warning(f"Provider {provider['name']} HTTP error: {e}")
                     last_error = e
@@ -284,7 +296,7 @@ class LLMClient:
                     logger.warning(f"Provider {provider['name']} failed: {e}")
                     last_error = e
                     if attempts <= MAX_RETRIES:
-                        _sleep_within_budget(RETRY_DELAY * attempts, deadline)
+                        _sleep_within_budget(RETRY_DELAY * attempts, provider_deadline)
                         continue
                     break
 

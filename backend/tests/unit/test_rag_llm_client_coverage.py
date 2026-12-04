@@ -715,7 +715,7 @@ class TestGetLLMSingleton:
 
 
 class TestRequestBudget:
-    def test_generate_stops_when_budget_exhausted(self):
+    def test_generate_caps_timeouts_and_stops_at_budget(self):
         cfg = _make_config(llm_api_key="key", llm_request_budget_s=5.0)
 
         class FakeTime:
@@ -729,19 +729,25 @@ class TestRequestBudget:
             def sleep(cls, seconds):
                 cls.now += seconds
 
-        with patch("backend.src.rag.llm_client.config", cfg):
+        timeouts = []
+
+        def slow_request(*args, **kwargs):
+            timeouts.append(kwargs["timeout"])
+            FakeTime.now += 2
+            raise requests.exceptions.Timeout("slow")
+
+        with _no_openrouter_env(), patch("backend.src.rag.llm_client.config", cfg):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient()
             with (
                 patch("backend.src.rag.llm_client.time", FakeTime),
-                patch.object(
-                    client,
-                    "_call_llm",
-                    side_effect=requests.exceptions.Timeout("slow"),
-                ) as call,
+                patch(
+                    "backend.src.rag.llm_client._http.post",
+                    side_effect=slow_request,
+                ),
             ):
                 with pytest.raises(RuntimeError, match="budget"):
                     client.generate("test")
 
-        assert call.call_count == 2
+        assert timeouts == [(5, 5), (1, 1)]
