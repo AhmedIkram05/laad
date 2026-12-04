@@ -615,7 +615,7 @@ flowchart TD
   DEDUP -->|"active"| END["Cycle complete"]
 ```
 
-**Why 3 layers?** Defense in depth - each layer has independent failure modes. ML_ENSEMBLE catches known/novel patterns at 99.0% CV accuracy (0.94 temporal-holdout macro-F1, and 0.93 on an unseen generator configuration). ZSCORE detects statistical distribution shifts without any model dependency. HEURISTIC is the always-active safety net using deterministic multi-source correlation.
+**Why 3 layers?** Defense in depth - each layer has independent failure modes. ML_ENSEMBLE catches known/novel patterns with purged time-series CV and temporal holdout (prior run: 99.0% CV accuracy, 0.94 temporal-holdout macro-F1, 0.93 on an unseen generator configuration). ZSCORE detects statistical distribution shifts without any model dependency. HEURISTIC is the always-active safety net using deterministic multi-source correlation.
 
 **Feature Engineering - 48 Features in 7 Groups:**
 
@@ -683,7 +683,7 @@ flowchart TD
 
   subgraph Training ["Model Training"]
     XGB_TRAIN["XGBoost Classifier<br/>100 estimators, max_depth=6<br/>lr=0.1, subsample=0.8"]
-    CV["StratifiedKFold CV<br/>Up to 5 folds<br/>99.0% +/- 0.2% accuracy"]
+    CV["Purged time-series CV<br/>Up to 5 folds<br/>metrics logged per run"]
     BAL["Class Balancing<br/>sample_weight = normal_count / class_count"]
     IF_TRAIN["Isolation Forest<br/>Grid search 14 fits<br/>n_estimators=200"]
     FS["Feature Selection<br/>XGBoost importance -> 46/48<br/>for IF subset"]
@@ -718,7 +718,7 @@ The synthetic training dataset (`training_data.json`) covers 6 hours of simulate
 | Features per window | 48 (full), 46 (IF subset) |
 | Class balancing | `sample_weight = normal_count / class_count` |
 
-**Cross-Validation Results (StratifiedKFold, up to 5 folds, train portion):**
+**Historical Cross-Validation Results (earlier StratifiedKFold run; current pipeline logs purged time-series CV and temporal holdout per run):**
 
 | Class | Precision | Recall | F1-Score | Support |
 | --- | --- | --- | --- | --- |
@@ -732,7 +732,7 @@ The synthetic training dataset (`training_data.json`) covers 6 hours of simulate
 | A7 (Out-of-Order Kafka) | 0.972 | 0.500 | 0.660 | 88 |
 | **Macro avg** | **0.971** | **0.881** | **0.916** | **7,192** |
 | **Weighted avg** | **0.990** | **0.990** | **0.989** | **7,192** |
-| **CV accuracy** | | | **99.0% ± 0.2%** | |
+| **CV accuracy (historical)** | | | **99.0% ± 0.2%** | |
 
 **Temporal Holdout (last 20% of wall-clock, 1,442 windows):**
 
@@ -753,7 +753,7 @@ Windows from the final ~72 minutes never overlap the training window in time —
 
 The shipped champion is refit on all 7,192 windows after evaluation.
 
-**Isolation Forest (unsupervised):**
+**Isolation Forest (unsupervised; metrics below are from the earlier fit-data evaluation run and are now logged on the held-out calibrated gate):**
 
 | Metric | Value |
 | --- | --- |
@@ -1272,7 +1272,7 @@ Key architectural decisions that shaped the platform, beyond what the Engineerin
 | Decision | Alternative Considered | Why This Won |
 | --- | --- | --- |
 | **Kafka (KRaft) over Redis PubSub** | Redis Pub/Sub + Redis Streams for message bus | Kafka persists to disk with configurable retention (7 days) and offset replay for backfill. Redis PubSub loses messages with no active subscriber. At 100+ msg/s, Kafka's batching and compression (gzip, 65% ratio) significantly reduce network I/O. |
-| **3 detection layers (not just ML)** | ML-only, pure heuristic-only | Each layer has independent failure modes. ML_ENSEMBLE catches 8-class patterns at 99.0% CV (0.94 temporal-holdout macro-F1, 0.93 on a held-out second generator configuration) but misses novel drift. ZSCORE catches drift without models. HEURISTIC is the always-on safety net. Defense in depth - no single failure mode goes undetected. |
+| **3 detection layers (not just ML)** | ML-only, pure heuristic-only | Each layer has independent failure modes. ML_ENSEMBLE catches 8-class patterns with purged time-series CV (prior run: 99.0% CV, 0.94 temporal-holdout macro-F1, 0.93 on a held-out second generator configuration) but misses novel drift. ZSCORE catches drift without models. HEURISTIC is the always-on safety net. Defense in depth - no single failure mode goes undetected. |
 | **XGBoost + Isolation Forest (two-model ensemble)** | Single XGBoost classifier, deep learning (LSTM) | XGBoost provides interpretable 8-class classification with soft probabilities. Isolation Forest adds unsupervised anomaly detection for novel patterns not in the 8 training classes. The two-model ensemble distinguishes "known anomaly type" from "something is wrong but I don't know what" - a critical operational distinction. LSTM would require sequence-order sensitivity that adds complexity without improving detection at this scale. |
 | **ChromaDB over Pinecone / Weaviate** | Pinecone (managed), Weaviate (self-hosted) | Self-hosted ChromaDB in Docker - no per-vector API costs, 50K+ docs fit in RAM, log data never leaves the local network. Ollama `nomic-embed-text` (768-dim) for local embeddings eliminates network round-trip and per-token API costs. |
 | **4-signal confidence fusion over single confidence** | LLM-only confidence, retrieval-only score | No single signal is reliable enough to trust alone. Retrieval can miss relevant chunks. LLM verbalized confidence is systematically overconfident. Self-consistency is expensive. Grounding is sparse. Fusing all 4 via uncertainty-weighted averaging (static calibrated weights, renormalised when a signal is missing) produces a robust confidence estimate that degrades gracefully when any signal is missing. |
