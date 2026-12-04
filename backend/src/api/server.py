@@ -123,6 +123,11 @@ def _check_and_retrain_on_startup() -> None:
                 f"stale artifacts: trained window={metadata.get('window_seconds')}, "
                 f"inference window={WINDOW_SECONDS}"
             )
+        if not (ARTIFACT_DIR / "if_unknown_threshold.json").exists():
+            raise ValueError(
+                "stale artifacts: missing calibrated IF threshold "
+                "if_unknown_threshold.json"
+            )
         logger.info("Model artifacts are valid — using existing models")
         return
     except Exception as e:

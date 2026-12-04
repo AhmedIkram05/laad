@@ -174,6 +174,7 @@ class TestCheckAndRetrainOnStartup:
                     "xgb_classifier.joblib": True,
                     "isolation_forest.joblib": True,
                     "label_encoder.joblib": True,
+                    "if_unknown_threshold.json": True,
                 }
             ),
         )
@@ -317,6 +318,46 @@ class TestCheckAndRetrainOnStartup:
 
         with patch.dict(sys.modules, {"joblib": mock_joblib}):
             server_module._check_and_retrain_on_startup()
+
+        mock_do_retrain.assert_called_once()
+
+    def test_missing_threshold_triggers_retrain(self, monkeypatch):
+        """A missing calibrated IF threshold triggers retraining."""
+        import backend.src.api.server as server_module
+
+        monkeypatch.setattr(
+            server_module,
+            "ARTIFACT_DIR",
+            _FakeArtifactDir(
+                {
+                    "xgb_classifier.joblib": True,
+                    "isolation_forest.joblib": True,
+                    "label_encoder.joblib": True,
+                    "if_unknown_threshold.json": False,
+                }
+            ),
+        )
+
+        mock_do_retrain = MagicMock()
+        monkeypatch.setattr(server_module, "_do_retrain", mock_do_retrain)
+
+        from backend.src.anomaly_detection.ml.feature_engineering import FEATURE_COUNT
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        mock_joblib = MagicMock()
+        mock_joblib.load.return_value = mock_scaler
+        with patch.dict(sys.modules, {"joblib": mock_joblib}):
+            with patch(
+                "backend.src.anomaly_detection.ml.window_config.load_training_metadata",
+                return_value={
+                    "window_seconds": __import__(
+                        "backend.src.anomaly_detection.ml.window_config",
+                        fromlist=["WINDOW_SECONDS"],
+                    ).WINDOW_SECONDS,
+                },
+            ):
+                server_module._check_and_retrain_on_startup()
 
         mock_do_retrain.assert_called_once()
 

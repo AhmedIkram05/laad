@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -321,12 +322,20 @@ class MLAnomalyDetector:
                     self._if_feature_indices = json.load(f)
 
             threshold_path = ARTIFACT_DIR / "if_unknown_threshold.json"
-            if threshold_path.exists():
-                with open(threshold_path) as f:
-                    data = json.load(f)
-                    self._if_unknown_threshold = float(
-                        data.get("threshold", UNKNOWN_ANOMALY_THRESHOLD)
-                    )
+            if not threshold_path.exists():
+                log.error(
+                    "Stale model artifacts: missing calibrated IF threshold at %s — "
+                    "treating artifacts as missing (retrain required)",
+                    threshold_path,
+                )
+                return False
+            with open(threshold_path) as f:
+                data = json.load(f)
+                threshold = float(data.get("threshold", UNKNOWN_ANOMALY_THRESHOLD))
+            if not math.isfinite(threshold):
+                log.error("Stale model artifacts: non-finite IF threshold")
+                return False
+            self._if_unknown_threshold = threshold
 
             self._loaded = True
             log.info(
@@ -715,8 +724,9 @@ class MLAnomalyDetector:
     ) -> tuple[int, set[tuple[str, str | None]]]:
         """Layer 1 inference: per-entity XGBoost + Isolation Forest ensemble.
 
-        Runs per-ATM/pod so multiple anomalies can be detected in one cycle and
-        detects A1–7 (trained) plus UNKNOWN (via the IF anomaly-score threshold).
+        Runs per-ATM/pod so multiple anomalies can be detected in one cycle.
+        Windows at or below the calibrated IF score threshold are classified by
+        XGBoost; a NORMAL prediction below that threshold becomes UNKNOWN.
 
         Returns (saved_count, {(anomaly_type, entity_id)}).
         """
@@ -744,11 +754,10 @@ class MLAnomalyDetector:
                 else:
                     features_if = features_scaled
 
-                is_anomaly = self._iso.predict(features_if)[0] == -1
-                if not is_anomaly:
+                if_score = float(self._iso.score_samples(features_if)[0])
+                if if_score > self._if_unknown_threshold:
                     continue
 
-                if_score = float(self._iso.score_samples(features_if)[0])
                 proba = self._clf.predict_proba(features)[0]
                 pred_idx = int(np.argmax(proba))
                 confidence = float(proba[pred_idx])
@@ -786,11 +795,7 @@ class MLAnomalyDetector:
                         confidence,
                     )
 
-            elif (
-                not in_warmup
-                and label == "NORMAL"
-                and if_score <= self._if_unknown_threshold
-            ):
+            elif not in_warmup and label == "NORMAL":
                 unknown_confidence = (
                     min(abs(if_score) / abs(self._if_unknown_threshold), 1.0)
                     if self._if_unknown_threshold != 0

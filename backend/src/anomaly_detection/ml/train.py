@@ -69,7 +69,6 @@ from backend.src.anomaly_detection.ml.window_config import (  # noqa: E402
     WINDOW_SECONDS,
 )
 
-IF_CONTAMINATION = 0.1
 XGB_N_ESTIMATORS = 100
 MLFLOW_EXPERIMENT = "atm-anomaly-detection"
 USE_OFFLINE_DATA = os.getenv("USE_OFFLINE_DATA", "false").lower() == "true"
@@ -107,8 +106,9 @@ def _grid_search_if(
     """Sequential 1D grid search for Isolation Forest hyperparameters.
 
     Evaluates by AUC-ROC of score_samples() on a combined validation set
-    (normal + anomalous windows). Contamination is swept for completeness
-    but does not affect score_samples() output.
+    (normal + anomalous windows). Contamination is not swept because it does
+    not affect score_samples(); the inference gate uses the calibrated
+    score_samples() threshold instead of IsolationForest.predict().
 
     Args:
         X_normal_tr: Scaled normal windows for training.
@@ -137,7 +137,6 @@ def _grid_search_if(
     best_auc = -1.0
     param_sweeps = [
         ("max_features", [0.1, 0.3, 0.5, 0.7, 1.0]),
-        ("contamination", ["auto", 0.01, 0.02, 0.05, 0.1]),
         ("max_samples", ["auto", 0.3, 0.5, 0.7]),
     ]
 
@@ -861,7 +860,7 @@ def _register_champion_models(
     if_description = (
         f"Isolation Forest trained on {n_normal_fit} normal windows, "
         f"precision={if_precision:.3f}, {FEATURE_COUNT} features, "
-        f"contamination={IF_CONTAMINATION}, git_sha={git_sha}"
+        f"gate=calibrated-score-threshold, git_sha={git_sha}"
     )
     client.update_model_version(
         IF_MODEL_NAME, version=str(if_reg.version), description=if_description
@@ -889,7 +888,6 @@ def _train_impl() -> None:
                 # 60s windows at a 30s step overlap 50%; only the
                 # train/holdout boundary is de-conflicted (no shared rows).
                 "overlapping": True,
-                "if_contamination": IF_CONTAMINATION,
                 "xgb_n_estimators": XGB_N_ESTIMATORS,
                 "n_features": FEATURE_COUNT,
                 "use_offline_data": USE_OFFLINE_DATA,

@@ -575,11 +575,11 @@ flowchart TD
   end
 
   subgraph Layer1 ["Layer 1: ML_ENSEMBLE (Primary)"]
-    IF["Isolation Forest<br/>predict(features_46dim)"]
-    IF_ANOM{"IF anomaly?"}
+    IF["Isolation Forest<br/>score_samples(features_46dim)"]
+    IF_ANOM{"IF score <= calibrated<br/>threshold?"}
     XGB["XGBoost<br/>predict_proba(features_48dim)"]
     HIGH{"confidence >= 0.70<br/>&& class != NORMAL?"}
-    UNKNOWN{"IF score <= -0.4990<br/>F1-maximizing threshold?"}
+    UNKNOWN{"XGB class == NORMAL?"}
     SAVE1["Save anomaly (ML_ENSEMBLE)"]
   end
 
@@ -633,10 +633,10 @@ Isolation Forest uses a **46-feature subset** (selected by XGBoost feature impor
 
 **Layer 1 - ML_ENSEMBLE (Primary):** Two independent feature paths (XGBoost: 48-dim, IF: 43-dim). Decision flow:
 
-- IF predicts anomaly (score ≤ 0) → XGBoost predict_proba
+- IF score ≤ calibrated threshold (artifact `if_unknown_threshold.json`, e.g. -0.4990) → XGBoost predict_proba
   - Known anomaly if `class != NORMAL` and `confidence >= 0.70` → save as detected type (A1-A7)
   - Novel pattern if `class == NORMAL` but `IF score <= -0.4990` (F1-maximizing threshold) → save as UNKNOWN
-- IF predicts normal → propagate to Layer 2 (may still be caught by ZSCORE)
+- IF score above the calibrated threshold → propagate to Layer 2 (may still be caught by ZSCORE)
 
 **Layer 2 - ZSCORE (Proactive):** Rolling 20-vector per-feature median/std baseline, completely independent of ML models. `z_i = (x_i - median_i) / std_i`. Features with `|z| > 3.0` are flagged. Confidence = `min(|z|/5.0, 1.0)`. This layer catches distribution shifts the models weren't trained on - concept drift, new hardware behaviours, environmental changes.
 
@@ -685,7 +685,7 @@ flowchart TD
     XGB_TRAIN["XGBoost Classifier<br/>100 estimators, max_depth=6<br/>lr=0.1, subsample=0.8"]
     CV["Purged time-series CV<br/>Up to 5 folds<br/>metrics logged per run"]
     BAL["Class Balancing<br/>sample_weight = normal_count / class_count"]
-    IF_TRAIN["Isolation Forest<br/>Grid search 14 fits<br/>n_estimators=200"]
+    IF_TRAIN["Isolation Forest<br/>Grid search 9 fits<br/>n_estimators=200"]
     FS["Feature Selection<br/>XGBoost importance -> 46/48<br/>for IF subset"]
     TC["Threshold Calibration<br/>F1-maximizing sweep<br/>200 thresholds -> -0.4990"]
   end
@@ -779,10 +779,10 @@ To guard against training-data circularity, the champion trained on the rebalanc
 | | `colsample_bytree` | 0.8 | Manual |
 | | `objective` | `multi:softprob` | Required for 8-class |
 | | `eval_metric` | `mlogloss` | Standard |
-| Isolation Forest | `n_estimators` | 200 | Grid search (14 fits) |
+| Isolation Forest | `n_estimators` | 200 | Grid search (9 fits) |
 | | `max_samples` | `0.7` | Grid search |
 | | `max_features` | `0.1` | Grid search |
-| | `contamination` | `'auto'` | Grid search |
+| | `contamination` | `'auto'` | Not tuned; inference uses the calibrated score threshold |
 | | `bootstrap` | `True` | Grid search |
 
 **9 MLflow Artifacts:**
