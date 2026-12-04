@@ -111,7 +111,7 @@
 | Query window (LIVE) | 360 minutes (6 hours) |
 | Min rows per window | 5 |
 | Artifact contract | `training_metadata.json` records window/step/feature count; inference rejects artifacts that do not match |
-| CV folds | up to 5 (StratifiedKFold) |
+| CV folds | up to 5 (purged time-series) |
 | Class balancing | `sample_weight = normal_count / class_count` |
 
 ### XGBoost

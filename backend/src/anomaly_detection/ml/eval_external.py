@@ -19,6 +19,7 @@ from sklearn.metrics import (
     balanced_accuracy_score,
     classification_report,
     f1_score,
+    precision_score,
     roc_auc_score,
 )
 
@@ -66,8 +67,8 @@ def main() -> None:
         threshold = float(json.load(f)["threshold"])
     scores = iso.score_samples(scaler.transform(X)[:, idx])
     y_bin = np.array([lb is not None for lb in labels], dtype=int)
-    pred_bin = (scores < threshold).astype(int)
-    if_precision = float(np.mean(pred_bin == y_bin))
+    pred_bin = (scores <= threshold).astype(int)
+    if_precision = float(precision_score(y_bin, pred_bin, zero_division=0))
     pr_auc = float(average_precision_score(y_bin, -scores))
     auc = float(roc_auc_score(y_bin, -scores))
     print(
