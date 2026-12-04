@@ -39,8 +39,15 @@ def test_query_offloads_legacy_path_to_worker_thread():
 
     seen_threads = []
 
+    def record(name, result):
+        def _inner(*args, **kwargs):
+            seen_threads.append((name, threading.get_ident()))
+            return result
+
+        return _inner
+
     def fake_legacy(**kwargs):
-        seen_threads.append(threading.get_ident())
+        seen_threads.append(("legacy", threading.get_ident()))
         return RAGQueryResponse(
             answer="legacy answer",
             sources=[],
@@ -52,16 +59,20 @@ def test_query_offloads_legacy_path_to_worker_thread():
         )
 
     with (
-        patch.object(router, "_check_rate_limit", lambda *a, **k: None),
-        patch("backend.src.rag.router.get_cached_response", return_value=None),
+        patch.object(router, "_check_rate_limit", record("rate_limit", None)),
+        patch.object(router, "get_cached_response", record("cache_get", None)),
         patch.object(router.config, "champion", "legacy"),
         patch.object(router, "_run_legacy_query", fake_legacy),
     ):
         resp = _run_query(router)
 
     assert resp.answer == "legacy answer"
-    assert seen_threads == [seen_threads[0]]
-    assert seen_threads[0] != _MAIN_THREAD_IDENT
+    assert [name for name, _ in seen_threads] == [
+        "rate_limit",
+        "cache_get",
+        "legacy",
+    ]
+    assert all(thread != _MAIN_THREAD_IDENT for _, thread in seen_threads)
 
 
 def test_stats_query_offloads_db_to_worker_thread():

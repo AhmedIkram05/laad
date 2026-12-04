@@ -474,7 +474,7 @@ async def query(
     """
     try:
         user_key = current_user.get("sub", "anonymous")
-        _check_rate_limit(user_key)
+        await asyncio.to_thread(_check_rate_limit, user_key)
 
         sanitized_query = sanitize_query(request.query)
 
@@ -516,7 +516,11 @@ async def query(
             atm_id=request.atm_id,
             anomaly_type=anomaly_type,
         )
-        cached = get_cached_response(sanitized_query) if use_cache else None
+        cached = (
+            await asyncio.to_thread(get_cached_response, sanitized_query)
+            if use_cache
+            else None
+        )
         if cached:
             return RAGQueryResponse(
                 query_id=cached.get("query_id", 0),
