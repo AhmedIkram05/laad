@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+import math
 from fastapi import APIRouter, Depends, Query
 from typing import Optional
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,30 @@ EVENT_COUNTER_PREFIX = "stats:events:"
 ANOMALY_COUNTER_PREFIX = "stats:anomaly:"
 UNIQUE_ATMS_KEY = "stats:unique:atms"
 
+ALL_TIME_START = datetime(2000, 1, 1, tzinfo=timezone.utc)
+MAX_TIMELINE_BUCKETS = 1000
+
+
+def _resolve_timeline_window(
+    hours: int, bucket_minutes: int
+) -> tuple[datetime, int, int]:
+    """Return the cutoff, bucket seconds, and effective bucket minutes.
+
+    All-time requests (hours=0) are unbounded, so coarsen the bucket until the
+    timeline fits within MAX_TIMELINE_BUCKETS.
+    """
+    now = datetime.now(timezone.utc)
+    if hours == 0:
+        cutoff_time = ALL_TIME_START
+        span_seconds = (now - ALL_TIME_START).total_seconds()
+    else:
+        cutoff_time = now - timedelta(hours=hours)
+        span_seconds = hours * 3600
+
+    required_minutes = math.ceil(span_seconds / ((MAX_TIMELINE_BUCKETS - 1) * 60))
+    effective_minutes = max(bucket_minutes, required_minutes, 1)
+    return cutoff_time, effective_minutes * 60, effective_minutes
+
 
 @router.get("/events")
 def get_events_timeline(
@@ -33,12 +58,9 @@ def get_events_timeline(
     conn = get_conn()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cutoff_time = (
-                datetime(2000, 1, 1, tzinfo=timezone.utc)
-                if hours == 0
-                else datetime.now(timezone.utc) - timedelta(hours=hours)
+            cutoff_time, bucket_seconds, bucket_minutes = _resolve_timeline_window(
+                hours, bucket_minutes
             )
-            bucket_seconds = bucket_minutes * 60
 
             source_list = []
             if sources:
@@ -78,7 +100,7 @@ def get_events_timeline(
 
             anomaly_params = [bucket_seconds, bucket_seconds, cutoff_time]
             anomalies_query = """
-                SELECT
+                SELECT DISTINCT
                     to_timestamp(
                         (EXTRACT(EPOCH FROM detected_at)::int / %s) * %s
                     ) as bucket_start,
@@ -160,12 +182,9 @@ def get_metrics_timeline(
     conn = get_conn()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cutoff_time = (
-                datetime(2000, 1, 1, tzinfo=timezone.utc)
-                if hours == 0
-                else datetime.now(timezone.utc) - timedelta(hours=hours)
+            cutoff_time, bucket_seconds, bucket_minutes = _resolve_timeline_window(
+                hours, bucket_minutes
             )
-            bucket_seconds = bucket_minutes * 60
 
             source_list = []
             if sources:
@@ -208,7 +227,7 @@ def get_metrics_timeline(
 
             anomaly_params = [bucket_seconds, bucket_seconds, cutoff_time]
             anomalies_query = """
-                SELECT
+                SELECT DISTINCT
                     to_timestamp(
                         (EXTRACT(EPOCH FROM detected_at)::int / %s) * %s
                     ) as bucket_start,
