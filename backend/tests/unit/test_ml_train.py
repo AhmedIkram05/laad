@@ -52,11 +52,12 @@ class TestTrainingEvaluationIntegrity:
         ]
         X = np.array([[12], [10], [11]])
         y = np.array([2, 0, 1])
-        X_ordered, y_ordered = _time_ordered_train_data(
+        X_ordered, y_ordered, ordered_times = _time_ordered_train_data(
             X, y, [times[0], times[1], times[2]]
         )
         assert X_ordered[:, 0].tolist() == [10, 11, 12]
         assert y_ordered.tolist() == [0, 1, 2]
+        assert ordered_times == [times[1], times[2], times[0]]
 
     def test_time_series_folds_purge_overlapping_windows(self):
         from backend.src.anomaly_detection.ml.train import _time_series_folds
@@ -121,6 +122,26 @@ class TestTrainingEvaluationIntegrity:
             )
         assert clf is not None
         assert temporal_f1 is None
+
+    def test_folds_align_after_sorting_multi_atm_windows(self):
+        from backend.src.anomaly_detection.ml.train import (
+            _time_ordered_train_data,
+            _time_series_folds,
+        )
+
+        start = datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc)
+        times = [
+            start + timedelta(seconds=30 * i) for i in range(20)
+        ] * 2  # _build_windows emits one ATM group after another
+        X = np.arange(len(times))[:, None]
+        y = np.zeros(len(times), dtype=int)
+        _, _, ordered_times = _time_ordered_train_data(X, y, times)
+        folds = _time_series_folds(ordered_times, 4, window_seconds=60)
+        assert folds
+        for train_idx, test_idx in folds:
+            first_test = ordered_times[test_idx[0]].timestamp()
+            for i in train_idx:
+                assert ordered_times[i].timestamp() + 60 <= first_test
 
     def test_binary_detection_metrics_is_precision_not_accuracy(self):
         from backend.src.anomaly_detection.ml.train import _binary_detection_metrics

@@ -237,10 +237,10 @@ def _time_ordered_train_data(
     X: np.ndarray,
     y: np.ndarray,
     train_times: list[datetime],
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, list[datetime]]:
     """Return train windows in wall-clock order for time-series CV."""
     order = np.argsort([t.timestamp() for t in train_times], kind="stable")
-    return X[order], y[order]
+    return X[order], y[order], [train_times[i] for i in order]
 
 
 def _time_series_folds(
@@ -534,7 +534,9 @@ def _train_and_evaluate_xgb(
         # Windows overlap in time; purge every training window that ends
         # inside the test block so no row is shared across the fold boundary.
         ordered_times = [t for t, keep in zip(times, train_mask) if keep]
-        X_ordered, y_ordered = _time_ordered_train_data(X_tr, y_tr, ordered_times)
+        X_ordered, y_ordered, ordered_times = _time_ordered_train_data(
+            X_tr, y_tr, ordered_times
+        )
         folds = _time_series_folds(ordered_times, cv_n_splits)
         if not folds:
             cv_scores = np.array([np.nan])
