@@ -210,6 +210,7 @@ services:
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.inference.wandb.ai/v1}
       - LLM_API_KEY=${WANDB_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31B-it}
+      - LLM_REQUEST_BUDGET_S=${LLM_REQUEST_BUDGET_S:-120}
       - OPENROUTER_MODEL=${OPENROUTER_MODEL:-}
       - MCP_SERVER_URL=http://mcp-server:8001/mcp
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
@@ -424,6 +425,7 @@ services:
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.inference.wandb.ai/v1}
       - LLM_API_KEY=${WANDB_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31B-it}
+      - LLM_REQUEST_BUDGET_S=${LLM_REQUEST_BUDGET_S:-120}
       - OPENROUTER_MODEL=${OPENROUTER_MODEL:-}
       - MCP_SERVER_URL=http://mcp-server:8001/mcp
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}

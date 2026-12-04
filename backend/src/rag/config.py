@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from typing import Optional
 
@@ -23,6 +24,18 @@ class RAGConfig:
             "WANDB_API_KEY"
         )
         self.llm_model: str = os.getenv("LLM_MODEL", "google/gemma-4-31B-it")
+        try:
+            self.llm_request_budget_s: float = float(
+                os.getenv("LLM_REQUEST_BUDGET_S", "120")
+            )
+        except (ValueError, TypeError):
+            self.llm_request_budget_s = 120.0
+        if (
+            not math.isfinite(self.llm_request_budget_s)
+            or self.llm_request_budget_s <= 0
+        ):
+            logger.warning("Invalid LLM_REQUEST_BUDGET_S, defaulting to 120")
+            self.llm_request_budget_s = 120.0
 
         self.chroma_host: str = os.getenv("CHROMA_HOST", "localhost")
         try:

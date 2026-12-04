@@ -137,6 +137,7 @@
 | `LLM_API_KEY` | (required unless OpenRouter) | W&B Serverless Inference API key (or `WANDB_API_KEY`) |
 | `LLM_BASE_URL` | https://api.inference.wandb.ai/v1 | W&B Serverless Inference endpoint |
 | `LLM_MODEL` | google/gemma-4-31B-it | Model for W&B RAG LLM calls |
+| `LLM_REQUEST_BUDGET_S` | 120 | Wall-clock budget for one `LLMClient.generate()` call, including retries |
 | `OPENROUTER_API_KEY` | (optional) | OpenRouter chat fallback and Jev decisions (legacy alias: `TYPESAFE_API_KEY`) |
 | `OPENROUTER_MODEL` | `LLM_MODEL` if set, else google/gemma-4-31b-it | Model sent to OpenRouter |
 | `RAG_JUDGE_MODEL` | provider model | Eval-only judge model (RAGAS scoring) |

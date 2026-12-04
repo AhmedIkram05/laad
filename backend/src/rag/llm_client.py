@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import requests
+from requests.adapters import HTTPAdapter
 
 from backend.src.rag.config import OPENROUTER_BASE_URL, config
 
@@ -26,9 +27,23 @@ RATE_LIMIT_MAX_REQUESTS = 20
 # (connect, read) tuple: a hung connect no longer burns the full read budget
 # per attempt (requests applies each element separately).
 REQUEST_TIMEOUT = (10, 90)
+# Reused across calls for keep-alive; the adapter caps idle sockets per host.
+_http = requests.Session()
+_http.mount("http://", HTTPAdapter(pool_connections=8, pool_maxsize=16))
+_http.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=16))
 MAX_RETRIES = 2
 MAX_RATE_LIMIT_RETRIES = 5
 RETRY_DELAY = 2.0
+
+
+def _sleep_within_budget(seconds: float, deadline: float) -> None:
+    """Sleep, but never past the request budget; the next loop re-checks."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise RuntimeError("LLM request budget exceeded")
+    time.sleep(min(seconds, remaining))
+
+
 # Longest a rate-limited caller waits for bucket space before failing.
 RATE_LIMIT_MAX_WAIT_S = 30.0
 
@@ -198,6 +213,7 @@ class LLMClient:
                 f"{RATE_LIMIT_MAX_WAIT_S:.0f}s — please retry later."
             )
 
+        deadline = time.monotonic() + config.llm_request_budget_s
         last_error = None
 
         for provider in self.providers:
@@ -206,6 +222,15 @@ class LLMClient:
             rate_limit_retries = 0
             attempts = 0
             while attempts <= MAX_RETRIES:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError(
+                        f"LLM request budget of {config.llm_request_budget_s:.0f}s exceeded"
+                    )
+                timeout = (
+                    min(REQUEST_TIMEOUT[0], remaining),
+                    min(REQUEST_TIMEOUT[1], remaining),
+                )
                 try:
                     response = self._call_llm(
                         provider=provider,
@@ -213,6 +238,7 @@ class LLMClient:
                         system_prompt=system_prompt,
                         temperature=temperature,
                         max_tokens=max_tokens,
+                        timeout=timeout,
                     )
                     logger.info(
                         f"Successfully generated response using {provider['name']} (attempt {attempts + 1})"
@@ -228,7 +254,7 @@ class LLMClient:
                     )
                     if attempts <= MAX_RETRIES:
                         # Back off before re-hitting a timing-out provider.
-                        time.sleep(RETRY_DELAY * attempts)
+                        _sleep_within_budget(RETRY_DELAY * attempts, deadline)
                 except requests.exceptions.HTTPError as e:
                     if e.response is not None and e.response.status_code == 429:
                         retry_after = 5
@@ -248,7 +274,7 @@ class LLMClient:
                             f"Provider {provider['name']} rate limited, waiting {retry_after + 1}s (retry {rate_limit_retries}/{MAX_RATE_LIMIT_RETRIES})"
                         )
                         last_error = e
-                        time.sleep(retry_after + 1)
+                        _sleep_within_budget(retry_after + 1, deadline)
                         continue
                     logger.warning(f"Provider {provider['name']} HTTP error: {e}")
                     last_error = e
@@ -258,7 +284,7 @@ class LLMClient:
                     logger.warning(f"Provider {provider['name']} failed: {e}")
                     last_error = e
                     if attempts <= MAX_RETRIES:
-                        time.sleep(RETRY_DELAY * attempts)
+                        _sleep_within_budget(RETRY_DELAY * attempts, deadline)
                         continue
                     break
 
@@ -271,6 +297,7 @@ class LLMClient:
         system_prompt: Optional[str],
         temperature: float,
         max_tokens: int,
+        timeout: tuple[float, float] = REQUEST_TIMEOUT,
     ) -> LLMResponse:
         """Call an OpenAI-compatible chat-completions endpoint (W&B or OpenRouter).
 
@@ -301,9 +328,7 @@ class LLMClient:
         if provider["name"] == "openrouter":
             payload["usage"] = {"include": True}
 
-        response = requests.post(
-            url, headers=headers, json=payload, timeout=REQUEST_TIMEOUT
-        )
+        response = _http.post(url, headers=headers, json=payload, timeout=timeout)
         response.raise_for_status()
 
         data = response.json()
