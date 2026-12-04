@@ -74,6 +74,7 @@ class TestAnalyticsEventsEndpoint:
         data = resp.json()
         assert "time_series" in data
         assert data["parameters"]["hours"] == 0
+        assert data["parameters"]["bucket_minutes"] >= 1440
 
     def test_events_with_bucket_and_source(self, auth_headers):
         """Custom bucket size and source filter."""
