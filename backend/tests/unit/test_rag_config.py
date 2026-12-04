@@ -57,6 +57,15 @@ class TestRAGConfig:
             assert config.cache_ttl == 600
             assert config.llm_model == "test-model"
 
+    @pytest.mark.parametrize("value", ["not-a-number", "0", "-1", "nan", "inf"])
+    def test_invalid_llm_request_budget_falls_back(self, value):
+        with patch.dict(os.environ, {"LLM_REQUEST_BUDGET_S": value}, clear=True):
+            from importlib import reload
+            import backend.src.rag.config as cfg
+
+            reload(cfg)
+            assert cfg.RAGConfig().llm_request_budget_s == 120.0
+
     def test_invalid_cache_ttl_falls_back(self):
         with patch.dict(os.environ, {"REDIS_CACHE_TTL": "not-a-number"}, clear=True):
             from importlib import reload

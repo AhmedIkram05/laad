@@ -42,6 +42,7 @@ def _make_config(**overrides):
     )
     cfg.temperature = overrides.get("temperature", 0.6)
     cfg.rate_limit_per_min = overrides.get("rate_limit_per_min", 0)
+    cfg.llm_request_budget_s = overrides.get("llm_request_budget_s", 120.0)
     return cfg
 
 
@@ -275,7 +276,7 @@ class TestProviderSelection:
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": "or-test-key"}):
             with patch("backend.src.rag.llm_client.config", cfg):
                 with patch("backend.src.rag.llm_client.time.sleep"):
-                    with patch("backend.src.rag.llm_client.requests.post") as mock_post:
+                    with patch("backend.src.rag.llm_client._http.post") as mock_post:
                         mock_post.side_effect = [
                             requests.exceptions.ConnectionError("wandb down"),
                             success,
@@ -298,7 +299,7 @@ class TestCallLLM:
         provider = _make_llm_provider()
         mock_resp = _llm_success_response(text="Hi there")
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -318,9 +319,7 @@ class TestCallLLM:
             captured.append(json)
             return mock_resp
 
-        with patch(
-            "backend.src.rag.llm_client.requests.post", side_effect=capture_post
-        ):
+        with patch("backend.src.rag.llm_client._http.post", side_effect=capture_post):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -337,7 +336,7 @@ class TestCallLLM:
         mock_resp.json.return_value = {"error": {"message": "Model not found"}}
         mock_resp.raise_for_status = MagicMock()
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -351,7 +350,7 @@ class TestCallLLM:
         mock_resp.json.return_value = {"choices": []}
         mock_resp.raise_for_status = MagicMock()
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -367,7 +366,7 @@ class TestCallLLM:
         }
         mock_resp.raise_for_status = MagicMock()
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -378,7 +377,7 @@ class TestCallLLM:
         provider = _make_llm_provider(model="fallback-model")
         mock_resp = _llm_success_response(model="google/gemma-4-31B-it")
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -394,7 +393,7 @@ class TestCallLLM:
         )
         mock_resp.json.return_value = {}
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -405,7 +404,7 @@ class TestCallLLM:
         provider = _make_llm_provider()
         mock_resp = _llm_success_response()
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -418,7 +417,7 @@ class TestCallLLM:
         provider = _make_llm_provider()
         mock_resp = _llm_success_response(cost=0.000123)
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -430,7 +429,7 @@ class TestCallLLM:
         provider = _make_llm_provider()
         mock_resp = _llm_success_response()  # W&B-style usage, no cost field
 
-        with patch("backend.src.rag.llm_client.requests.post", return_value=mock_resp):
+        with patch("backend.src.rag.llm_client._http.post", return_value=mock_resp):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -445,9 +444,7 @@ class TestCallLLM:
             captured.append({"url": url, "json": json})
             return _llm_success_response(text="hi")
 
-        with patch(
-            "backend.src.rag.llm_client.requests.post", side_effect=capture_post
-        ):
+        with patch("backend.src.rag.llm_client._http.post", side_effect=capture_post):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -474,9 +471,7 @@ class TestCallLLM:
             captured.append({"url": url, "json": json})
             return _llm_success_response(text="hi")
 
-        with patch(
-            "backend.src.rag.llm_client.requests.post", side_effect=capture_post
-        ):
+        with patch("backend.src.rag.llm_client._http.post", side_effect=capture_post):
             from backend.src.rag.llm_client import LLMClient
 
             client = LLMClient.__new__(LLMClient)
@@ -516,7 +511,7 @@ class TestGenerateRateLimited:
                 mock_rl.acquire.return_value = True
                 # Stub the provider HTTP layer so no request leaves the test.
                 with patch(
-                    "backend.src.rag.llm_client.requests.post",
+                    "backend.src.rag.llm_client._http.post",
                     return_value=_llm_success_response(text="ok"),
                 ) as mock_post:
                     # Limiter waited (acquire -> True) instead of raising.
@@ -565,7 +560,7 @@ class TestRetryRateLimit:
         with patch("backend.src.rag.llm_client.config", cfg):
             with patch("backend.src.rag.llm_client.time.sleep") as mock_sleep:
                 with patch(
-                    "backend.src.rag.llm_client.requests.post", side_effect=side_effect
+                    "backend.src.rag.llm_client._http.post", side_effect=side_effect
                 ):
                     from backend.src.rag.llm_client import LLMClient
 
@@ -597,7 +592,7 @@ class TestRetryRateLimit:
         with patch("backend.src.rag.llm_client.config", cfg):
             with patch("backend.src.rag.llm_client.time.sleep") as mock_sleep:
                 with patch(
-                    "backend.src.rag.llm_client.requests.post", side_effect=side_effect
+                    "backend.src.rag.llm_client._http.post", side_effect=side_effect
                 ):
                     from backend.src.rag.llm_client import LLMClient
 
@@ -631,7 +626,7 @@ class TestGenericExceptionRetry:
         with patch("backend.src.rag.llm_client.config", cfg):
             with patch("backend.src.rag.llm_client.time.sleep") as mock_sleep:
                 with patch(
-                    "backend.src.rag.llm_client.requests.post", side_effect=side_effect
+                    "backend.src.rag.llm_client._http.post", side_effect=side_effect
                 ):
                     from backend.src.rag.llm_client import LLMClient
 
@@ -652,7 +647,7 @@ class TestGenericExceptionRetry:
         with patch("backend.src.rag.llm_client.config", cfg):
             with patch("backend.src.rag.llm_client.time.sleep"):
                 with patch(
-                    "backend.src.rag.llm_client.requests.post", side_effect=always_fail
+                    "backend.src.rag.llm_client._http.post", side_effect=always_fail
                 ):
                     from backend.src.rag.llm_client import LLMClient
 
@@ -672,7 +667,7 @@ class TestTimeoutRetry:
 
         with patch("backend.src.rag.llm_client.config", cfg):
             with patch("backend.src.rag.llm_client.time.sleep"):
-                with patch("backend.src.rag.llm_client.requests.post") as mock_post:
+                with patch("backend.src.rag.llm_client._http.post") as mock_post:
                     mock_post.side_effect = requests.exceptions.Timeout("timed out")
                     from backend.src.rag.llm_client import LLMClient
 
@@ -717,3 +712,86 @@ class TestGetLLMSingleton:
         result = mod.get_llm_client()
         assert result is existing
         mod._llm_client = None
+
+
+class TestRequestBudget:
+    def test_generate_caps_timeouts_and_stops_at_budget(self):
+        cfg = _make_config(llm_api_key="key", llm_request_budget_s=5.0)
+
+        class FakeTime:
+            now = 0.0
+
+            @classmethod
+            def monotonic(cls):
+                return cls.now
+
+            @classmethod
+            def sleep(cls, seconds):
+                cls.now += seconds
+
+        timeouts = []
+
+        def slow_request(*args, **kwargs):
+            timeouts.append(kwargs["timeout"])
+            FakeTime.now += 2
+            raise requests.exceptions.Timeout("slow")
+
+        with _no_openrouter_env(), patch("backend.src.rag.llm_client.config", cfg):
+            from backend.src.rag.llm_client import LLMClient
+
+            client = LLMClient()
+            with (
+                patch("backend.src.rag.llm_client.time", FakeTime),
+                patch(
+                    "backend.src.rag.llm_client._http.post",
+                    side_effect=slow_request,
+                ),
+            ):
+                with pytest.raises(RuntimeError, match="budget"):
+                    client.generate("test")
+
+        assert timeouts == [(5, 5), (1, 1)]
+
+    def test_hanging_primary_still_reaches_fallback(self):
+        cfg = _make_config(
+            llm_api_key="key", llm_base_url="http://x", llm_request_budget_s=10.0
+        )
+
+        class FakeTime:
+            now = 0.0
+
+            @classmethod
+            def monotonic(cls):
+                return cls.now
+
+            @classmethod
+            def sleep(cls, seconds):
+                cls.now += seconds
+
+        calls = []
+
+        def post(url, *args, **kwargs):
+            calls.append((url, kwargs["timeout"]))
+            if "openrouter" in url:
+                return _llm_success_response(text="fallback")
+            FakeTime.now += 6
+            raise requests.exceptions.Timeout("primary hangs")
+
+        with (
+            patch.dict(
+                os.environ,
+                {"OPENROUTER_API_KEY": "or-key", "TYPESAFE_API_KEY": ""},
+            ),
+            patch("backend.src.rag.llm_client.config", cfg),
+            patch("backend.src.rag.llm_client.time", FakeTime),
+            patch("backend.src.rag.llm_client._http.post", side_effect=post),
+        ):
+            from backend.src.rag.llm_client import LLMClient
+
+            result = LLMClient().generate("test")
+
+        assert result.text == "fallback"
+        assert calls == [
+            ("http://x/chat/completions", (5.0, 5.0)),
+            ("https://openrouter.ai/api/v1/chat/completions", (4.0, 4.0)),
+        ]

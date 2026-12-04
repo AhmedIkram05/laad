@@ -124,7 +124,9 @@ class TestCallProvider:
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5},
             }
 
-            with patch("requests.post", return_value=mock_response):
+            with patch(
+                "backend.src.rag.llm_client._http.post", return_value=mock_response
+            ):
                 result = client._call_llm(
                     {
                         "name": "llm",
@@ -159,7 +161,9 @@ class TestCallProvider:
                 response=mock_response
             )
 
-            with patch("requests.post", return_value=mock_response):
+            with patch(
+                "backend.src.rag.llm_client._http.post", return_value=mock_response
+            ):
                 with pytest.raises(requests.exceptions.HTTPError):
                     client._call_llm(
                         {
