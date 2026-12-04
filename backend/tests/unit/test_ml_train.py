@@ -13,12 +13,12 @@ from backend.src.anomaly_detection.ml.train import (
     train,
     WINDOW_SECONDS,
     STEP_SECONDS,
-    IF_CONTAMINATION,
     XGB_N_ESTIMATORS,
     MLFLOW_EXPERIMENT,
     ARTIFACT_DIR,
     USE_OFFLINE_DATA,
     TRAINING_DATA,
+    _grid_search_if,
 )
 from sklearn.ensemble import IsolationForest
 
@@ -364,15 +364,31 @@ class TestTrain:
         assert metadata["step_seconds"] == 30
 
 
+class TestGridSearchIsolationForest:
+    def test_contamination_is_not_tuned_and_gate_is_score_based(self):
+        with (
+            patch("backend.src.anomaly_detection.ml.train.IsolationForest") as mock_if,
+            patch("backend.src.anomaly_detection.ml.train.mlflow"),
+            patch(
+                "backend.src.anomaly_detection.ml.train.roc_auc_score",
+                return_value=0.8,
+            ),
+        ):
+            mock_if.return_value.score_samples.return_value = np.array([-0.5, -0.6])
+            best = _grid_search_if(np.zeros((4, 2)), np.zeros((2, 2)), np.ones((2, 2)))
+
+        assert set(best) == {"max_features", "max_samples"}
+        assert all(
+            "contamination" not in call.kwargs for call in mock_if.call_args_list
+        )
+
+
 class TestConstants:
     def test_window_seconds_is_600(self):
         assert WINDOW_SECONDS == 600
 
     def test_step_seconds_is_300(self):
         assert STEP_SECONDS == 300
-
-    def test_if_contamination_is_010(self):
-        assert IF_CONTAMINATION == 0.1
 
     def test_xgb_n_estimators_is_100(self):
         assert XGB_N_ESTIMATORS == 100

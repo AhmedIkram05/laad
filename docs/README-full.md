@@ -685,7 +685,7 @@ flowchart TD
     XGB_TRAIN["XGBoost Classifier<br/>100 estimators, max_depth=6<br/>lr=0.1, subsample=0.8"]
     CV["Purged time-series CV<br/>Up to 5 folds<br/>metrics logged per run"]
     BAL["Class Balancing<br/>sample_weight = normal_count / class_count"]
-    IF_TRAIN["Isolation Forest<br/>Grid search 14 fits<br/>n_estimators=200"]
+    IF_TRAIN["Isolation Forest<br/>Grid search 9 fits<br/>n_estimators=200"]
     FS["Feature Selection<br/>XGBoost importance -> 46/48<br/>for IF subset"]
     TC["Threshold Calibration<br/>F1-maximizing sweep<br/>200 thresholds -> -0.4990"]
   end
@@ -779,10 +779,10 @@ To guard against training-data circularity, the champion trained on the rebalanc
 | | `colsample_bytree` | 0.8 | Manual |
 | | `objective` | `multi:softprob` | Required for 8-class |
 | | `eval_metric` | `mlogloss` | Standard |
-| Isolation Forest | `n_estimators` | 200 | Grid search (14 fits) |
+| Isolation Forest | `n_estimators` | 200 | Grid search (9 fits) |
 | | `max_samples` | `0.7` | Grid search |
 | | `max_features` | `0.1` | Grid search |
-| | `contamination` | `'auto'` | Grid search |
+| | `contamination` | `'auto'` | Not tuned; inference uses the calibrated score threshold |
 | | `bootstrap` | `True` | Grid search |
 
 **9 MLflow Artifacts:**

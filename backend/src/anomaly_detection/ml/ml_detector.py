@@ -744,11 +744,10 @@ class MLAnomalyDetector:
                 else:
                     features_if = features_scaled
 
-                is_anomaly = self._iso.predict(features_if)[0] == -1
-                if not is_anomaly:
+                if_score = float(self._iso.score_samples(features_if)[0])
+                if if_score > self._if_unknown_threshold:
                     continue
 
-                if_score = float(self._iso.score_samples(features_if)[0])
                 proba = self._clf.predict_proba(features)[0]
                 pred_idx = int(np.argmax(proba))
                 confidence = float(proba[pred_idx])
@@ -786,11 +785,7 @@ class MLAnomalyDetector:
                         confidence,
                     )
 
-            elif (
-                not in_warmup
-                and label == "NORMAL"
-                and if_score <= self._if_unknown_threshold
-            ):
+            elif not in_warmup and label == "NORMAL":
                 unknown_confidence = (
                     min(abs(if_score) / abs(self._if_unknown_threshold), 1.0)
                     if self._if_unknown_threshold != 0

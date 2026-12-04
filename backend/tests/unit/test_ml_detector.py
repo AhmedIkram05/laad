@@ -199,8 +199,10 @@ class TestMLEnsembleResilience:
 
     def test_one_entity_inference_error_does_not_abort_others(self):
         detector = self._detector()
-        detector._iso.predict.side_effect = [RuntimeError("boom"), np.array([-1])]
-        detector._iso.score_samples.return_value = np.array([-0.9])
+        detector._iso.score_samples.side_effect = [
+            RuntimeError("boom"),
+            np.array([-0.9]),
+        ]
         detector._clf.predict_proba.return_value = np.array([[0.1, 0.9]])
         detector._le.inverse_transform.return_value = np.array(["A1"])
 
@@ -226,7 +228,7 @@ class TestMLEnsembleResilience:
 
         assert saved == 0
         assert detections == set()
-        detector._iso.predict.assert_not_called()
+        detector._iso.score_samples.assert_not_called()
 
 
 class TestQueryWindow:
@@ -456,7 +458,7 @@ class TestDetectAndSave:
         fake_features = np.zeros(FEATURE_COUNT, dtype=np.float32)
 
         mock_iso = MagicMock()
-        mock_iso.predict.return_value = np.array([-1])
+        mock_iso.score_samples.return_value = np.array([-0.9])
 
         mock_clf = MagicMock()
         mock_clf.predict_proba.return_value = np.array([[0.05] * 8 + [0.8]])
@@ -508,7 +510,7 @@ class TestDetectAndSave:
         fake_features = np.zeros(FEATURE_COUNT, dtype=np.float32)
 
         mock_iso = MagicMock()
-        mock_iso.predict.return_value = np.array([-1])
+        mock_iso.score_samples.return_value = np.array([-0.9])
 
         mock_clf = MagicMock()
         mock_clf.predict_proba.return_value = np.array([[0.05] * 8 + [0.3]])
@@ -557,7 +559,7 @@ class TestDetectAndSave:
         fake_features = np.zeros(FEATURE_COUNT, dtype=np.float32)
 
         mock_iso = MagicMock()
-        mock_iso.predict.return_value = np.array([1])
+        mock_iso.score_samples.return_value = np.array([-0.1])
 
         rows = [
             {
@@ -595,7 +597,6 @@ class TestDetectAndSave:
         fake_features = np.zeros(FEATURE_COUNT, dtype=np.float32)
 
         mock_iso = MagicMock()
-        mock_iso.predict.return_value = np.array([-1])
         mock_iso.score_samples.return_value = np.array([-0.80])
 
         mock_clf = MagicMock()
@@ -648,7 +649,6 @@ class TestDetectAndSave:
         fake_features = np.zeros(FEATURE_COUNT, dtype=np.float32)
 
         mock_iso = MagicMock()
-        mock_iso.predict.return_value = np.array([-1])
         mock_iso.score_samples.return_value = np.array([-0.05])
 
         mock_clf = MagicMock()
@@ -699,7 +699,7 @@ class TestDetectAndSave:
         fake_features = np.zeros(FEATURE_COUNT, dtype=np.float32)
 
         mock_iso = MagicMock()
-        mock_iso.predict.return_value = np.array([-1])
+        mock_iso.score_samples.return_value = np.array([-0.9])
 
         mock_clf = MagicMock()
         mock_clf.predict_proba.return_value = np.array([[0.9]])

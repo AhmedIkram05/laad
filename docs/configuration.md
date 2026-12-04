@@ -130,7 +130,7 @@
 | Hyperparameter | Value |
 |---|---|
 | `n_estimators` | 200 |
-| `contamination` | `'auto'` |
+| `contamination` | `'auto'` (not tuned; inference uses calibrated score threshold) |
 | `max_features` | `1.0` |
 | `max_samples` | `0.7` |
 | `bootstrap` | `True` |
