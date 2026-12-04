@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections import defaultdict
 from typing import Optional
@@ -47,6 +48,7 @@ router = APIRouter(prefix="/api/rag", tags=["RAG"])
 RATE_LIMIT_WINDOW = 60
 RATE_LIMIT_MAX_REQUESTS = 10
 _query_timestamps: dict[str, list[float]] = defaultdict(list)
+_rate_limit_lock = threading.Lock()
 
 
 def _check_rate_limit(user_key: str) -> None:
@@ -80,13 +82,16 @@ def _check_rate_limit_in_memory(user_key: str) -> None:
     """In-memory rate limit fallback when Redis is unavailable."""
     now = time.time()
     cutoff = now - RATE_LIMIT_WINDOW
-    _query_timestamps[user_key] = [t for t in _query_timestamps[user_key] if t > cutoff]
-    if len(_query_timestamps[user_key]) >= RATE_LIMIT_MAX_REQUESTS:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Rate limit exceeded ({RATE_LIMIT_MAX_REQUESTS} requests per minute). Please wait before trying again.",
-        )
-    _query_timestamps[user_key].append(now)
+    with _rate_limit_lock:
+        _query_timestamps[user_key] = [
+            t for t in _query_timestamps[user_key] if t > cutoff
+        ]
+        if len(_query_timestamps[user_key]) >= RATE_LIMIT_MAX_REQUESTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded ({RATE_LIMIT_MAX_REQUESTS} requests per minute). Please wait before trying again.",
+            )
+        _query_timestamps[user_key].append(now)
 
 
 def _default_cache_profile(

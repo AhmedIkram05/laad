@@ -261,6 +261,26 @@ def test_agent_query_cache_hit_offloads_persistence():
     assert all(thread != _MAIN_THREAD_IDENT for _, thread in seen_threads)
 
 
+def test_agent_query_propagates_rate_limit_http_exception():
+    from fastapi import HTTPException
+
+    from backend.src.rag import router
+
+    with (
+        patch.object(
+            router,
+            "_check_rate_limit",
+            side_effect=HTTPException(status_code=429, detail="slow down"),
+        ),
+        patch.object(router, "get_cached_response") as cache_spy,
+    ):
+        with pytest.raises(HTTPException) as exc:
+            _run_agent(router)
+
+    assert exc.value.status_code == 429
+    cache_spy.assert_not_called()
+
+
 def test_cached_agent_response_falls_back_when_user_lookup_fails():
     from backend.src.rag import router
 
