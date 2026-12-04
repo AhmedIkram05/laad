@@ -26,9 +26,37 @@ class TestPubSubAlerts:
 
         assert result is True
         mock_client.publish.assert_called_once()
-        mock_client.zincrby.assert_called_once_with("stats:atm:rank", 1, "ATM-GB-0001")
+        pipe = mock_client.pipeline.return_value
+        pipe.zincrby.assert_called_once_with("stats:atm:rank", 1, "ATM-GB-0001")
         # TTL set only on first write so the rank key cannot grow unbounded.
-        mock_client.expire.assert_called_once_with("stats:atm:rank", 86400 * 7, nx=True)
+        pipe.expire.assert_called_once_with("stats:atm:rank", 86400 * 7, nx=True)
+        pipe.execute.assert_called_once()
+
+    @patch("backend.src.alerts.pubsub.get_redis_client")
+    def test_publish_reports_no_subscribers(self, mock_get_client):
+        """A publish with zero receivers is not a successful delivery."""
+        from backend.src.alerts.pubsub import publish_anomaly
+
+        mock_client = MagicMock()
+        mock_client.publish.return_value = 0
+        mock_get_client.return_value = mock_client
+
+        assert publish_anomaly({"anomaly_type": "A1", "atm_id": "ATM-GB-0001"}) is False
+        # The leaderboard counts detected anomalies, not delivered alerts.
+        mock_client.pipeline.return_value.execute.assert_called_once()
+
+    @patch("backend.src.alerts.pubsub.get_redis_client")
+    def test_ranking_failure_does_not_report_delivery_failure(self, mock_get_client):
+        """The leaderboard is ancillary; a delivered alert still returns True."""
+        from backend.src.alerts.pubsub import publish_anomaly
+
+        mock_client = MagicMock()
+        mock_client.publish.return_value = 1
+        mock_client.pipeline.return_value.execute.side_effect = Exception("rank down")
+        mock_get_client.return_value = mock_client
+
+        assert publish_anomaly({"anomaly_type": "A1", "atm_id": "ATM-GB-0001"}) is True
+        mock_client.pipeline.assert_called_once()
 
     @patch("backend.src.alerts.pubsub.get_redis_client")
     def test_publish_anomaly_returns_false_when_redis_down(self, mock_get_client):
@@ -66,7 +94,7 @@ class TestPubSubAlerts:
         result = publish_anomaly({"anomaly_type": "A7", "severity": "HIGH"})
 
         assert result is True
-        mock_client.zincrby.assert_not_called()
+        mock_client.pipeline.assert_not_called()
 
     @patch("backend.src.alerts.pubsub.get_redis_client")
     def test_get_top_anomalous_atms(self, mock_get_client):

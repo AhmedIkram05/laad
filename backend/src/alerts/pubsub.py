@@ -34,7 +34,8 @@ def publish_anomaly(anomaly_data: Dict[str, Any]) -> bool:
 
     Also increments the ATM ranking sorted set for real-time leaderboards.
 
-    Returns True if published successfully, False if Redis is unavailable.
+    Returns True only when at least one subscriber received the event. False
+    when Redis is unavailable, nobody is listening, or publishing fails.
     """
     client = get_redis_client()
     if client is None:
@@ -42,14 +43,27 @@ def publish_anomaly(anomaly_data: Dict[str, Any]) -> bool:
 
     try:
         message = json.dumps(anomaly_data)
-        client.publish(ANOMALY_CHANNEL, message)
+        receivers = client.publish(ANOMALY_CHANNEL, message)
 
         atm_id = anomaly_data.get("atm_id")
         if atm_id:
-            client.zincrby(ATM_RANK_KEY, 1, atm_id)
-            # Set the TTL only on first write so the leaderboard key cannot
-            # accumulate forever (and repeated hits don't extend it).
-            client.expire(ATM_RANK_KEY, ATM_RANK_TTL_SECONDS, nx=True)
+            try:
+                # Keep the leaderboard update atomic so a failure cannot leave
+                # an incremented score without its expiry.
+                pipe = client.pipeline()
+                pipe.zincrby(ATM_RANK_KEY, 1, atm_id)
+                pipe.expire(ATM_RANK_KEY, ATM_RANK_TTL_SECONDS, nx=True)
+                pipe.execute()
+            except Exception as e:
+                logger.warning("Failed to update ATM anomaly ranking: %s", e)
+
+        if not receivers:
+            logger.warning(
+                "No Redis Pub/Sub subscribers received anomaly %s for %s",
+                anomaly_data.get("anomaly_type"),
+                anomaly_data.get("atm_id") or "all ATMs",
+            )
+            return False
 
         logger.debug(
             f"Published anomaly to Redis Pub/Sub: {anomaly_data.get('anomaly_type')}"
