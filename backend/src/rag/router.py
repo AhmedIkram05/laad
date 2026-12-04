@@ -595,7 +595,7 @@ async def agent_query(
     """
     try:
         user_key = current_user.get("sub", "anonymous")
-        _check_rate_limit(user_key)
+        await asyncio.to_thread(_check_rate_limit, user_key)
 
         sanitized_query = sanitize_query(request.query)
         atm_id = request.atm_id or extract_atm_id_from_query(request.query)
@@ -606,24 +606,13 @@ async def agent_query(
             f"{request.top_k or 'default'}:{int(request.include_trace)}:"
             f"{sanitized_query}"
         )
-        cached = get_cached_response(cache_key)
+        cached = await asyncio.to_thread(get_cached_response, cache_key)
         if cached:
             # A cached answer still needs a query id for feedback; never reuse
             # the id from the response that populated the cache.
-            user_id = _get_user_id_from_username(user_key)
-            query_id = _save_query_history(
-                user_id=user_id,
-                query=request.query,
-                answer=cached["answer"],
-                uncertainty_score=cached.get("uncertainty_score", 0.5),
+            return await asyncio.to_thread(
+                _build_cached_agent_response, cached, user_key, request.query
             )
-            if query_id is None:
-                query_id = _save_query_history_fallback(
-                    query=request.query,
-                    answer=cached["answer"],
-                    uncertainty_score=cached.get("uncertainty_score", 0.5),
-                )
-            return AgentQueryResponse(**{**cached, "query_id": query_id})
 
         # Lazy import: agent.py pulls in langchain + MCP machinery at import time.
         from backend.src.rag.agent import run_agent_query
@@ -649,28 +638,32 @@ async def agent_query(
                 detail="No relevant logs found for your query. Try rephrasing or check if the data generator is running.",
             )
 
-        user_id = _get_user_id_from_username(user_key)
-        query_id = _save_query_history(
-            user_id=user_id,
-            query=request.query,
-            answer=result["answer"],
-            uncertainty_score=result["uncertainty_score"],
+        user_id = await asyncio.to_thread(_get_user_id_from_username, user_key)
+        query_id = await asyncio.to_thread(
+            _save_query_history,
+            user_id,
+            request.query,
+            result["answer"],
+            result["uncertainty_score"],
         )
         if query_id is None:
-            query_id = _save_query_history_fallback(
-                query=request.query,
-                answer=result["answer"],
-                uncertainty_score=result["uncertainty_score"],
+            query_id = await asyncio.to_thread(
+                _save_query_history_fallback,
+                request.query,
+                result["answer"],
+                result["uncertainty_score"],
             )
-        _save_agent_trace(query_id, result.get("agent_trace"))
+        await asyncio.to_thread(_save_agent_trace, query_id, result.get("agent_trace"))
 
         if not request.include_trace:
             result.pop("agent_trace", None)
 
         result["query_id"] = query_id
         # Do not reuse an id across users who hit the same cached answer.
-        set_cached_response(
-            cache_key, {k: v for k, v in result.items() if k != "query_id"}
+        await asyncio.to_thread(
+            set_cached_response,
+            cache_key,
+            {k: v for k, v in result.items() if k != "query_id"},
         )
         return AgentQueryResponse(**result)
 
@@ -949,6 +942,26 @@ def _save_query_history_fallback(
     except Exception as e:
         logger.warning(f"Fallback query history save failed: {e}")
         return None
+
+
+def _build_cached_agent_response(
+    cached: dict, user_key: str, query: str
+) -> AgentQueryResponse:
+    """Persist a feedback row for a cache hit and attach its fresh id."""
+    user_id = _get_user_id_from_username(user_key)
+    query_id = _save_query_history(
+        user_id=user_id,
+        query=query,
+        answer=cached["answer"],
+        uncertainty_score=cached.get("uncertainty_score", 0.5),
+    )
+    if query_id is None:
+        query_id = _save_query_history_fallback(
+            query=query,
+            answer=cached["answer"],
+            uncertainty_score=cached.get("uncertainty_score", 0.5),
+        )
+    return AgentQueryResponse(**{**cached, "query_id": query_id})
 
 
 def _get_query_by_id(query_id: int, user_id: Optional[int]) -> Optional[dict]:

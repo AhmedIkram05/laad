@@ -150,6 +150,145 @@ def test_champion_persistence_runs_off_event_loop():
     assert seen_threads[0] != _MAIN_THREAD_IDENT
 
 
+def _run_agent(router, query="Explain logs"):
+    from backend.src.rag.schemas import AgentQueryRequest
+
+    return asyncio.run(
+        router.agent_query(
+            request=AgentQueryRequest(query=query),
+            req=MagicMock(),
+            current_user={"sub": "admin"},
+        )
+    )
+
+
+def test_agent_query_offloads_cache_and_persistence():
+    from backend.src.rag import router
+
+    seen_threads = []
+
+    def record(name, result):
+        def _inner(*args, **kwargs):
+            seen_threads.append((name, threading.get_ident()))
+            return result
+
+        return _inner
+
+    agent_result = {
+        "answer": "agent answer",
+        "sources": [
+            {
+                "text": "Network timeout at ATM-GB-0001",
+                "chunk_id": "doc_1",
+                "atm_id": "ATM-GB-0001",
+                "timestamp": "2026-05-15T10:00:00Z",
+                "confidence_score": 0.9,
+            }
+        ],
+        "uncertainty_score": 0.9,
+        "confidence_level": "high",
+        "is_uncertain": False,
+        "recommendation": "Auto-respond",
+        "model_used": "agentic-model",
+    }
+
+    with (
+        patch.object(router, "_check_rate_limit", record("rate_limit", None)),
+        patch.object(router, "get_cached_response", record("cache_get", None)),
+        patch.object(router, "set_cached_response", record("cache_set", None)),
+        patch.object(router, "_get_user_id_from_username", record("user_id", 1)),
+        patch.object(router, "_save_query_history", record("save_history", 7)),
+        patch.object(router, "_save_agent_trace", record("save_trace", None)),
+        patch(
+            "backend.src.rag.agent.run_agent_query",
+            new=AsyncMock(return_value=agent_result),
+        ),
+    ):
+        resp = _run_agent(router)
+
+    assert resp.answer == "agent answer"
+    assert resp.query_id == 7
+    assert [name for name, _ in seen_threads] == [
+        "rate_limit",
+        "cache_get",
+        "user_id",
+        "save_history",
+        "save_trace",
+        "cache_set",
+    ]
+    assert all(thread != _MAIN_THREAD_IDENT for _, thread in seen_threads)
+
+
+def test_agent_query_cache_hit_offloads_persistence():
+    from backend.src.rag import router
+
+    seen_threads = []
+    cached = {
+        "answer": "cached answer",
+        "sources": [],
+        "uncertainty_score": 0.5,
+        "confidence_level": "medium",
+        "is_uncertain": False,
+        "recommendation": "Review recommended",
+        "model_used": "cache",
+    }
+
+    def record(name, result):
+        def _inner(*args, **kwargs):
+            seen_threads.append((name, threading.get_ident()))
+            return result
+
+        return _inner
+
+    with (
+        patch.object(router, "_check_rate_limit", record("rate_limit", None)),
+        patch.object(router, "get_cached_response", record("cache_get", cached)),
+        patch.object(router, "_get_user_id_from_username", record("user_id", 1)),
+        patch.object(router, "_save_query_history", record("save_history", 9)),
+        patch("backend.src.rag.agent.run_agent_query") as agent_spy,
+    ):
+        resp = _run_agent(router)
+
+    assert resp.answer == "cached answer"
+    assert resp.query_id == 9
+    agent_spy.assert_not_called()
+    assert [name for name, _ in seen_threads] == [
+        "rate_limit",
+        "cache_get",
+        "user_id",
+        "save_history",
+    ]
+    assert all(thread != _MAIN_THREAD_IDENT for _, thread in seen_threads)
+
+
+def test_cached_agent_response_falls_back_when_user_lookup_fails():
+    from backend.src.rag import router
+
+    cached = {
+        "answer": "cached answer",
+        "sources": [],
+        "uncertainty_score": 0.5,
+        "confidence_level": "medium",
+        "is_uncertain": False,
+        "recommendation": "Review recommended",
+        "model_used": "cache",
+    }
+
+    with (
+        patch.object(router, "_get_user_id_from_username", return_value=None),
+        patch.object(router, "_save_query_history", return_value=None),
+        patch.object(
+            router, "_save_query_history_fallback", return_value=11
+        ) as fallback,
+    ):
+        resp = router._build_cached_agent_response(cached, "ghost", "q")
+
+    fallback.assert_called_once_with(
+        query="q", answer="cached answer", uncertainty_score=0.5
+    )
+    assert resp.query_id == 11
+
+
 def test_run_agent_query_generates_off_event_loop():
     from backend.src.rag import agent
 
