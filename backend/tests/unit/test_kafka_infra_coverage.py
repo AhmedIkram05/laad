@@ -246,7 +246,7 @@ class TestAnomalySyncerLeftovers:
             out = syncer.sync_once()
             assert out == {"synced": 2, "status": "success"}
             assert syncer._synced_ids == {1, 2}
-            buf.flush_all.assert_called_once()
+            assert buf.flush_atm.call_count == 2
         buf2 = MagicMock()
         buf2._ready = True
         buf2.add_event.side_effect = RuntimeError("bad row")

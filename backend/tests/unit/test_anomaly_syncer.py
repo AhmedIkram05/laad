@@ -184,29 +184,55 @@ class TestSyncOnce:
                 syncer = AnomalySyncer()
                 result = syncer.sync_once()
 
-        assert result["status"] == "success"
+        assert result["status"] == "retrying"
 
 
 class _FakeRedis:
-    """Minimal stand-in for the redis client: keys live in a set."""
+    """Minimal stand-in for the redis client used by the syncer."""
 
     def __init__(self):
-        self.keys = set()
+        self.keys = {}
+        self.sets = {}
+        self.counters = {}
 
     def exists(self, key):
         return 1 if key in self.keys else 0
 
+    def get(self, key):
+        return self.keys.get(key)
+
     def set(self, key, value, ex=None):
-        self.keys.add(key)
+        self.keys[key] = str(value)
         return True
 
+    def sadd(self, key, *members):
+        self.sets.setdefault(key, set()).update(str(m) for m in members)
 
-def _row(anomaly_id=1):
+    def smembers(self, key):
+        return self.sets.get(key, set())
+
+    def srem(self, key, *members):
+        bucket = self.sets.get(key, set())
+        for member in members:
+            bucket.discard(str(member))
+
+    def incr(self, key):
+        self.counters[key] = self.counters.get(key, 0) + 1
+        return self.counters[key]
+
+    def expire(self, key, seconds):
+        return True
+
+    def delete(self, key):
+        self.counters.pop(key, None)
+
+
+def _row(anomaly_id=1, atm_id="ATM-GB-0001"):
     return {
         "id": anomaly_id,
         "detected_at": datetime(2026, 3, 5, 9, 15, tzinfo=timezone.utc),
         "anomaly_type": "A1",
-        "atm_id": "ATM-GB-0001",
+        "atm_id": atm_id,
         "severity": "CRITICAL",
         "title": "Test",
         "explanation": "{}",
@@ -289,11 +315,179 @@ class TestSyncStatePersistence:
         # 7 days matches the default anomaly retention (retention_config).
         assert SYNC_STATE_TTL_SECONDS == 7 * 24 * 3600
 
-    def test_failed_sync_not_marked(self):
+    def test_failed_sync_not_marked_but_queued(self):
         fake_redis = _FakeRedis()
         with self._syncer_with_rows(fake_redis, [_row(1)]) as (syncer, buffer):
             buffer.add_event.side_effect = Exception("Chroma error")
             result = syncer.sync_once()
         assert result["synced"] == 0
-        assert fake_redis.keys == set()
+        assert result["status"] == "retrying"
+        assert fake_redis.keys["anomaly:sync:cursor"] == "1"
+        assert fake_redis.sets["anomaly:sync:pending"] == {"1"}
         assert syncer._synced_ids == set()
+
+    def test_query_uses_keyset_cursor_and_ascending_order(self):
+        fake_redis = _FakeRedis()
+        fake_redis.set("anomaly:sync:cursor", 4)
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = [_row(5)]
+        mock_cursor.description = [("id",)]
+
+        with (
+            patch("backend.kafka.anomaly_syncer.get_cursor") as mock_get_cursor,
+            patch(
+                "backend.kafka.anomaly_syncer.get_redis_client",
+                return_value=fake_redis,
+            ),
+            patch("backend.kafka.anomaly_syncer.ChromaBuffer"),
+        ):
+            mock_get_cursor.return_value.__enter__.return_value = mock_cursor
+            from backend.kafka.anomaly_syncer import SYNC_BATCH_SIZE, AnomalySyncer
+
+            syncer = AnomalySyncer()
+            syncer._get_unsynced_anomalies()
+
+        sql, params = mock_cursor.execute.call_args[0]
+        assert "id > %s" in sql
+        assert "ORDER BY id ASC" in sql
+        assert params == (4, SYNC_BATCH_SIZE)
+        assert syncer._last_batch_max_id == 5
+
+    def test_flush_failure_queues_pending_and_discards_buffer(self):
+        fake_redis = _FakeRedis()
+        with self._syncer_with_rows(fake_redis, [_row(7)]) as (syncer, buffer):
+            buffer.flush_atm.return_value = False
+            result = syncer.sync_once()
+
+        assert result == {"synced": 0, "status": "retrying"}
+        assert fake_redis.keys["anomaly:sync:cursor"] == "7"
+        assert fake_redis.sets["anomaly:sync:pending"] == {"7"}
+        buffer.add_event.assert_called_once()
+        assert buffer.add_event.call_args.kwargs["flush"] is False
+        buffer.discard_atm.assert_called_once_with("ATM-GB-0001")
+        assert syncer._synced_ids == set()
+
+    def test_already_synced_batch_advances_cursor(self):
+        fake_redis = _FakeRedis()
+        fake_redis.set("anomaly:synced:1", 1)
+        with self._syncer_with_rows(fake_redis, [_row(1)]) as (syncer, buffer):
+            result = syncer.sync_once()
+
+        assert result["status"] == "no_new_anomalies"
+        assert fake_redis.keys["anomaly:sync:cursor"] == "1"
+        buffer.add_event.assert_not_called()
+
+
+class _RoutingCursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.result = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params):
+        if "id = ANY" in sql:
+            ids = set(params[0])
+            self.result = [row for row in self.rows if row["id"] in ids]
+        else:
+            cursor, limit = params
+            self.result = [row for row in self.rows if row["id"] > cursor][:limit]
+
+    def fetchall(self):
+        return self.result
+
+
+def test_poison_row_does_not_starve_newer_batches(monkeypatch):
+    """A persistently failing row must not pin the scan window forever."""
+    import backend.kafka.anomaly_syncer as sync_mod
+
+    rows = [_row(1, "ATM-1"), _row(101, "ATM-101")]
+    fake_redis = _FakeRedis()
+    fake_redis.set("anomaly:synced:0", 1)
+    buffer = MagicMock()
+    buffer._ready = True
+    buffer.flush_atm.side_effect = lambda atm_id, force=True: atm_id == "ATM-101"
+
+    monkeypatch.setattr(sync_mod, "SYNC_BATCH_SIZE", 1)
+    with (
+        patch.object(sync_mod, "get_cursor", return_value=_RoutingCursor(rows)),
+        patch.object(sync_mod, "get_redis_client", return_value=fake_redis),
+        patch.object(sync_mod, "ChromaBuffer"),
+    ):
+        syncer = sync_mod.AnomalySyncer()
+        syncer._chroma_buffer = buffer
+        first = syncer.sync_once()
+        second = syncer.sync_once()
+
+    assert first == {"synced": 0, "status": "retrying"}
+    assert second["status"] == "retrying"
+    assert second["synced"] == 1
+    assert "anomaly:synced:101" in fake_redis.keys
+    assert fake_redis.keys["anomaly:sync:cursor"] == "101"
+    assert fake_redis.sets["anomaly:sync:pending"] == {"1"}
+
+
+def test_persistent_failure_is_dead_lettered(monkeypatch):
+    import backend.kafka.anomaly_syncer as sync_mod
+
+    fake_redis = _FakeRedis()
+    monkeypatch.setattr(sync_mod, "MAX_SYNC_ATTEMPTS", 2)
+    with (
+        patch.object(sync_mod, "get_cursor", return_value=_RoutingCursor([_row(1)])),
+        patch.object(sync_mod, "get_redis_client", return_value=fake_redis),
+        patch.object(sync_mod, "ChromaBuffer") as mock_cls,
+    ):
+        buffer = MagicMock()
+        buffer._ready = True
+        buffer.flush_atm.return_value = False
+        mock_cls.return_value = buffer
+        syncer = sync_mod.AnomalySyncer()
+        first = syncer.sync_once()
+        second = syncer.sync_once()
+
+    assert first["status"] == "retrying"
+    assert second == {"synced": 0, "status": "success"}
+    assert "anomaly:synced:1" in fake_redis.keys
+    assert fake_redis.sets.get("anomaly:sync:pending", set()) == set()
+
+
+def test_deleted_pending_rows_are_cleared():
+    import backend.kafka.anomaly_syncer as sync_mod
+
+    fake_redis = _FakeRedis()
+    fake_redis.sadd("anomaly:sync:pending", 9)
+    with (
+        patch.object(sync_mod, "get_cursor", return_value=_RoutingCursor([])),
+        patch.object(sync_mod, "get_redis_client", return_value=fake_redis),
+        patch.object(sync_mod, "ChromaBuffer"),
+    ):
+        syncer = sync_mod.AnomalySyncer()
+        result = syncer.sync_once()
+
+    assert result == {"synced": 0, "status": "no_new_anomalies"}
+    assert fake_redis.sets["anomaly:sync:pending"] == set()
+
+
+def test_pending_query_error_does_not_clear_pending():
+    import backend.kafka.anomaly_syncer as sync_mod
+
+    fake_redis = _FakeRedis()
+    fake_redis.sadd("anomaly:sync:pending", 1)
+    with (
+        patch.object(
+            sync_mod, "get_cursor", side_effect=RuntimeError("database unavailable")
+        ),
+        patch.object(sync_mod, "get_redis_client", return_value=fake_redis),
+        patch.object(sync_mod, "ChromaBuffer"),
+    ):
+        syncer = sync_mod.AnomalySyncer()
+        assert syncer._get_pending_anomalies() is None
+        with patch.object(syncer, "_get_unsynced_anomalies", return_value=[]):
+            result = syncer.sync_once()
+
+    assert result == {"synced": 0, "status": "no_new_anomalies"}
+    assert fake_redis.sets["anomaly:sync:pending"] == {"1"}
