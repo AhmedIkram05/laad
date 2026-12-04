@@ -16,13 +16,24 @@ router = APIRouter(prefix="/analysis", tags=["analysis"])
 
 
 @router.get("/detailed")
-def get_detailed_analysis(current_user: dict = Depends(get_current_user)):
+def get_detailed_analysis(
+    anomaly: Optional[str] = Query(None, alias="Anomaly", max_length=32),
+    is_active: Optional[int] = Query(None, alias="is_active", ge=0, le=1),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    current_user: dict = Depends(get_current_user),
+):
     """
-    Returns anomalies ranked by weighted criticality score with root cause,
-    operational impact, and recommended remediation action.
+    Returns a bounded page of anomalies ranked by weighted criticality score
+    with root cause, operational impact, and recommended remediation action.
     """
     try:
-        data = run_analysis()
+        data = run_analysis(
+            anomaly_type=anomaly.strip() if anomaly else None,
+            is_active=is_active,
+            limit=limit,
+            offset=offset,
+        )
         return {"data": data or []}
     except Exception as e:
         logger.error("Analysis endpoint failed: %s", e, exc_info=True)

@@ -923,10 +923,51 @@ def query(sql: str, params: tuple = ()):  # -> List[Dict[str, Any]]
             pass
 
 
+_ANOMALY_COLUMNS = """
+    id, detected_at, anomaly_type, atm_id, correlation_id, transaction_id,
+    model_confidence_score, severity, title, explanation, recommended_action,
+    sources_involved, feedback_rating, false_positive_count, is_active, is_starred
+"""
+
+
+def _build_anomaly_query(
+    anomaly_type: str | None = None,
+    is_active: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> tuple[str, tuple]:
+    """Build the bounded detail query; values stay parameterized."""
+    clauses = []
+    params: list = []
+    if anomaly_type:
+        clauses.append("anomaly_type = %s")
+        params.append(anomaly_type)
+    if is_active is not None:
+        clauses.append("is_active = %s")
+        params.append(is_active)
+
+    sql = f"SELECT {_ANOMALY_COLUMNS} FROM anomalies"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY detected_at DESC LIMIT %s OFFSET %s"
+    params.extend([limit, offset])
+    return sql, tuple(params)
+
+
 # run analysis
-def main():
-    sql_query = "SELECT * FROM anomalies"
-    anomalies = query(sql_query)
+def main(
+    anomaly_type: str | None = None,
+    is_active: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+):
+    sql_query, params = _build_anomaly_query(
+        anomaly_type=anomaly_type,
+        is_active=is_active,
+        limit=limit,
+        offset=offset,
+    )
+    anomalies = query(sql_query, params)
 
     ranked_anomaly = rank_algorithm(anomalies)
     data = build_detailed_table(ranked_anomaly)
