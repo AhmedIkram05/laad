@@ -610,6 +610,31 @@ class TestA7Detection:
         assert anomalies[0]["anomaly_type"] == "A7"
         assert anomalies[0]["sources_involved"] == ["KAFKA", "PROMETHEUS"]
 
+    def test_fires_with_datetime_timestamps_from_database(self):
+        data = [
+            {
+                "source": "KAFKA",
+                "atm_id": "ATM-A7",
+                "raw_payload": json.dumps({"kafka_offset": 4050}),
+                "timestamp": datetime(2024, 1, 1, 9, 30, tzinfo=timezone.utc),
+                "atm_status": None,
+            },
+            {
+                "source": "KAFKA",
+                "atm_id": "ATM-A7",
+                "raw_payload": json.dumps({"kafka_offset": 4051}),
+                "timestamp": datetime(2024, 1, 1, 9, 28, tzinfo=timezone.utc),
+            },
+            {
+                "source": "PROMETHEUS",
+                "metric_name": "some_metric",
+                "metric_value": "890iembre",
+                "timestamp": datetime(2024, 1, 1, 9, 33, tzinfo=timezone.utc),
+            },
+        ]
+        anomalies = a7_detection(data, ingestion_errors=[])
+        assert [a for a in anomalies if a["atm_id"] == "ATM-A7"]
+
     def test_ingestion_errors_pairs_produce_a7(self):
         data = []
         ingestion_errors = [

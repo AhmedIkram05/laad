@@ -59,6 +59,21 @@ def _as_float(val: Any) -> float | None:
         return None
 
 
+def _as_datetime(val: Any) -> datetime | None:
+    """Coerce a DB timestamp or ISO string to an aware datetime."""
+    if val is None:
+        return None
+    try:
+        parsed = (
+            val
+            if isinstance(val, datetime)
+            else datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+        )
+    except Exception:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def _ingestion_errors_in_window(
     window_start: datetime | None,
     window_end: datetime | None,
@@ -693,19 +708,12 @@ def a7_detection(
         ]
         seq_sorted = sorted(seq, key=lambda x: x[0])
         for i in range(1, len(seq_sorted)):
-            prev_ts = seq_sorted[i - 1][1]
-            cur_ts = seq_sorted[i][1]
-            try:
-                if prev_ts and cur_ts:
-                    prev_dt_str = prev_ts.replace("Z", "+00:00")
-                    cur_dt_str = cur_ts.replace("Z", "+00:00")
-                    prev_dt = datetime.fromisoformat(prev_dt_str)
-                    cur_dt = datetime.fromisoformat(cur_dt_str)
-                    if cur_dt < prev_dt and (prev_dt - cur_dt).total_seconds() >= 60:
-                        kafka_out_of_order_atms.add(atm)
-                        break
-            except Exception:
-                continue
+            prev_dt = _as_datetime(seq_sorted[i - 1][1])
+            cur_dt = _as_datetime(seq_sorted[i][1])
+            if prev_dt and cur_dt:
+                if cur_dt < prev_dt and (prev_dt - cur_dt).total_seconds() >= 60:
+                    kafka_out_of_order_atms.add(atm)
+                    break
 
     if ingestion_errors is None:
         ingestion_errors = _ingestion_errors_in_window(None, None)
