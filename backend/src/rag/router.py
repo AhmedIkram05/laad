@@ -134,7 +134,7 @@ async def _run_champion_query(
 
     try:
         agent_result = await run_agent_query(
-            query=query,
+            query=sanitized_query,
             atm_id=atm_id,
             mode=AgentMode.AGENTIC,
             top_k=top_k,
@@ -407,7 +407,7 @@ def _run_legacy_query(
     )
     response = _generate_legacy_response(
         generator,
-        query=query,
+        query=sanitized_query,
         chunks=chunks,
         query_type=query_type,
         enable_reflexion=enable_reflexion,
@@ -416,7 +416,7 @@ def _run_legacy_query(
     )
     uncertainty = _estimate_legacy_uncertainty(
         uncertainty_estimator,
-        query=query,
+        query=sanitized_query,
         chunks=chunks,
         response=response,
         include_uncertainty=include_uncertainty,
@@ -630,7 +630,7 @@ async def agent_query(
         from backend.src.rag.agent_types import AgentMode
 
         result = await run_agent_query(
-            query=request.query,
+            query=sanitized_query,
             atm_id=atm_id,
             mode=AgentMode(request.mode),
             top_k=request.top_k,

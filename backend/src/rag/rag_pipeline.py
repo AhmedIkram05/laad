@@ -8,6 +8,7 @@ from typing import Optional
 from backend.src.rag.retriever import get_retriever
 from backend.src.rag.generator import get_generator
 from backend.src.rag.uncertainty import get_uncertainty_estimator
+from backend.src.rag.utils import sanitize_query
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ def process_query(
         enable_self_consistency: Enable multi-sample consistency scoring
     """
     try:
+        query = sanitize_query(query)
         retriever = get_retriever()
         generator = get_generator()
         uncertainty_estimator = get_uncertainty_estimator()
