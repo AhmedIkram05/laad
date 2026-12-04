@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage
 
 from backend.src.rag.agent import reset_graphs, run_agent_query
 from backend.src.rag.agent_types import AgentMode
+from backend.src.rag.utils import sanitize_query
 from backend.tests.unit.test_agent_loop import (
     _fake_generator,
     _make_tool,
@@ -92,7 +93,8 @@ class TestPromptInjection:
                 run_agent_query(query, atm_id="ATM-GB-0001", mode=AgentMode.AGENTIC)
             )
         # The answer is exclusively the generator's output — nothing appended.
-        assert result["answer"] == f"Answer for {query}"
+        # run_agent_query sanitises the query before any LLM/tool hop.
+        assert result["answer"] == f"Answer for {sanitize_query(query)}"
         assert "error" not in result
 
     def test_g3_hostile_chunk_not_absorbed(self):

@@ -4,12 +4,18 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
+from backend.src.rag.utils import ATM_ID_PATTERN
+
 
 class AgentQueryRequest(BaseModel):
     """Request body for the agentic RAG endpoint."""
 
     query: str = Field(..., min_length=1, max_length=1000, description="User query")
-    atm_id: Optional[str] = Field(None, description="Filter by specific ATM ID")
+    atm_id: Optional[str] = Field(
+        None,
+        pattern=ATM_ID_PATTERN,
+        description="Filter by specific ATM ID",
+    )
     mode: Literal["agentic", "hybrid"] = Field(
         "agentic",
         description="Agent loop mode: full LLM agentic loop or deterministic hybrid planner",
@@ -24,7 +30,11 @@ class RAGQueryRequest(BaseModel):
     """Request body for RAG query."""
 
     query: str = Field(..., min_length=1, max_length=1000, description="User query")
-    atm_id: Optional[str] = Field(None, description="Filter by specific ATM ID")
+    atm_id: Optional[str] = Field(
+        None,
+        pattern=ATM_ID_PATTERN,
+        description="Filter by specific ATM ID",
+    )
     top_k: int = Field(10, ge=1, le=20, description="Number of chunks to retrieve")
     include_uncertainty: bool = Field(
         True, description="Include uncertainty estimation"

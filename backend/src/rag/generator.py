@@ -33,7 +33,14 @@ from backend.src.rag.decision_client import (
     DecisionQuestion,
     get_decision_provider,
 )
-from backend.src.rag.utils import QueryType
+from backend.src.rag.utils import (
+    EVIDENCE_CLOSE,
+    EVIDENCE_GUARD,
+    EVIDENCE_OPEN,
+    QueryType,
+    sanitize_evidence,
+    sanitize_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +123,8 @@ class GeneratedResponse:
     decision_escalations: int = 0
 
 
-SYSTEM_PROMPT = """You are an expert ATM diagnostics assistant for a financial institution.
+SYSTEM_PROMPT = (
+    """You are an expert ATM diagnostics assistant for a financial institution.
 Your role is to help operators and engineers diagnose and resolve ATM issues using log data.
 
 Guidelines:
@@ -133,9 +141,12 @@ When providing recommendations, always prioritize:
 2. Minimal service disruption
 3. Quick diagnosis steps
 4. Escalation paths when needed"""
+    + EVIDENCE_GUARD
+)
 
 
-DIAGNOSTIC_PROMPT = """You are an expert ATM diagnostics assistant for a financial institution.
+DIAGNOSTIC_PROMPT = (
+    """You are an expert ATM diagnostics assistant for a financial institution.
 Your role is to help operators and engineers diagnose and resolve ATM issues using log data.
 
 Guidelines:
@@ -152,9 +163,12 @@ When providing recommendations, always prioritize:
 2. Minimal service disruption
 3. Quick diagnosis steps
 4. Escalation paths when needed"""
+    + EVIDENCE_GUARD
+)
 
 
-TROUBLESHOOTING_PROMPT = """You are an expert ATM troubleshooting assistant for a financial institution.
+TROUBLESHOOTING_PROMPT = (
+    """You are an expert ATM troubleshooting assistant for a financial institution.
 Your role is to provide step-by-step solutions for ATM issues using log data.
 
 Guidelines:
@@ -170,9 +184,12 @@ Prioritize:
 1. Quick wins (restart, check connections)
 2. Safety (don't suggest actions that could damage equipment)
 3. Escalation paths for complex issues"""
+    + EVIDENCE_GUARD
+)
 
 
-GENERAL_PROMPT = """You are a helpful ATM system assistant for a financial institution.
+GENERAL_PROMPT = (
+    """You are a helpful ATM system assistant for a financial institution.
 Your role is to summarize and explain ATM log data in accessible language.
 
 Guidelines:
@@ -181,6 +198,8 @@ Guidelines:
 - Be concise but complete
 - If context is limited, provide what's available without speculation
 - Format as: Summary, Key Points, Additional Context if needed"""
+    + EVIDENCE_GUARD
+)
 
 
 def _get_system_prompt_for_query_type(query_type: QueryType) -> str:
@@ -369,6 +388,8 @@ class RAGGenerator:
         enable_self_consistency: Optional[bool] = None,
     ) -> GeneratedResponse:
         """Generate response with optional Agentic RAG enhancements."""
+        # Public entry point: enforce the boundary even for direct callers.
+        query = sanitize_query(query)
         if enable_reflexion is None:
             enable_reflexion = config.reflexion_enabled
         if enable_citation_grounding is None:
@@ -952,7 +973,7 @@ If the context doesn't contain enough information to fully answer the question, 
             "",
         ]
         for i, chunk in enumerate(top_chunks, 1):
-            text = chunk.text[:200]
+            text = sanitize_evidence(chunk.text)[:200]
             atm = chunk.atm_id or "unknown"
             ts = chunk.timestamp or "unknown time"
             anomaly_tag = _extract_anomaly_tag(chunk)
@@ -1033,7 +1054,9 @@ If the context doesn't contain enough information to fully answer the question, 
             lines.append("1. Check for recent errors:")
             for chunk in errors[:2]:
                 atm = chunk.atm_id or "unknown"
-                lines.append(f"   - ATM {atm}: {chunk.text[:100]}...")
+                lines.append(
+                    f"   - ATM {atm}: {sanitize_evidence(chunk.text)[:100]}..."
+                )
 
         lines.extend(
             [
@@ -1055,8 +1078,11 @@ If the context doesn't contain enough information to fully answer the question, 
         truncate_len = config.chunk_truncate_length
         context_parts = []
         for i, chunk in enumerate(chunks, 1):
-            truncated_text = chunk.text[:truncate_len]
-            context_parts.append(f"[Log Entry {i}]:\n{truncated_text}\n")
+            truncated_text = sanitize_evidence(chunk.text)[:truncate_len]
+            context_parts.append(
+                f"[Log Entry {i}]:\n{EVIDENCE_OPEN}\n{truncated_text}\n"
+                f"{EVIDENCE_CLOSE}\n"
+            )
 
         return "\n".join(context_parts)
 
