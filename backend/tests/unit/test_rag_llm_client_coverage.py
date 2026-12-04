@@ -751,3 +751,47 @@ class TestRequestBudget:
                     client.generate("test")
 
         assert timeouts == [(5, 5), (1, 1)]
+
+    def test_hanging_primary_still_reaches_fallback(self):
+        cfg = _make_config(
+            llm_api_key="key", llm_base_url="http://x", llm_request_budget_s=10.0
+        )
+
+        class FakeTime:
+            now = 0.0
+
+            @classmethod
+            def monotonic(cls):
+                return cls.now
+
+            @classmethod
+            def sleep(cls, seconds):
+                cls.now += seconds
+
+        calls = []
+
+        def post(url, *args, **kwargs):
+            calls.append((url, kwargs["timeout"]))
+            if "openrouter" in url:
+                return _llm_success_response(text="fallback")
+            FakeTime.now += 6
+            raise requests.exceptions.Timeout("primary hangs")
+
+        with (
+            patch.dict(
+                os.environ,
+                {"OPENROUTER_API_KEY": "or-key", "TYPESAFE_API_KEY": ""},
+            ),
+            patch("backend.src.rag.llm_client.config", cfg),
+            patch("backend.src.rag.llm_client.time", FakeTime),
+            patch("backend.src.rag.llm_client._http.post", side_effect=post),
+        ):
+            from backend.src.rag.llm_client import LLMClient
+
+            result = LLMClient().generate("test")
+
+        assert result.text == "fallback"
+        assert calls == [
+            ("http://x/chat/completions", (5.0, 5.0)),
+            ("https://openrouter.ai/api/v1/chat/completions", (4.0, 4.0)),
+        ]

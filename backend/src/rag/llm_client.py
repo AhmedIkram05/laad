@@ -36,12 +36,13 @@ MAX_RATE_LIMIT_RETRIES = 5
 RETRY_DELAY = 2.0
 
 
-def _sleep_within_budget(seconds: float, deadline: float) -> None:
-    """Sleep, but never past the request budget; the next loop re-checks."""
+def _sleep_within_budget(seconds: float, deadline: float) -> bool:
+    """Sleep, but never past the deadline. False means the deadline is spent."""
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise RuntimeError("LLM request budget exceeded")
+        return False
     time.sleep(min(seconds, remaining))
+    return True
 
 
 # Longest a rate-limited caller waits for bucket space before failing.
@@ -227,18 +228,21 @@ class LLMClient:
             # Reserve part of the remaining budget for later providers so a
             # hanging primary cannot starve the OpenRouter fallback.
             providers_left = len(self.providers) - index
-            slice_s = (deadline - time.monotonic()) / providers_left
-            provider_deadline = min(deadline, time.monotonic() + slice_s)
+            now = time.monotonic()
+            provider_deadline = min(deadline, now + (deadline - now) / providers_left)
             # 429s wait out Retry-After without consuming the attempt budget,
             # so the MAX_RATE_LIMIT_RETRIES constant is actually reachable.
             rate_limit_retries = 0
             attempts = 0
             while attempts <= MAX_RETRIES:
-                remaining = provider_deadline - time.monotonic()
-                if remaining <= 0:
+                now = time.monotonic()
+                if now >= deadline:
                     raise RuntimeError(
                         f"LLM request budget of {config.llm_request_budget_s:.0f}s exceeded"
                     )
+                if now >= provider_deadline:
+                    break
+                remaining = provider_deadline - now
                 timeout = (
                     min(REQUEST_TIMEOUT[0], remaining),
                     min(REQUEST_TIMEOUT[1], remaining),
@@ -262,11 +266,14 @@ class LLMClient:
                         f"Provider {provider['name']} timed out (attempt {attempts}/{MAX_RETRIES + 1})"
                     )
                     last_error = RuntimeError(
-                        f"Request timed out (connect={REQUEST_TIMEOUT[0]}s, read={REQUEST_TIMEOUT[1]}s)"
+                        f"Request timed out (connect={timeout[0]:.0f}s, read={timeout[1]:.0f}s)"
                     )
                     if attempts <= MAX_RETRIES:
                         # Back off before re-hitting a timing-out provider.
-                        _sleep_within_budget(RETRY_DELAY * attempts, provider_deadline)
+                        if not _sleep_within_budget(
+                            RETRY_DELAY * attempts, provider_deadline
+                        ):
+                            break
                 except requests.exceptions.HTTPError as e:
                     if e.response is not None and e.response.status_code == 429:
                         retry_after = 5
@@ -286,7 +293,8 @@ class LLMClient:
                             f"Provider {provider['name']} rate limited, waiting {retry_after + 1}s (retry {rate_limit_retries}/{MAX_RATE_LIMIT_RETRIES})"
                         )
                         last_error = e
-                        _sleep_within_budget(retry_after + 1, provider_deadline)
+                        if not _sleep_within_budget(retry_after + 1, provider_deadline):
+                            break
                         continue
                     logger.warning(f"Provider {provider['name']} HTTP error: {e}")
                     last_error = e
@@ -296,10 +304,17 @@ class LLMClient:
                     logger.warning(f"Provider {provider['name']} failed: {e}")
                     last_error = e
                     if attempts <= MAX_RETRIES:
-                        _sleep_within_budget(RETRY_DELAY * attempts, provider_deadline)
+                        if not _sleep_within_budget(
+                            RETRY_DELAY * attempts, provider_deadline
+                        ):
+                            break
                         continue
                     break
 
+        if time.monotonic() >= deadline:
+            raise RuntimeError(
+                f"LLM request budget of {config.llm_request_budget_s:.0f}s exceeded"
+            )
         raise RuntimeError(f"All LLM providers failed. Last error: {last_error}")
 
     def _call_llm(
