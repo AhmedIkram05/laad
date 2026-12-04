@@ -8,6 +8,8 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
 
 class RAGConfig:
     """Configuration for RAG diagnostic assistant."""
@@ -164,15 +166,32 @@ class RAGConfig:
 
     def _check_configured(self) -> None:
         """Log warning if RAG is not fully configured."""
-        if not (self.llm_api_key):
+        if not self.chat_provider:
             logger.warning(
                 "No LLM API keys set - RAG diagnostic assistant will not be available"
             )
 
     @property
+    def chat_provider(self) -> Optional[dict]:
+        """Resolve the chat-completions provider shared by every RAG path."""
+        if self.llm_api_key:
+            return {
+                "name": "llm",
+                "api_key": self.llm_api_key,
+                "base_url": self.llm_base_url,
+            }
+        if self.openrouter_api_key:
+            return {
+                "name": "openrouter",
+                "api_key": self.openrouter_api_key,
+                "base_url": OPENROUTER_BASE_URL,
+            }
+        return None
+
+    @property
     def is_configured(self) -> bool:
         """Check if RAG is configured with at least one API key."""
-        return bool(self.llm_api_key)
+        return self.chat_provider is not None
 
     @property
     def is_production(self) -> bool:

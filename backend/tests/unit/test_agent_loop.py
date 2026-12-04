@@ -433,3 +433,42 @@ class TestRenderRow:
         assert "sample_count=4" in rendered
         assert "anomaly_count=2" in rendered
         assert "avg_confidence=0.87" in rendered
+
+
+def test_chat_model_uses_resolved_provider():
+    from backend.src.rag import agent
+
+    fake_config = SimpleNamespace(
+        chat_provider={
+            "name": "openrouter",
+            "api_key": "or-key",
+            "base_url": "https://openrouter.ai/api/v1",
+        },
+        llm_model="open/model",
+        temperature=0.2,
+    )
+
+    with (
+        patch.object(agent, "config", fake_config),
+        patch.object(agent, "ChatOpenAI") as chat,
+    ):
+        agent._chat_model()
+
+    chat.assert_called_once_with(
+        model="open/model",
+        api_key="or-key",
+        base_url="https://openrouter.ai/api/v1",
+        temperature=0.2,
+    )
+
+
+def test_chat_model_requires_a_provider():
+    from backend.src.rag import agent
+
+    fake_config = SimpleNamespace(
+        chat_provider=None, llm_model="open/model", temperature=0.2
+    )
+
+    with patch.object(agent, "config", fake_config):
+        with pytest.raises(RuntimeError, match="No LLM provider"):
+            agent._chat_model()

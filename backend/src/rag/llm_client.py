@@ -17,11 +17,9 @@ from typing import Optional
 
 import requests
 
-from backend.src.rag.config import config
+from backend.src.rag.config import OPENROUTER_BASE_URL, config
 
 logger = logging.getLogger(__name__)
-
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 RATE_LIMIT_WINDOW = 60
 RATE_LIMIT_MAX_REQUESTS = 20
