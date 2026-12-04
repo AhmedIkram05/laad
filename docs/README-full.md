@@ -202,7 +202,7 @@ flowchart TD
 
 | Area | Decision | Why |
 | --- | --- | --- |
-| **Anomaly Detection** | 3-layer ensemble: XGBoost + Isolation Forest + Z-Score + Heuristic + SageMaker cross-check | Defense in depth - ML catches 8-class patterns at 99.0% CV accuracy with 0.94 temporal-holdout macro-F1, Z-Score detects drift without models, Heuristic is the always-on safety net, SageMaker validates predictions live |
+| **Anomaly Detection** | 3-layer ensemble: XGBoost + Isolation Forest + Z-Score + Heuristic + SageMaker cross-check | Defense in depth - ML catches 8-class patterns with purged time-series CV and a temporal-holdout macro-F1, Z-Score detects drift without models, Heuristic is the always-on safety net, SageMaker validates predictions live |
 | **Messaging** | Apache Kafka (KRaft) with gzip, acks=all, 7-day retention | Decouples ingestion from processing - zero data loss on restart, offset replay for backfill |
 | **RAG Pipeline** | LangChain + ChromaDB + cross-encoder reranking + 4-signal confidence fusion | Self-hosted vector store keeps data private; 4-signal fusion prevents hallucinated responses |
 | **MLOps** | MLflow v3 on AWS (RDS + S3) with champion aliases | Full experiment lineage, auto-retrain on corruption, 7 artifacts tracked per MLflow 3.x API |
@@ -227,8 +227,8 @@ flowchart TD
 | **ML & Detection** | Anomaly types | 7 known (A1-A7) + UNKNOWN |
 | | Detection layers | 3 (ML_ENSEMBLE + ZSCORE + HEURISTIC) + SageMaker cross-check |
 | | ML features | 48 engineered (46 for IF) |
-| | XGBoost CV accuracy | 99.0% +/- 0.2% (held-out macro-F1 0.92, temporal-holdout macro-F1 0.94) |
-| | Isolation Forest precision | 94.0% (F1=0.6057 at -0.4990, validation AUC-ROC 0.7809) |
+| | XGBoost CV accuracy | Purged time-series CV; temporal-holdout macro-F1 logged per run |
+| | Isolation Forest precision | Held-out precision/recall/F1 at the calibrated gate, logged per run |
 | | External-config evaluation | macro-F1 0.93 on an unseen generator configuration (seed 43, shifted mix) |
 | | RAG confidence fusion | 4 signals, uncertainty-weighted average (static calibrated weights) |
 | **Infrastructure** | API endpoints | 30 across 6 routers |
@@ -796,7 +796,7 @@ To guard against training-data circularity, the champion trained on the rebalanc
 | `feature_names.json` | JSON | List of all 48 feature names in order |
 | `if_feature_indices.json` | JSON | Indices of the 46 features used by IF |
 | `if_unknown_threshold.json` | JSON | F1-maximizing optimal threshold (-0.4990) |
-| `xgb_confusion_matrix.json` | JSON | Held-out 8×8 confusion matrix |
+| `xgb_confusion_matrix.json` | JSON | Temporal-holdout 8×8 confusion matrix (same holdout as the temporal artifact) |
 | `xgb_temporal_confusion_matrix.json` | JSON | Temporal-holdout 8×8 confusion matrix (final 20% of wall-clock) |
 
 **MLflow MLOps Workflow:**
