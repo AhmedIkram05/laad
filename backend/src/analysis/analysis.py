@@ -949,7 +949,7 @@ def _build_anomaly_query(
     sql = f"SELECT {_ANOMALY_COLUMNS} FROM anomalies"
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
-    sql += " ORDER BY detected_at DESC LIMIT %s OFFSET %s"
+    sql += " ORDER BY detected_at DESC, id DESC LIMIT %s OFFSET %s"
     params.extend([limit, offset])
     return sql, tuple(params)
 
