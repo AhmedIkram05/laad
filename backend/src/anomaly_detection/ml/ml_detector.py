@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -330,9 +331,11 @@ class MLAnomalyDetector:
                 return False
             with open(threshold_path) as f:
                 data = json.load(f)
-                self._if_unknown_threshold = float(
-                    data.get("threshold", UNKNOWN_ANOMALY_THRESHOLD)
-                )
+                threshold = float(data.get("threshold", UNKNOWN_ANOMALY_THRESHOLD))
+            if not math.isfinite(threshold):
+                log.error("Stale model artifacts: non-finite IF threshold")
+                return False
+            self._if_unknown_threshold = threshold
 
             self._loaded = True
             log.info(
