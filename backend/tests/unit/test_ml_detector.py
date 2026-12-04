@@ -48,6 +48,9 @@ class TestLoadModels:
                 }
             )
         )
+        (tmp_path / "if_unknown_threshold.json").write_text(
+            json.dumps({"threshold": -0.5})
+        )
 
         with patch(
             "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
@@ -92,6 +95,31 @@ class TestLoadModels:
     def test_missing_metadata_returns_false(self, tmp_path):
         mock_scaler = MagicMock()
         mock_scaler.n_features_in_ = FEATURE_COUNT
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), MagicMock(), mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
+    def test_missing_threshold_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
         with patch(
             "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
         ):
@@ -588,6 +616,7 @@ class TestDetectAndSave:
 
         assert result == 0
         mock_save.assert_not_called()
+        mock_iso.predict.assert_not_called()
 
     def test_ml_detects_unknown_when_iso_score_extreme(self):
         detector = MLAnomalyDetector()

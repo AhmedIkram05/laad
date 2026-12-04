@@ -99,7 +99,7 @@
 | `ML_STEP_SECONDS` | 300 | Step between training windows (50% overlap) |
 | `ML_FALLBACK_WINDOW_SECONDS` | 3600 | Wider window used only when the primary window has fewer than 5 rows; ML ensemble and z-score layers are skipped for that cycle |
 | `ML_MODEL_RELOAD_INTERVAL_SECONDS` | 300 | How often a detector that failed to load artifacts retries, so a completed retrain is picked up without a restart |
-| `ML_UNKNOWN_THRESHOLD` | -0.75 | IF score threshold for UNKNOWN classification (overridden by trained artifact `if_unknown_threshold.json`) |
+| `ML_UNKNOWN_THRESHOLD` | -0.75 | IF score threshold gating typed ML classification and UNKNOWN; overridden by trained artifact `if_unknown_threshold.json` |
 | `ML_WARMUP_CYCLES` | 2 | Number of initial detection cycles to skip UNKNOWN savings (prevents cold-start flood; typed A1-A7 still save) |
 
 ## ML Training

@@ -321,12 +321,18 @@ class MLAnomalyDetector:
                     self._if_feature_indices = json.load(f)
 
             threshold_path = ARTIFACT_DIR / "if_unknown_threshold.json"
-            if threshold_path.exists():
-                with open(threshold_path) as f:
-                    data = json.load(f)
-                    self._if_unknown_threshold = float(
-                        data.get("threshold", UNKNOWN_ANOMALY_THRESHOLD)
-                    )
+            if not threshold_path.exists():
+                log.error(
+                    "Stale model artifacts: missing calibrated IF threshold at %s — "
+                    "treating artifacts as missing (retrain required)",
+                    threshold_path,
+                )
+                return False
+            with open(threshold_path) as f:
+                data = json.load(f)
+                self._if_unknown_threshold = float(
+                    data.get("threshold", UNKNOWN_ANOMALY_THRESHOLD)
+                )
 
             self._loaded = True
             log.info(
@@ -715,8 +721,9 @@ class MLAnomalyDetector:
     ) -> tuple[int, set[tuple[str, str | None]]]:
         """Layer 1 inference: per-entity XGBoost + Isolation Forest ensemble.
 
-        Runs per-ATM/pod so multiple anomalies can be detected in one cycle and
-        detects A1–7 (trained) plus UNKNOWN (via the IF anomaly-score threshold).
+        Runs per-ATM/pod so multiple anomalies can be detected in one cycle.
+        Windows at or below the calibrated IF score threshold are classified by
+        XGBoost; a NORMAL prediction below that threshold becomes UNKNOWN.
 
         Returns (saved_count, {(anomaly_type, entity_id)}).
         """

@@ -575,11 +575,11 @@ flowchart TD
   end
 
   subgraph Layer1 ["Layer 1: ML_ENSEMBLE (Primary)"]
-    IF["Isolation Forest<br/>predict(features_46dim)"]
-    IF_ANOM{"IF anomaly?"}
+    IF["Isolation Forest<br/>score_samples(features_46dim)"]
+    IF_ANOM{"IF score <= calibrated<br/>threshold?"}
     XGB["XGBoost<br/>predict_proba(features_48dim)"]
     HIGH{"confidence >= 0.70<br/>&& class != NORMAL?"}
-    UNKNOWN{"IF score <= -0.4990<br/>F1-maximizing threshold?"}
+    UNKNOWN{"XGB class == NORMAL?"}
     SAVE1["Save anomaly (ML_ENSEMBLE)"]
   end
 
@@ -633,10 +633,10 @@ Isolation Forest uses a **46-feature subset** (selected by XGBoost feature impor
 
 **Layer 1 - ML_ENSEMBLE (Primary):** Two independent feature paths (XGBoost: 48-dim, IF: 43-dim). Decision flow:
 
-- IF predicts anomaly (score ≤ 0) → XGBoost predict_proba
+- IF score ≤ calibrated threshold (artifact `if_unknown_threshold.json`, e.g. -0.4990) → XGBoost predict_proba
   - Known anomaly if `class != NORMAL` and `confidence >= 0.70` → save as detected type (A1-A7)
   - Novel pattern if `class == NORMAL` but `IF score <= -0.4990` (F1-maximizing threshold) → save as UNKNOWN
-- IF predicts normal → propagate to Layer 2 (may still be caught by ZSCORE)
+- IF score above the calibrated threshold → propagate to Layer 2 (may still be caught by ZSCORE)
 
 **Layer 2 - ZSCORE (Proactive):** Rolling 20-vector per-feature median/std baseline, completely independent of ML models. `z_i = (x_i - median_i) / std_i`. Features with `|z| > 3.0` are flagged. Confidence = `min(|z|/5.0, 1.0)`. This layer catches distribution shifts the models weren't trained on - concept drift, new hardware behaviours, environmental changes.
 
