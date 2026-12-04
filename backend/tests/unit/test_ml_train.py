@@ -58,6 +58,70 @@ class TestTrainingEvaluationIntegrity:
         assert X_ordered[:, 0].tolist() == [10, 11, 12]
         assert y_ordered.tolist() == [0, 1, 2]
 
+    def test_time_series_folds_purge_overlapping_windows(self):
+        from backend.src.anomaly_detection.ml.train import _time_series_folds
+
+        start = datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc)
+        times = [start + timedelta(seconds=30 * i) for i in range(40)]
+        folds = _time_series_folds(times, 4, window_seconds=60)
+        assert len(folds) == 4
+        for train_idx, test_idx in folds:
+            assert len(train_idx) and len(test_idx)
+            assert set(train_idx).isdisjoint(set(test_idx))
+            first_test = times[test_idx[0]].timestamp()
+            for i in train_idx:
+                assert times[i].timestamp() + 60 <= first_test
+
+    def test_temporal_holdout_missing_a_class_does_not_crash(
+        self, tmp_path, monkeypatch
+    ):
+        import backend.src.anomaly_detection.ml.train as tr
+        from sklearn.preprocessing import LabelEncoder
+
+        rng = np.random.default_rng(7)
+        n = 120
+        X = rng.normal(size=(n, 48)).astype(np.float32)
+        label_strings = ["A2"] * 20 + ["NORMAL", "A1"] * 50
+        le = LabelEncoder().fit(label_strings)
+        y = le.transform(label_strings)
+        times = [
+            datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=10 * i)
+            for i in range(n)
+        ]
+        weights = np.ones(n)
+        monkeypatch.setattr(tr, "ARTIFACT_DIR", tmp_path)
+        with patch("backend.src.anomaly_detection.ml.train.mlflow"):
+            clf, _cv_mean, _cv_std, _macro, temporal_f1 = tr._train_and_evaluate_xgb(
+                X, y, weights, times, label_strings, le
+            )
+        assert clf is not None
+        assert temporal_f1 is not None
+
+    def test_class_only_in_holdout_falls_back_to_all_windows(
+        self, tmp_path, monkeypatch
+    ):
+        import backend.src.anomaly_detection.ml.train as tr
+        from sklearn.preprocessing import LabelEncoder
+
+        rng = np.random.default_rng(8)
+        n = 120
+        X = rng.normal(size=(n, 48)).astype(np.float32)
+        # A2 exists only in the final 20% (temporal holdout).
+        label_strings = ["NORMAL", "A1"] * 50 + ["A2"] * 20
+        le = LabelEncoder().fit(label_strings)
+        y = le.transform(label_strings)
+        times = [
+            datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=10 * i)
+            for i in range(n)
+        ]
+        monkeypatch.setattr(tr, "ARTIFACT_DIR", tmp_path)
+        with patch("backend.src.anomaly_detection.ml.train.mlflow"):
+            clf, _cv_mean, _cv_std, _macro, temporal_f1 = tr._train_and_evaluate_xgb(
+                X, y, np.ones(n), times, label_strings, le
+            )
+        assert clf is not None
+        assert temporal_f1 is None
+
     def test_binary_detection_metrics_is_precision_not_accuracy(self):
         from backend.src.anomaly_detection.ml.train import _binary_detection_metrics
 

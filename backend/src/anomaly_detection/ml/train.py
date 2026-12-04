@@ -36,11 +36,7 @@ import pandas as pd
 import joblib
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import LabelEncoder, StandardScaler
-from sklearn.model_selection import (
-    TimeSeriesSplit,
-    cross_val_score,
-    train_test_split,
-)
+from sklearn.model_selection import cross_val_score
 from sklearn.metrics import (
     average_precision_score,
     balanced_accuracy_score,
@@ -245,6 +241,43 @@ def _time_ordered_train_data(
     """Return train windows in wall-clock order for time-series CV."""
     order = np.argsort([t.timestamp() for t in train_times], kind="stable")
     return X[order], y[order]
+
+
+def _time_series_folds(
+    times: list[datetime],
+    n_splits: int,
+    window_seconds: int = WINDOW_SECONDS,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Expanding-window folds that purge every training window overlapping test.
+
+    TimeSeriesSplit's ``gap`` counts samples, but the training data pools
+    windows across ATMs. Purge by wall-clock end time instead so no row is
+    shared across a fold boundary.
+    """
+    n = len(times)
+    if n_splits < 2 or n < n_splits + 1:
+        return []
+    test_size = n // (n_splits + 1)
+    if test_size < 1:
+        return []
+    folds: list[tuple[np.ndarray, np.ndarray]] = []
+    for i in range(n_splits):
+        test_start = n - (n_splits - i) * test_size
+        test_end = test_start + test_size
+        if test_start <= 0:
+            continue
+        cutoff = times[test_start].timestamp()
+        train_idx = np.array(
+            [
+                j
+                for j in range(test_start)
+                if times[j].timestamp() + window_seconds <= cutoff
+            ],
+            dtype=int,
+        )
+        if len(train_idx) >= 2:
+            folds.append((train_idx, np.arange(test_start, test_end, dtype=int)))
+    return folds
 
 
 def _binary_detection_metrics(
@@ -476,6 +509,17 @@ def _train_and_evaluate_xgb(
         )
     X_tr, y_tr = X_all[train_mask], y[train_mask]
     w_tr = sample_weights[train_mask]
+    missing_from_train = set(np.unique(y)) - set(np.unique(y_tr))
+    if missing_from_train:
+        log.warning(
+            "Classes %s appear only in the temporal holdout; fitting on all "
+            "windows and skipping temporal evaluation",
+            sorted(int(c) for c in missing_from_train),
+        )
+        train_mask = np.ones(len(y), dtype=bool)
+        test_mask = np.zeros(len(y), dtype=bool)
+        X_tr, y_tr = X_all, y
+        w_tr = sample_weights
     clf.fit(X_tr, y_tr, sample_weight=w_tr)
 
     macro_f1 = None
@@ -487,25 +531,34 @@ def _train_and_evaluate_xgb(
         log.warning("Not enough samples per class for CV. Skipping cross-validation.")
         cv_scores = np.array([np.nan])
     else:
-        # Windows overlap in time; shuffled folds leak near-duplicate
-        # neighbours into validation. Evaluate on contiguous time blocks.
-        X_ordered, y_ordered = _time_ordered_train_data(
-            X_tr,
-            y_tr,
-            [t for t, keep in zip(times, train_mask) if keep],
-        )
-        cv = TimeSeriesSplit(n_splits=cv_n_splits)
-        cv_scores = cross_val_score(
-            clf,
-            X_ordered,
-            y_ordered,
-            cv=cv,
-            scoring="accuracy",
-            n_jobs=1,
-            error_score=np.nan,
-        )
+        # Windows overlap in time; purge every training window that ends
+        # inside the test block so no row is shared across the fold boundary.
+        ordered_times = [t for t, keep in zip(times, train_mask) if keep]
+        X_ordered, y_ordered = _time_ordered_train_data(X_tr, y_tr, ordered_times)
+        folds = _time_series_folds(ordered_times, cv_n_splits)
+        if not folds:
+            cv_scores = np.array([np.nan])
+        else:
+            try:
+                cv_scores = cross_val_score(
+                    clf,
+                    X_ordered,
+                    y_ordered,
+                    cv=folds,
+                    scoring="accuracy",
+                    n_jobs=1,
+                    error_score=np.nan,
+                )
+            except ValueError as exc:
+                log.warning("Time-series CV failed entirely: %s", exc)
+                cv_scores = np.array([np.nan])
 
     valid_cv = cv_scores[~np.isnan(cv_scores)]
+    dropped = int(np.isnan(cv_scores).sum())
+    if dropped:
+        log.warning("Time-series CV: %d fold(s) failed or were degenerate", dropped)
+    if not valid_cv.size:
+        log.warning("Time-series CV produced no valid folds; reporting 0.0 accuracy")
     cv_mean = float(valid_cv.mean()) if valid_cv.size else 0.0
     cv_std = float(valid_cv.std()) if valid_cv.size else 0.0
     mlflow.log_metric("xgb_cv_accuracy_mean", cv_mean)
@@ -517,7 +570,15 @@ def _train_and_evaluate_xgb(
     temporal_f1 = None
     if len(np.unique(y[test_mask])) > 0 and len(test_mask) > 0:
         y_pred_t = clf.predict(X_all[test_mask])
-        temporal_f1 = float(f1_score(y[test_mask], y_pred_t, average="macro"))
+        temporal_f1 = float(
+            f1_score(
+                y[test_mask],
+                y_pred_t,
+                average="macro",
+                labels=range(len(le.classes_)),
+                zero_division=0,
+            )
+        )
         temporal_bacc = float(balanced_accuracy_score(y[test_mask], y_pred_t))
         mlflow.log_metric("xgb_temporal_macro_f1", temporal_f1)
         mlflow.log_metric("xgb_temporal_balanced_accuracy", temporal_bacc)
@@ -528,6 +589,7 @@ def _train_and_evaluate_xgb(
         report_t = classification_report(
             y[test_mask],
             y_pred_t,
+            labels=range(len(le.classes_)),
             target_names=le.classes_,
             output_dict=True,
             zero_division=0,
@@ -596,54 +658,44 @@ def _fit_and_calibrate_if(
     The IF is fit on the earlier ~80% of normal windows only; the UNKNOWN
     threshold is calibrated on the held-out later ~20% plus all anomaly windows.
     """
-    # Fit scaler on all features (inference pipeline scales before subsetting)
-    scaler = StandardScaler()
-    scaler.fit(X_normal)
+    # Chronological fit/calibration split for honest threshold calibration:
+    # the scaler and IF are fit on the earlier ~80% of normal windows only;
+    # the UNKNOWN threshold and reported IF metrics use the held-out later
+    # ~20% plus all anomaly windows.
+    normal_times = [t for t, lb in zip(times, labels) if lb is None]
+    if_fit_mask, if_calib_mask = _temporal_split(normal_times)
+    if not if_fit_mask.any() or not if_calib_mask.any():
+        log.warning(
+            "Degenerate IF fit/calibration split — fitting and calibrating "
+            "on all normal windows instead",
+        )
+        if_fit_mask = np.ones(len(normal_times), dtype=bool)
+        if_calib_mask = if_fit_mask
 
-    X_normal_scaled = scaler.transform(X_normal)
-    X_normal_scaled_if = X_normal_scaled[:, if_feature_indices]
-    X_anomaly_scaled = (
-        scaler.transform(X_anomaly)
-        if len(X_anomaly) > 0
-        else np.array([]).reshape(0, FEATURE_COUNT)
-    )
+    scaler = StandardScaler()
+    scaler.fit(X_normal[if_fit_mask])
+    X_normal_fit_if = scaler.transform(X_normal[if_fit_mask])[:, if_feature_indices]
+    X_normal_calib_if = scaler.transform(X_normal[if_calib_mask])[:, if_feature_indices]
     X_anomaly_scaled_if = (
-        X_anomaly_scaled[:, if_feature_indices]
-        if len(X_anomaly_scaled) > 0
+        scaler.transform(X_anomaly)[:, if_feature_indices]
+        if len(X_anomaly) > 0
         else np.array([]).reshape(0, len(if_feature_indices))
     )
 
-    # Grid search: split normal windows into train/val, evaluate on val+anomaly
-    X_normal_tr, X_normal_val = train_test_split(
-        X_normal_scaled_if, test_size=0.2, random_state=42
-    )
+    # Grid search on a chronological slice of the fit subset, never on the
+    # calibration/evaluation normals.
+    fit_times = [t for t, keep in zip(normal_times, if_fit_mask) if keep]
+    grid_fit_mask, grid_val_mask = _temporal_split(fit_times, 0.75)
+    X_grid_fit = X_normal_fit_if[grid_fit_mask]
+    X_grid_val = X_normal_fit_if[grid_val_mask]
     log.info(
         "IF grid search: %d train / %d val normal + %d anomaly windows",
-        len(X_normal_tr),
-        len(X_normal_val),
+        len(X_grid_fit),
+        len(X_grid_val),
         len(X_anomaly_scaled_if),
     )
+    best_if_params = _grid_search_if(X_grid_fit, X_grid_val, X_anomaly_scaled_if)
 
-    best_if_params = _grid_search_if(X_normal_tr, X_normal_val, X_anomaly_scaled_if)
-
-    # Chronological fit/calibration split for honest threshold
-    # calibration: IF is fit on the earlier ~80% of normal windows only;
-    # the UNKNOWN threshold is calibrated on the held-out later ~20%
-    # (plus all anomaly windows). Calibrating on windows the forest was
-    # fit on produces an optimistically low threshold.
-    normal_times = [t for t, lb in zip(times, labels) if lb is None]
-    if_fit_mask, if_calib_mask = _temporal_split(normal_times)
-    X_normal_fit_if = X_normal_scaled_if[if_fit_mask]
-    X_normal_calib_if = X_normal_scaled_if[if_calib_mask]
-    if len(X_normal_fit_if) == 0 or len(X_normal_calib_if) == 0:
-        log.warning(
-            "Degenerate IF fit/calibration split (%d fit / %d calibration) "
-            "— fitting and calibrating on all normal windows instead",
-            len(X_normal_fit_if),
-            len(X_normal_calib_if),
-        )
-        X_normal_fit_if = X_normal_scaled_if
-        X_normal_calib_if = X_normal_scaled_if
     log.info(
         "IF chronological split: %d fit / %d calibration normal windows",
         len(X_normal_fit_if),
@@ -665,25 +717,6 @@ def _fit_and_calibrate_if(
     iso_forest = IsolationForest(**final_params)
     iso_forest.fit(X_normal_fit_if)
 
-    # Evaluate the IF on held-out normal windows plus all anomaly windows.
-    # Predicting on the windows it was fitted on would report training fit,
-    # not detection quality.
-    eval_X = (
-        np.vstack([X_normal_calib_if, X_anomaly_scaled_if])
-        if len(X_anomaly_scaled_if) > 0
-        else X_normal_calib_if
-    )
-    eval_y = np.array([0] * len(X_normal_calib_if) + [1] * len(X_anomaly_scaled_if))
-    eval_pred = (iso_forest.predict(eval_X) == -1).astype(int)
-    if_precision, if_recall, if_f1 = _binary_detection_metrics(eval_y, eval_pred)
-    mlflow.log_metric("if_anomaly_precision", if_precision)
-    mlflow.log_metric("if_anomaly_recall", if_recall)
-    mlflow.log_metric("if_anomaly_f1", if_f1)
-    print(
-        f"Isolation Forest held-out precision: {if_precision:.3f} "
-        f"· recall: {if_recall:.3f} · F1: {if_f1:.3f}"
-    )
-
     # Calibrate UNKNOWN anomaly threshold via F1 score maximization —
     # scored on held-out normal windows plus all anomaly windows, so
     # the threshold reflects out-of-sample IF scores.
@@ -695,6 +728,17 @@ def _fit_and_calibrate_if(
     y_calib = np.array([0] * len(X_normal_calib_if) + [1] * len(X_anomaly_scaled_if))
     calib_scores = iso_forest.score_samples(calib_X)
     unknown_threshold = _calibrate_unknown_threshold(calib_scores, y_calib)
+    # Report IF quality at the same calibrated gate used for UNKNOWN, on the
+    # held-out calibration normals plus all anomaly windows.
+    eval_pred = (calib_scores <= unknown_threshold).astype(int)
+    if_precision, if_recall, if_f1 = _binary_detection_metrics(y_calib, eval_pred)
+    mlflow.log_metric("if_anomaly_precision", if_precision)
+    mlflow.log_metric("if_anomaly_recall", if_recall)
+    mlflow.log_metric("if_anomaly_f1", if_f1)
+    print(
+        f"Isolation Forest held-out precision: {if_precision:.3f} "
+        f"· recall: {if_recall:.3f} · F1: {if_f1:.3f}"
+    )
     if len(np.unique(y_calib)) > 1:
         pr_auc = float(average_precision_score(y_calib, -calib_scores))
         mlflow.log_metric("if_pr_auc", pr_auc)
@@ -780,7 +824,6 @@ def _register_champion_models(
     git_sha: str,
     cv_mean: float,
     cv_std: float,
-    macro_f1: float | None,
     temporal_f1: float | None,
 ) -> None:
     """Register both models, tag the champion alias, and set descriptions."""
@@ -801,14 +844,13 @@ def _register_champion_models(
         IF_MODEL_NAME, "champion", version=str(if_reg.version)
     )
 
-    macro_txt = f", held-out macro-F1={macro_f1:.3f}" if macro_f1 is not None else ""
     temporal_txt = (
         f", temporal macro-F1={temporal_f1:.3f}" if temporal_f1 is not None else ""
     )
     description = (
         f"XGBoost classifier trained on {n_windows} samples, "
         f"{FEATURE_COUNT} features, "
-        f"CV accuracy={cv_mean:.3f} +/- {cv_std:.3f}{macro_txt}{temporal_txt}, git_sha={git_sha}"
+        f"CV accuracy={cv_mean:.3f} +/- {cv_std:.3f}{temporal_txt}, git_sha={git_sha}"
     )
     client.update_model_version(
         XGB_MODEL_NAME, version=str(xgb_reg.version), description=description
@@ -903,7 +945,6 @@ def _train_impl() -> None:
             git_sha=git_sha,
             cv_mean=cv_mean,
             cv_std=cv_std,
-            macro_f1=macro_f1,
             temporal_f1=temporal_f1,
         )
 
