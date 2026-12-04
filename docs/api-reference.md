@@ -39,7 +39,7 @@ bcrypt password hashing, 2 roles (`admin`, `user`), `require_admin` dependency g
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| GET | `/analysis/detailed` | JWT | Ranked anomaly list with `root_cause`, `operations`, `recommended_action`. Optional `Anomaly` query param |
+| GET | `/analysis/detailed` | JWT | Ranked anomaly list with `root_cause`, `operations`, `recommended_action`. Params: `Anomaly`, `is_active`, `limit` (1–500, default 100), `offset` |
 | GET | `/analysis/metrics` | JWT | Time-bucketed anomaly counts + summary stats. Params: `hours`, `bucket_minutes`, `anomaly_type`, `severity`, `is_active` |
 
 ## Admin — `/api/admin`
