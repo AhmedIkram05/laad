@@ -338,11 +338,12 @@ class TestRunConsumerRouting:
         mock_dedup = MagicMock()
         mock_dedup.is_duplicate.return_value = False
         mock_trigger = MagicMock()
+        mock_chroma = MagicMock()
 
         with (
             patch("backend.kafka.consumer.KafkaConsumer", return_value=mock_consumer),
             patch("backend.kafka.consumer.Deduplicator", return_value=mock_dedup),
-            patch("backend.kafka.consumer.ChromaBuffer", return_value=MagicMock()),
+            patch("backend.kafka.consumer.ChromaBuffer", return_value=mock_chroma),
             patch.object(event_handler, "handle_event", side_effect=handle_event),
             patch.object(metric_handler, "handle_metric", side_effect=handle_metric),
             patch("backend.kafka.consumer.route_raw_ingestion_errors"),
@@ -350,6 +351,11 @@ class TestRunConsumerRouting:
                 "backend.kafka.consumer._trigger_anomaly_detection",
                 side_effect=mock_trigger,
             ),
+            patch(
+                "backend.kafka.consumer._acquire_detection_lock",
+                return_value=(True, "token"),
+            ),
+            patch("backend.kafka.consumer._release_detection_lock"),
             patch("backend.kafka.consumer.time.monotonic", side_effect=[0.0, 35.0]),
         ):
             try:
@@ -358,6 +364,8 @@ class TestRunConsumerRouting:
                 pass
 
         assert mock_trigger.call_count == 1
+        assert mock_chroma.flush_if_due.call_count == 2
+        mock_chroma.flush_all.assert_called_once_with(force=True)
 
     def test_stats_logged_at_500(self):
         mock_records = []

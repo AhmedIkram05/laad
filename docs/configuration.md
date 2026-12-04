@@ -53,6 +53,11 @@
 | `session_timeout_ms` | 30,000 | 30s dead consumer detection |
 | `heartbeat_interval_ms` | 10,000 | Heartbeat every 10s |
 | `poll_timeout_ms` | 1,000 | Responsive shutdown |
+| `CHROMA_FLUSH_INTERVAL_S` | 60 | Flush partial Chroma windows even without a full batch |
+| `CHROMA_FLUSH_RETRY_SECONDS` | 5 | Per-ATM retry cooldown after a failed Chroma flush |
+| `CHROMA_MAX_BUFFERED_EVENTS` | 10,000 | Bound unflushed Chroma events in memory |
+| `ANOMALY_SYNC_BATCH_SIZE` | 100 | Anomalies fetched per sync cycle (id-ordered) |
+| `ANOMALY_SYNC_MAX_ATTEMPTS` | 30 | Failed anomaly syncs before dead-lettering |
 
 ## Redis
 

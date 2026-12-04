@@ -25,6 +25,8 @@ Environment variables:
     CHROMA_PORT                  Default: 8000
     OLLAMA_BASE_URL              Default: http://localhost:11434
     CHROMA_WINDOW_SIZE           Default: 10
+    CHROMA_FLUSH_INTERVAL_S      Default: 60
+    CHROMA_MAX_BUFFERED_EVENTS   Default: 10000
 """
 
 from __future__ import annotations
@@ -71,6 +73,12 @@ CONSUMER_GROUP = os.getenv("KAFKA_CONSUMER_GROUP", "atm-platform-consumer")
 AUTO_OFFSET_RESET = os.getenv("KAFKA_AUTO_OFFSET_RESET", "earliest")
 POLL_TIMEOUT_MS = int(os.getenv("KAFKA_POLL_TIMEOUT_MS", "1000"))
 ANOMALY_INTERVAL_S = int(os.getenv("ANOMALY_TRIGGER_INTERVAL_S", "30"))
+try:
+    CHROMA_FLUSH_INTERVAL_S = max(
+        0.1, float(os.getenv("CHROMA_FLUSH_INTERVAL_S", "60"))
+    )
+except (TypeError, ValueError):
+    CHROMA_FLUSH_INTERVAL_S = 60.0
 
 TOPIC_EVENTS = "atm-events"
 TOPIC_METRICS = "atm-metrics"
@@ -478,6 +486,7 @@ def run_consumer() -> None:
                     )
 
             now = time.monotonic()
+            chroma.flush_if_due(CHROMA_FLUSH_INTERVAL_S)
             if processed > 0 and (now - last_anomaly_trigger) >= ANOMALY_INTERVAL_S:
                 should_run, lock_token = _acquire_detection_lock()
                 if should_run:
@@ -504,7 +513,7 @@ def run_consumer() -> None:
         log.info("KeyboardInterrupt — shutting down consumer.")
     finally:
         log.info("Flushing ChromaDB buffer before shutdown...")
-        chroma.flush_all()
+        chroma.flush_all(force=True)
         consumer.close()
         log.info(
             "Consumer shut down. Total processed: %d, errors: %d", processed, errors
