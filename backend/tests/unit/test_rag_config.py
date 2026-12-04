@@ -113,6 +113,7 @@ class TestRAGConfig:
             assert provider["name"] == "openrouter"
             assert provider["api_key"] == "or-key"
             assert provider["base_url"] == cfg.OPENROUTER_BASE_URL
+            assert provider["model"] == "google/gemma-4-31b-it"
 
     def test_chat_provider_is_none_without_keys(self):
         with patch.dict(os.environ, {}, clear=True):

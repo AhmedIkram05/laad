@@ -120,11 +120,16 @@ class RAGConfig:
             self.champion_fallback = True
             self.rate_limit_per_min = 20
 
-        # Jev / System One typed decision client (OpenRouter decision endpoint,
-        # NOT chat completions). Key resolves OPENROUTER_API_KEY first, with
-        # TYPESAFE_API_KEY as the legacy alias that currently holds the key.
+        # OpenRouter serves the Jev decision endpoint and is the chat-LLM
+        # fallback when no W&B key is present. Key resolves OPENROUTER_API_KEY
+        # first, with TYPESAFE_API_KEY as the legacy alias.
         self.openrouter_api_key: Optional[str] = os.getenv("OPENROUTER_API_KEY") or (
             os.getenv("TYPESAFE_API_KEY")
+        )
+        self.openrouter_model: str = (
+            os.getenv("OPENROUTER_MODEL")
+            or os.getenv("LLM_MODEL")
+            or "google/gemma-4-31b-it"
         )
         self.decision_provider: str = os.getenv(
             "RAG_DECISION_PROVIDER", "heuristic"
@@ -177,12 +182,14 @@ class RAGConfig:
         if self.llm_api_key:
             return {
                 "name": "llm",
+                "model": self.llm_model,
                 "api_key": self.llm_api_key,
                 "base_url": self.llm_base_url,
             }
         if self.openrouter_api_key:
             return {
                 "name": "openrouter",
+                "model": self.openrouter_model,
                 "api_key": self.openrouter_api_key,
                 "base_url": OPENROUTER_BASE_URL,
             }

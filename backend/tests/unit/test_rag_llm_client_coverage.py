@@ -36,6 +36,7 @@ def _make_config(**overrides):
     cfg.is_configured = overrides.get("is_configured", True)
     cfg.llm_api_key = overrides.get("llm_api_key", "test-key")
     cfg.llm_model = overrides.get("llm_model", "google/gemma-4-31B-it")
+    cfg.openrouter_model = overrides.get("openrouter_model", "google/gemma-4-31b-it")
     cfg.llm_base_url = overrides.get(
         "llm_base_url", "https://api.inference.wandb.ai/v1"
     )
@@ -260,7 +261,8 @@ class TestProviderSelection:
 
                 client = LLMClient()
 
-        assert all(p["model"] == cfg.llm_model for p in client.providers)
+        assert client.providers[0]["model"] == cfg.llm_model
+        assert client.providers[1]["model"] == cfg.openrouter_model
 
     def test_generate_uses_fallback_provider(self):
         """W&B fails -> OpenRouter serves the request (fallback order)."""

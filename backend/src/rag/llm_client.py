@@ -153,7 +153,7 @@ class LLMClient:
             providers.append(
                 {
                     "name": "openrouter",
-                    "model": config.llm_model,
+                    "model": config.openrouter_model,
                     "api_key": openrouter_key,
                     "base_url": OPENROUTER_BASE_URL,
                 }

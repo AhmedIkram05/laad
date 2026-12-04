@@ -441,6 +441,7 @@ def test_chat_model_uses_resolved_provider():
     fake_config = SimpleNamespace(
         chat_provider={
             "name": "openrouter",
+            "model": "open/model",
             "api_key": "or-key",
             "base_url": "https://openrouter.ai/api/v1",
         },
