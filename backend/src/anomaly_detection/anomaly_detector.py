@@ -20,6 +20,10 @@ from psycopg2.extras import Json
 from backend.src.database.connection import get_conn, release_conn
 from backend.src.analytics.analytics_router import increment_anomaly_counter
 
+# Don't suppress the same anomaly type/ATM forever: only treat a very recent
+# identical anomaly as a duplicate. Older recurrences are still saved.
+DEDUP_WINDOW_MINUTES = 10
+
 
 def _datetime_safe_json_dumps(data: Any) -> str:
     """json.dumps that converts datetime objects to ISO strings."""
@@ -971,6 +975,9 @@ class AnomalyDetector:
                     anomaly_type = a.get("anomaly_type")
                     atm_id = a.get("atm_id")
                     detected_at = a.get("detected_at") or datetime.now(timezone.utc)
+                    cutoff = datetime.now(timezone.utc) - timedelta(
+                        minutes=DEDUP_WINDOW_MINUTES
+                    )
                     severity = a.get("severity") or "HIGH"
                     title = a.get("title") or ""
                     explanation = a.get("explanation") or _datetime_safe_json_dumps(a)
@@ -981,13 +988,13 @@ class AnomalyDetector:
 
                     if atm_id is None:
                         cur.execute(
-                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id IS NULL",
-                            (anomaly_type,),
+                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id IS NULL AND detected_at > %s",
+                            (anomaly_type, cutoff),
                         )
                     else:
                         cur.execute(
-                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id = %s",
-                            (anomaly_type, atm_id),
+                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id = %s AND detected_at > %s",
+                            (anomaly_type, atm_id, cutoff),
                         )
                     if cur.fetchone():
                         continue

@@ -601,6 +601,58 @@ class TestAnomalyDetectorPersistence:
             sv.assert_called_once_with([])
 
 
+def test_save_anomalies_time_bounded_dedupe(monkeypatch):
+    import backend.src.anomaly_detection.anomaly_detector as ad
+    from datetime import datetime, timedelta, timezone
+
+    fixed = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+    class _FixedDatetime:
+        @staticmethod
+        def now(tz=timezone.utc):
+            return fixed
+
+    monkeypatch.setattr(ad, "datetime", _FixedDatetime)
+
+    det = ad.AnomalyDetector()
+    conn = MagicMock()
+    cur = MagicMock()
+    # first anomaly: no recent duplicate -> saved; second: recent duplicate -> suppressed
+    cur.fetchone.side_effect = [None, (1,)]
+    conn.cursor.return_value = _ctx(cur)
+    select_calls = []
+    insert_calls = []
+    real_execute = cur.execute
+
+    def capture(sql, params=None):
+        select_calls.append((sql, params))
+        if "INSERT" in str(sql):
+            insert_calls.append((sql, params))
+        return real_execute(sql, params)
+
+    cur.execute = capture
+
+    with (
+        patch.object(det, "_get_conn", return_value=conn),
+        patch.object(ad, "increment_anomaly_counter"),
+    ):
+        n = det.save_anomalies(
+            [
+                {"anomaly_type": "A1", "atm_id": None},
+                {"anomaly_type": "A2", "atm_id": "ATM-1"},
+            ]
+        )
+
+    assert n == 1
+    assert any("detected_at > %s" in sql for sql, _ in select_calls)
+    assert any(
+        params and params[-1] == fixed - timedelta(minutes=10)
+        for _, params in select_calls
+        if params
+    )
+    assert insert_calls, "expected an INSERT for the non-duplicate anomaly"
+
+
 class TestMLDetectorLeftovers:
     @pytest.fixture(autouse=True)
     def _mlflow(self):
