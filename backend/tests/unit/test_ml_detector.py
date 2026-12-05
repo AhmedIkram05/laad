@@ -19,6 +19,7 @@ from backend.src.anomaly_detection.ml.ml_detector import (
     SOURCES_MAP,
     RECOMMENDED_ACTIONS_MAP,
     WARMUP_SKIP_CYCLES,
+    ZSCORE_THRESHOLD,
 )
 from backend.src.anomaly_detection.ml.feature_engineering import FEATURE_COUNT
 
@@ -1221,6 +1222,84 @@ class TestRollingBaseline:
         bf = rb.compute_baseline_features(feat + 100)
         assert len(bf) == 13
 
+    def test_z_scores_do_not_let_large_magnitude_feature_dominate(self):
+        from sklearn.preprocessing import StandardScaler
+
+        from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
+
+        rb = RollingBaseline(window_size=5)
+        # Heap ~1e8 with 1% jitter, cpu ~30 with 1% jitter — same relative
+        # variance, very different raw units.
+        base = np.array(
+            [
+                [1e8, 30.0],
+                [1.005e8, 30.3],
+                [9.95e7, 29.7],
+                [1.002e8, 30.1],
+                [9.98e7, 29.9],
+            ],
+            dtype=np.float32,
+        )
+        for h in base:
+            rb.update(h)
+        scaler = StandardScaler().fit(base)
+        # Same relative move (10%) in both features.
+        outlier = np.array([1.1e8, 33.0], dtype=np.float32)
+        z = rb.compute_z_scores(outlier, scaler=scaler)
+        assert np.all(np.isfinite(z))
+        assert z[0] > ZSCORE_THRESHOLD and z[1] > ZSCORE_THRESHOLD
+        assert 0.5 < z[0] / z[1] < 2.0, f"relative moves should score alike, got {z}"
+        # Raw units must not dominate: pre-fix this was ~1e7 for the heap feature.
+        assert abs(z[0]) < 100.0
+
+    def test_z_scores_robust_without_scaler(self):
+        from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
+
+        rb = RollingBaseline(window_size=5)
+        base = (
+            np.tile(np.array([1e8, 30.0], dtype=np.float32), (5, 1))
+            + np.array([1e6, 0.3], dtype=np.float32)
+            * np.array([1.0, -1.0, 0.5, -0.5, 0.25], dtype=np.float32)[:, None]
+        )
+        for h in base:
+            rb.update(h)
+        outlier = np.array([1.1e8, 60.0], dtype=np.float32)
+        z = rb.compute_z_scores(outlier)
+        assert np.all(np.isfinite(z))
+        assert z[0] > ZSCORE_THRESHOLD  # 10% move on 1e8 is anomalous in robust units
+        assert abs(z[0]) < 1e6  # no raw-unit explosion
+
+    def test_constant_baseline_feature_scores_zero(self):
+        from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
+
+        rb = RollingBaseline(window_size=5)
+        constant = np.array([1e8, 30.0], dtype=np.float32)
+        for _ in range(5):
+            rb.update(constant)
+        # Both features are constant in the baseline, so nothing can deviate.
+        z = rb.compute_z_scores(np.array([1.1e8, 60.0], dtype=np.float32))
+        assert np.allclose(z, 0.0)
+        z = rb.compute_z_scores(constant)
+        assert np.allclose(z, 0.0)
+
+    def test_compute_baseline_features_accepts_scaler(self):
+        from sklearn.preprocessing import StandardScaler
+
+        from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
+
+        rb = RollingBaseline(window_size=5)
+        base = (
+            np.tile(np.array([1e8, 30.0], dtype=np.float32), (5, 1))
+            + np.array([1e6, 0.3], dtype=np.float32)
+            * np.array([1.0, -1.0, 0.5, -0.5, 0.25], dtype=np.float32)[:, None]
+        )
+        for h in base:
+            rb.update(h)
+        scaler = StandardScaler().fit(base)
+        bf = rb.compute_baseline_features(np.array([1.1e8, 60.0]), scaler=scaler)
+        assert len(bf) == 13
+        assert np.all(np.isfinite(bf))
+
     def test_sustained_anomaly_triggers_zscore_across_full_window(self):
         detector = MLAnomalyDetector()
         detector._loaded = False  # isolate the ZSCORE layer
@@ -1236,7 +1315,10 @@ class TestRollingBaseline:
                 "raw_payload": {},
             }
 
-        normal_windows = [([row(50.0)] * 6, None, None)] * WARMUP_SKIP_CYCLES
+        normal_values = [48.0, 49.0, 50.0, 51.0, 52.0]
+        normal_windows = [([row(v)] * 6, None, None) for v in normal_values * 4][
+            :WARMUP_SKIP_CYCLES
+        ]
         anomaly_windows = [([row(60.0)] * 6, None, None)] * 3
 
         with patch.object(
@@ -1257,11 +1339,11 @@ class TestRollingBaseline:
             "ZSCORE layer must fire during a sustained anomaly; "
             "update-before-score lets the anomaly become its own baseline"
         )
-        # Score-before-update: the first anomaly cycle is scored against a
-        # baseline that contains only normal windows — std floors to 1.0, so
-        # max_z is the full 10.0 deviation, not the self-dampened ~4.6 the
-        # old update-first order produced.
-        assert zscore_saves[0]["max_z_score"] == 10.0
+        # Baseline now varies (mad > 0), so z-scores are robust: the 60.0
+        # outlier scores z ≈ 6.7 against it instead of exploding via a raw-unit
+        # std floor, and no constant-magnitude feature can dominate.
+        assert zscore_saves[0]["max_z_score"] > ZSCORE_THRESHOLD
+        assert zscore_saves[0]["n_features_deviating"] >= 1
 
 
 class TestPerEntityFailureLogging:
