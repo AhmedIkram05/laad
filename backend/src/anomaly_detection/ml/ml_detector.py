@@ -676,6 +676,7 @@ class MLAnomalyDetector:
         sources_involved: list | None = None,
         recommended_action: str | None = None,
         correlation_id: str | None = None,
+        window_start: datetime | None = None,
     ) -> None:
         """Insert a detected anomaly into the anomalies table.
 
@@ -688,6 +689,9 @@ class MLAnomalyDetector:
             sources_involved: List of source names contributing to detection
             recommended_action: Human-readable remediation steps
             correlation_id: Cross-source correlation identifier
+            window_start: The window start time this anomaly was detected in,
+                used as detected_at so the ON CONFLICT dedupe constraint fires
+                for same-window duplicates instead of always using now().
         """
         if self._is_active(anomaly_type, atm_id):
             return
@@ -705,6 +709,8 @@ class MLAnomalyDetector:
             }
         )
 
+        detected_at = window_start or datetime.now(timezone.utc)
+
         with get_cursor(commit=True) as cur:
             cur.execute(
                 """
@@ -718,7 +724,7 @@ class MLAnomalyDetector:
                 ON CONFLICT (anomaly_type, atm_id, detected_at) DO NOTHING
                 """,
                 (
-                    datetime.now(timezone.utc),
+                    detected_at,
                     anomaly_type,
                     atm_id,
                     confidence,
@@ -752,7 +758,9 @@ class MLAnomalyDetector:
                 "sources_involved": sources,
                 "correlation_id": correlation_id,
                 "source": source,
-                "detected_at": datetime.now(timezone.utc).isoformat(),
+                "detected_at": window_start.isoformat()
+                if window_start
+                else datetime.now(timezone.utc).isoformat(),
             }
         )
 
@@ -783,7 +791,10 @@ class MLAnomalyDetector:
             return []
 
     def _run_ml_ensemble(
-        self, atm_groups: dict[str | None, list[dict]], in_warmup: bool
+        self,
+        atm_groups: dict[str | None, list[dict]],
+        in_warmup: bool,
+        window_start: datetime | None = None,
     ) -> tuple[int, set[tuple[str, str | None]]]:
         """Layer 1 inference: per-entity XGBoost + Isolation Forest ensemble.
 
@@ -848,6 +859,7 @@ class MLAnomalyDetector:
                         confidence=confidence,
                         source="ML_ENSEMBLE",
                         explanation={"if_score": if_score},
+                        window_start=window_start,
                     )
                     saved += 1
                     ml_ensemble_detections.add((label, entity_id))
@@ -875,6 +887,7 @@ class MLAnomalyDetector:
                             "xgb_predicted": "NORMAL",
                             "xgb_confidence": confidence,
                         },
+                        window_start=window_start,
                     )
                     saved += 1
                     ml_ensemble_detections.add(("UNKNOWN", entity_id))
@@ -941,6 +954,7 @@ class MLAnomalyDetector:
         self,
         heur_anomalies: list[dict],
         ml_ensemble_detections: set[tuple[str, str | None]],
+        window_start: datetime | None = None,
     ) -> int:
         """Layer 3 persistence: save heuristic detections not already caught.
 
@@ -968,6 +982,7 @@ class MLAnomalyDetector:
                 sources_involved=a.get("sources_involved"),
                 recommended_action=a.get("recommended_action"),
                 correlation_id=a.get("correlation_id"),
+                window_start=window_start,
             )
             saved += 1
             log.info("Heuristic detected: %s (atm=%s)", atype, a_atm)
@@ -1062,7 +1077,9 @@ class MLAnomalyDetector:
 
             # Layer 1: ML_ENSEMBLE DETECTION (Primary — XGBoost + IF ensemble)
             # Runs regardless: each entity is validated independently.
-            saved, ml_ensemble_detections = self._run_ml_ensemble(atm_groups, in_warmup)
+            saved, ml_ensemble_detections = self._run_ml_ensemble(
+                atm_groups, in_warmup, window_start
+            )
 
         if not used_fallback and global_features_finite:
             # SageMaker cross-check: invoke the SageMaker endpoint for
@@ -1088,7 +1105,9 @@ class MLAnomalyDetector:
 
         # Layer 3: HEURISTIC DETECTION (Final fallback — deterministic)
         heur_anomalies = self._detect_heuristic(rows, window_start, window_end)
-        saved += self._save_heuristic_anomalies(heur_anomalies, ml_ensemble_detections)
+        saved += self._save_heuristic_anomalies(
+            heur_anomalies, ml_ensemble_detections, window_start
+        )
 
         self._log_inference_cycle(rows, ml_ensemble_detections, heur_anomalies, saved)
 
