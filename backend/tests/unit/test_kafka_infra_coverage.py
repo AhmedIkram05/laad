@@ -60,15 +60,16 @@ class TestChromaBuffer:
         buf = self._buffer()
         with (
             patch.object(cb, "WINDOW_SIZE", 2),
-            patch.object(buf, "_flush_atm") as flush,
+            patch.object(buf, "_flush_atm_once") as flush,
         ):
             buf.add_event(atm_id="A", text="t1", timestamp="t1")
             buf.add_event(atm_id="A", text="t2", timestamp="t2")
-            flush.assert_called_once_with("A")
+            buf._flush_thread.join(timeout=5)
+            flush.assert_called_once_with("A", False)
 
     def test_flush_empty_noop(self):
         buf = self._buffer()
-        buf._flush_atm("ghost")
+        buf._flush_atm_once("ghost")
 
     def test_flush_simple_chunking_with_metadata(self):
         buf = self._buffer()
@@ -87,7 +88,7 @@ class TestChromaBuffer:
                 "anomaly_tag": "A1",
             },
         ]
-        buf._flush_atm("ATM-1")
+        buf._flush_atm_once("ATM-1")
         assert buf._collection.upsert.called
         metas = buf._collection.upsert.call_args[1]["metadatas"]
         assert metas[0]["severity"] == "ERROR"
@@ -102,13 +103,13 @@ class TestChromaBuffer:
         buf._buffers["ATM-2"] = [
             {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
-        buf._flush_atm("ATM-2")
+        buf._flush_atm_once("ATM-2")
         assert buf._collection.upsert.called
         buf._chunker.create_documents.return_value = []
         buf._buffers["ATM-3"] = [
             {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
-        buf._flush_atm("ATM-3")
+        buf._flush_atm_once("ATM-3")
 
     def test_flush_upsert_failure_swallowed(self):
         buf = self._buffer()

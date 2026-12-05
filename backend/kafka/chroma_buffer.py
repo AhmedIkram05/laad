@@ -336,7 +336,7 @@ class ChromaBuffer:
     def _flush_all_once(self, force: bool = False) -> bool:
         ok = True
         for atm_id in list(self._buffers.keys()):
-            if not self._flush_atm_once(atm_id, force=force):
+            if not self._flush_atm_once(atm_id, force):
                 ok = False
         return ok
 
