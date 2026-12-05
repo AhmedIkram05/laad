@@ -996,6 +996,44 @@ class TestSaveAnomaly:
                 detector._save_anomaly("A1", "ATM-GB-0001", 0.95)
                 mock_cur.execute.assert_not_called()
 
+    def test_save_anomaly_uses_window_start_as_detected_at(self):
+        detector = MLAnomalyDetector()
+        detector._loaded = True
+        window_start = datetime(2026, 1, 1, 10, 0, 37, 123456, tzinfo=timezone.utc)
+
+        with (
+            patch.object(detector, "_is_active", return_value=False),
+            patch("backend.src.anomaly_detection.ml.ml_detector.get_cursor") as mock_gc,
+        ):
+            mock_cur = MagicMock()
+            mock_cur.__enter__ = MagicMock(return_value=mock_cur)
+            mock_cur.__exit__ = MagicMock(return_value=None)
+            mock_gc.return_value = mock_cur
+            detector._save_anomaly("A1", "ATM-GB-0001", 0.95, window_start=window_start)
+
+        mock_cur.execute.assert_called_once()
+        params = mock_cur.execute.call_args[0][1]
+        assert params[0] == window_start.replace(second=0, microsecond=0)
+
+    def test_save_anomaly_buckets_detected_at_to_minute(self):
+        detector = MLAnomalyDetector()
+        detector._loaded = True
+
+        with (
+            patch.object(detector, "_is_active", return_value=False),
+            patch("backend.src.anomaly_detection.ml.ml_detector.get_cursor") as mock_gc,
+        ):
+            mock_cur = MagicMock()
+            mock_cur.__enter__ = MagicMock(return_value=mock_cur)
+            mock_cur.__exit__ = MagicMock(return_value=None)
+            mock_gc.return_value = mock_cur
+            detector._save_anomaly("A1", "ATM-GB-0001", 0.95)
+
+        mock_cur.execute.assert_called_once()
+        params = mock_cur.execute.call_args[0][1]
+        assert params[0].second == 0
+        assert params[0].microsecond == 0
+
 
 class TestConstants:
     def test_confidence_threshold_is_070(self):

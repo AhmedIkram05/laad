@@ -974,7 +974,9 @@ class AnomalyDetector:
                 for a in anomalies:
                     anomaly_type = a.get("anomaly_type")
                     atm_id = a.get("atm_id")
-                    detected_at = a.get("detected_at") or datetime.now(timezone.utc)
+                    detected_at = (
+                        a.get("detected_at") or datetime.now(timezone.utc)
+                    ).replace(second=0, microsecond=0)
                     cutoff = datetime.now(timezone.utc) - timedelta(
                         minutes=DEDUP_WINDOW_MINUTES
                     )
