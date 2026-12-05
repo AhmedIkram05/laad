@@ -1045,8 +1045,6 @@ class MLAnomalyDetector:
         """
         self._last_saved_anomalies = []
         self.sm_crosscheck = None
-        self._sm_last_features = None
-        self._sm_last_label = None
         self._warmup_cycles += 1
         self._maybe_reload_models()
         rows, window_start, window_end = self._query_window()
