@@ -2,8 +2,10 @@
 persistence paths, ml_detector remaining branches, and ml/train helpers."""
 
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 pytestmark = pytest.mark.anomaly
@@ -780,6 +782,71 @@ class TestMLDetectorLeftovers:
             fake_boto.client.side_effect = RuntimeError("no aws")
             with patch.dict("sys.modules", {"boto3": fake_boto}):
                 assert det._sagemaker_predict(np.ones(3)) is None
+
+    def test_ml_ensemble_retains_last_entity_for_crosscheck(self):
+        det = self._det()
+        det._loaded = True
+        det._sm_last_features = None
+        det._sm_last_label = None
+
+        feats = np.array([[0.5, -0.5]])
+        scaled = np.array([[0.1, 0.2]])
+        label = "A1"
+
+        with (
+            patch(
+                "backend.src.anomaly_detection.ml.ml_detector.extract_features",
+                return_value=feats,
+            ),
+            patch.object(det, "_is_active", return_value=False),
+            patch.object(det, "_save_anomaly"),
+        ):
+            det._clf = SimpleNamespace(predict_proba=lambda x: np.array([[0.9, 0.1]]))
+            det._le = SimpleNamespace(inverse_transform=lambda x: [label])
+            det._iso = SimpleNamespace(score_samples=lambda x: np.array([-1.0]))
+            det._scaler = SimpleNamespace(transform=lambda x: scaled)
+            det._if_feature_indices = None
+            det._if_unknown_threshold = -0.75
+
+            atm_groups = {"ATM-1": [{"a": 1}] * 5}
+            det._run_ml_ensemble(atm_groups, in_warmup=False, window_start=None)
+
+        assert det._sm_last_features is scaled
+        assert det._sm_last_label == label
+
+    def test_sagemaker_crosscheck_uses_per_entity_features(self):
+        det = self._det()
+        det._sm_last_features = np.array([[0.1, 0.2]])
+        det._sm_last_label = "A1"
+
+        calls = []
+
+        def fake_predict(features):
+            calls.append(features)
+            det.sm_crosscheck = {
+                "ok": True,
+                "endpoint": "ep",
+                "latency_ms": 5,
+            }
+            return {"raw_prediction": "A1"}
+
+        with (
+            patch.object(det, "_query_window", return_value=([{}] * 5, None, None)),
+            patch.object(det, "_run_ml_ensemble", return_value=(0, set())),
+            patch.object(det, "_run_zscore_layer", return_value=0),
+            patch.object(det, "_detect_heuristic", return_value=[]),
+            patch.object(det, "_save_heuristic_anomalies", return_value=0),
+            patch.object(det, "_maybe_reload_models"),
+            patch.object(det._baseline, "update"),
+            patch(
+                "backend.src.anomaly_detection.ml.ml_detector.extract_features",
+                return_value=np.array([[1.0, 2.0]]),
+            ),
+            patch.object(det, "_sagemaker_predict", side_effect=fake_predict),
+        ):
+            det.detect_and_save()
+
+        assert calls == [det._sm_last_features]
 
 
 class TestTrainHelpers:
