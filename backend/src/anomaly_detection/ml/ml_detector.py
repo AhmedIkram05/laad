@@ -182,18 +182,42 @@ class RollingBaseline:
     def ready(self) -> bool:
         return len(self._history) >= 5
 
-    def compute_z_scores(self, features: np.ndarray) -> np.ndarray:
+    def compute_z_scores(
+        self, features: np.ndarray, scaler: object | None = None
+    ) -> np.ndarray:
+        """Robust per-feature z-scores against the rolling baseline.
+
+        If ``scaler`` (the persisted training StandardScaler) is supplied, both
+        baseline history and the query vector are standardized first, so a
+        10% move in a large-magnitude metric (e.g. JVM heap ~1e8) is weighed
+        against its training variance instead of dominating via raw units.
+        Without a scaler, a MAD-based robust scale is used. Features constant
+        across the baseline cannot score (their scale is zero), so they never
+        drive false UNKNOWN alerts.
+        """
         if not self.ready:
             return np.zeros(len(features), dtype=np.float32)
-        hist = np.stack(list(self._history))
+        hist = np.stack(list(self._history)).astype(np.float64)
+        query = np.asarray(features, dtype=np.float64).reshape(-1)
+        if scaler is not None:
+            hist = scaler.transform(hist)
+            query = scaler.transform(query.reshape(1, -1)).flatten()
         median = np.median(hist, axis=0)
-        std = np.std(hist, axis=0)
-        std = np.where(std < 1e-8, 1.0, std)
-        z_scores = (features - median) / std
+        mad = np.median(np.abs(hist - median), axis=0)
+        # Robust scale: 1.4826 * MAD approximates Gaussian std, floored only to
+        # avoid division-by-zero noise. Constant-in-baseline features (mad == 0)
+        # are excluded afterwards so they can never trigger.
+        scale = 1.4826 * mad
+        floor = np.maximum(1e-9, 1e-3 * np.abs(median))
+        scale = np.where(scale < floor, floor, scale)
+        z_scores = (query - median) / scale
+        z_scores[mad == 0] = 0.0
         return z_scores.astype(np.float32)
 
-    def compute_baseline_features(self, features: np.ndarray) -> np.ndarray:
-        z_scores = self.compute_z_scores(features)
+    def compute_baseline_features(
+        self, features: np.ndarray, scaler: object | None = None
+    ) -> np.ndarray:
+        z_scores = self.compute_z_scores(features, scaler=scaler)
         return np.array(
             [
                 float(np.max(np.abs(z_scores))),
@@ -880,7 +904,9 @@ class MLAnomalyDetector:
         if not self._baseline.ready:
             return 0
 
-        z_scores = self._baseline.compute_z_scores(global_features.flatten())
+        z_scores = self._baseline.compute_z_scores(
+            global_features.flatten(), scaler=self._scaler
+        )
         max_z = float(np.max(np.abs(z_scores)))
         n_deviating = int(np.sum(np.abs(z_scores) > ZSCORE_THRESHOLD))
         if in_warmup or max_z <= ZSCORE_THRESHOLD:
