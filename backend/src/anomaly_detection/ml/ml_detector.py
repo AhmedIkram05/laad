@@ -351,7 +351,10 @@ class MLAnomalyDetector:
                 )
                 return False
             if any(
-                not isinstance(idx, int) or idx < 0 or idx >= n_expected
+                isinstance(idx, bool)
+                or not isinstance(idx, int)
+                or idx < 0
+                or idx >= n_expected
                 for idx in self._if_feature_indices
             ):
                 log.error(
