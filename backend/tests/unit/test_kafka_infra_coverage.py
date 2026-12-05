@@ -117,7 +117,7 @@ class TestChromaBuffer:
         buf._buffers["ATM-9"] = [
             {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
-        buf._flush_atm("ATM-9")
+        buf._flush_atm_once("ATM-9")
 
     def test_dominant_severity(self):
         buf = self._buffer()
@@ -1041,7 +1041,7 @@ class TestGapClosers:
         buf._buffers["ATM-W"] = [
             {"text": "   ", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
-        buf._flush_atm("ATM-W")
+        buf._flush_atm_once("ATM-W")
         docs = buf._collection.upsert.call_args[1]["documents"]
         assert docs == ["ATM: ATM-W |"]
 
