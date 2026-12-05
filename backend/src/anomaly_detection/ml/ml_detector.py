@@ -316,10 +316,53 @@ class MLAnomalyDetector:
                 )
                 return False
 
+            # Stale-artifact guard: the label encoder must match the platform's
+            # trained anomaly taxonomy (known classes only; UNKNOWN is produced
+            # by the IF/Z-score path, not by XGBoost), otherwise inference labels
+            # windows with classes the shipped XGBoost model was never trained on.
+            expected_classes = {"NORMAL"} | {k for k in TITLE_MAP if k != "UNKNOWN"}
+            if set(self._le.classes_) != expected_classes:
+                log.error(
+                    "Stale model artifacts: label encoder classes=%s, expected %s — "
+                    "treating artifacts as missing (retrain required)",
+                    sorted(self._le.classes_),
+                    sorted(expected_classes),
+                )
+                return False
+
+            # IF feature indices must exist and reference valid feature columns;
+            # a stale index set silently changes the unsupervised path.
             indices_path = ARTIFACT_DIR / "if_feature_indices.json"
-            if indices_path.exists():
-                with open(indices_path) as f:
-                    self._if_feature_indices = json.load(f)
+            if not indices_path.exists():
+                log.error(
+                    "Stale model artifacts: missing IF feature indices at %s — "
+                    "treating artifacts as missing (retrain required)",
+                    indices_path,
+                )
+                return False
+            with open(indices_path) as f:
+                self._if_feature_indices = json.load(f)
+            if (
+                not isinstance(self._if_feature_indices, list)
+                or not self._if_feature_indices
+            ):
+                log.error(
+                    "Stale model artifacts: IF feature indices must be a non-empty list"
+                )
+                return False
+            if any(
+                isinstance(idx, bool)
+                or not isinstance(idx, int)
+                or idx < 0
+                or idx >= n_expected
+                for idx in self._if_feature_indices
+            ):
+                log.error(
+                    "Stale model artifacts: IF feature indices out of range "
+                    "(0 <= idx < %d)",
+                    n_expected,
+                )
+                return False
 
             threshold_path = ARTIFACT_DIR / "if_unknown_threshold.json"
             if not threshold_path.exists():
@@ -400,14 +443,9 @@ class MLAnomalyDetector:
             METADATA_FILENAME,
         ]
 
-        # Avoid redundant downloads
-        if all((ARTIFACT_DIR / f).exists() for f in required_files):
-            log.info(
-                "Models already present locally at %s — skipping S3 download",
-                ARTIFACT_DIR,
-            )
-            return
-
+        # Always refresh from S3 when an artifact path is configured: local
+        # files may exist but be stale (wrong window/feature set/threshold),
+        # and merely checking existence would silently keep them.
         try:
             import boto3
             from urllib.parse import urlparse
@@ -418,6 +456,7 @@ class MLAnomalyDetector:
             if prefix and not prefix.endswith("/"):
                 prefix += "/"
 
+            log.info("Refreshing model artifacts from s3://%s/%s", bucket, prefix)
             s3 = boto3.client("s3")
             for filename in required_files:
                 key = f"{prefix}{filename}"

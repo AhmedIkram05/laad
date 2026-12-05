@@ -51,6 +51,7 @@ class TestLoadModels:
         (tmp_path / "if_unknown_threshold.json").write_text(
             json.dumps({"threshold": -0.5})
         )
+        (tmp_path / "if_feature_indices.json").write_text(json.dumps([0, 1, 2]))
 
         with patch(
             "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
@@ -59,6 +60,9 @@ class TestLoadModels:
                 "backend.src.anomaly_detection.ml.ml_detector.joblib.load"
             ) as jl:
                 jl.side_effect = [mock_iso, mock_clf, mock_le, mock_scaler]
+                mock_le.classes_ = np.array(
+                    ["NORMAL", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+                )
                 detector = MLAnomalyDetector()
 
         assert detector._loaded is True
@@ -66,6 +70,135 @@ class TestLoadModels:
         assert detector._clf is mock_clf
         assert detector._le is mock_le
         assert detector._scaler is mock_scaler
+
+    def test_label_encoder_wrong_classes_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        mock_le = MagicMock()
+        mock_le.classes_ = np.array(["NORMAL", "A1", "A2"])
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
+        (tmp_path / "if_unknown_threshold.json").write_text(
+            json.dumps({"threshold": -0.5})
+        )
+        (tmp_path / "if_feature_indices.json").write_text(json.dumps([0, 1, 2]))
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), mock_le, mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
+    def test_missing_if_feature_indices_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        mock_le = MagicMock()
+        mock_le.classes_ = np.array(
+            ["NORMAL", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+        )
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
+        (tmp_path / "if_unknown_threshold.json").write_text(
+            json.dumps({"threshold": -0.5})
+        )
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), mock_le, mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
+    def test_if_feature_indices_out_of_range_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        mock_le = MagicMock()
+        mock_le.classes_ = np.array(
+            ["NORMAL", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+        )
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
+        (tmp_path / "if_unknown_threshold.json").write_text(
+            json.dumps({"threshold": -0.5})
+        )
+        (tmp_path / "if_feature_indices.json").write_text(json.dumps([999]))
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), mock_le, mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
+
+    def test_non_finite_threshold_returns_false(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        mock_le = MagicMock()
+        mock_le.classes_ = np.array(
+            ["NORMAL", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+        )
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                }
+            )
+        )
+        (tmp_path / "if_feature_indices.json").write_text(json.dumps([0, 1, 2]))
+        (tmp_path / "if_unknown_threshold.json").write_text(
+            json.dumps({"threshold": float("nan")})
+        )
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), mock_le, mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is False
 
     def test_window_mismatch_returns_false(self, tmp_path):
         import json
@@ -160,6 +293,47 @@ class TestLoadModels:
             MLAnomalyDetector()
 
         assert METADATA_FILENAME in downloaded
+
+    def test_s3_download_refreshes_existing_files(self, tmp_path, monkeypatch):
+        import sys
+        import types
+        from pathlib import Path
+
+        from backend.src.anomaly_detection.ml.window_config import METADATA_FILENAME
+
+        downloaded: list[str] = []
+
+        class _FakeS3:
+            def download_file(self, _bucket, _key, local_path):
+                downloaded.append(Path(local_path).name)
+                Path(local_path).write_text("{}")
+
+        monkeypatch.setenv("S3_MODEL_ARTIFACTS_PATH", "s3://bucket/models/")
+        monkeypatch.setitem(
+            sys.modules,
+            "boto3",
+            types.SimpleNamespace(client=lambda *a, **k: _FakeS3()),
+        )
+        required = [
+            "xgb_classifier.joblib",
+            "isolation_forest.joblib",
+            "label_encoder.joblib",
+            "scaler.joblib",
+            "if_feature_indices.json",
+            "if_unknown_threshold.json",
+            METADATA_FILENAME,
+        ]
+        for name in required:
+            (tmp_path / name).write_text("{}")
+        with (
+            patch(
+                "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+            ),
+            patch.object(MLAnomalyDetector, "_load_models", return_value=False),
+        ):
+            MLAnomalyDetector()
+
+        assert sorted(downloaded) == sorted(required)
 
     def test_missing_feature_count_returns_false(self, tmp_path):
         import json
