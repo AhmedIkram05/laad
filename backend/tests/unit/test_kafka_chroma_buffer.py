@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from collections import defaultdict
 
 import pytest
+import time
 
 from backend.kafka.chroma_buffer import ChromaBuffer, format_event_text
 
@@ -166,6 +167,9 @@ class TestChromaBufferAddEvent:
                         buffer.add_event(
                             "ATM-GB-0001", "event 2", "2026-05-12T10:01:00Z"
                         )
+                        assert len(buffer._buffers["ATM-GB-0001"]) == 2
+                        # The flush runs on a background thread; wait for it.
+                        buffer._flush_thread.join(timeout=5)
                         assert "ATM-GB-0001" not in buffer._buffers
                         mock_collection.upsert.assert_called_once()
 
@@ -396,7 +400,7 @@ class TestChromaBufferFlush:
             {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
 
-        assert buffer._flush_atm("ATM-GB-0001") is False
+        assert buffer._flush_atm_once("ATM-GB-0001") is False
         assert "ATM-GB-0001" in buffer._buffers
         buffer._collection.upsert.assert_not_called()
 
@@ -428,5 +432,155 @@ class TestChromaBufferFlush:
 
         clock[0] = 60.0
         assert buffer.flush_if_due(60) is True
+        # The flush runs on a background thread; wait for it.
+        buffer._flush_thread.join(timeout=5)
         assert "ATM-GB-0001" not in buffer._buffers
         buffer._collection.upsert.assert_called_once()
+
+
+def test_flush_if_due_is_non_blocking(monkeypatch):
+    import backend.kafka.chroma_buffer as cb
+
+    buffer = ChromaBuffer.__new__(ChromaBuffer)
+    buffer._ready = True
+    buffer._collection = MagicMock()
+    buffer._chunker = MagicMock()
+    buffer._chunker.create_documents.return_value = [MagicMock()]
+    buffer._buffers = defaultdict(list)
+    buffer._retry_at = {}
+    buffer._last_flush = 0.0
+    buffer._buffers["ATM-GB-0001"] = [
+        {
+            "text": "partial",
+            "timestamp": "ts",
+            "severity": None,
+            "anomaly_tag": None,
+        }
+    ]
+
+    calls = []
+
+    def slow_flush(atm_id, force=True):
+        calls.append(atm_id)
+        time.sleep(2)
+        return True
+
+    with patch.object(buffer, "_flush_atm_once", side_effect=slow_flush):
+        monkeypatch.setattr(cb.time, "monotonic", lambda: 100.0)
+        start = time.monotonic()
+        assert buffer.flush_if_due(60) is True
+        # Must return immediately; the flush happens on a background thread.
+        assert time.monotonic() - start < 1.0
+        assert buffer._flush_thread.is_alive()
+        buffer._flush_thread.join(timeout=5)
+        assert calls == ["ATM-GB-0001"]
+
+
+def test_add_event_auto_flush_is_non_blocking(monkeypatch):
+    buffer = ChromaBuffer.__new__(ChromaBuffer)
+    buffer._ready = True
+    buffer._collection = MagicMock()
+    buffer._chunker = MagicMock()
+    buffer._chunker.create_documents.return_value = [MagicMock()]
+    buffer._buffers = defaultdict(list)
+    buffer._retry_at = {}
+    buffer._last_flush = 0.0
+
+    calls = []
+
+    def slow_flush(atm_id, force=True):
+        calls.append(atm_id)
+        time.sleep(2)
+        buffer._buffers.pop(atm_id, None)  # Clear buffer like _flush_atm_once would
+        buffer._collection.upsert(documents=[], ids=[], metadatas=[])  # Call upsert
+        return True
+
+    with patch.object(buffer, "_flush_atm_once", side_effect=slow_flush):
+        with patch("backend.kafka.chroma_buffer.WINDOW_SIZE", 2):
+            start = time.monotonic()
+            buffer.add_event("ATM-GB-0001", "e1", "ts1")
+            buffer.add_event("ATM-GB-0001", "e2", "ts2")
+            # Must return immediately; the flush happens on a background thread.
+            assert time.monotonic() - start < 1.0
+            assert "ATM-GB-0001" in buffer._buffers
+            assert buffer._flush_thread.is_alive()
+            buffer._flush_thread.join(timeout=5)
+            assert "ATM-GB-0001" not in buffer._buffers
+            buffer._collection.upsert.assert_called_once()
+
+
+def test_flush_atm_timeout_is_bounded(monkeypatch):
+    import backend.kafka.chroma_buffer as cb
+
+    monkeypatch.setattr(cb, "CHROMA_FLUSH_TIMEOUT_S", 0.1)
+
+    buffer = ChromaBuffer.__new__(ChromaBuffer)
+    buffer._ready = True
+    buffer._collection = MagicMock()
+    buffer._chunker = MagicMock()
+    buffer._buffers = defaultdict(list)
+    buffer._retry_at = {}
+    buffer._last_flush = 0.0
+    buffer._buffers["ATM-GB-0001"] = [
+        {"text": "x", "timestamp": "ts", "severity": None, "anomaly_tag": None}
+    ]
+
+    def slow_flush(atm_id, force=True):
+        time.sleep(2)
+        return True
+
+    with patch.object(buffer, "_flush_atm_once", side_effect=slow_flush):
+        start = time.monotonic()
+        assert buffer.flush_atm("ATM-GB-0001") is False
+        assert time.monotonic() - start < 1.0
+    assert "ATM-GB-0001" in buffer._retry_at
+
+
+def test_flush_all_timeout_is_bounded(monkeypatch):
+    import backend.kafka.chroma_buffer as cb
+
+    monkeypatch.setattr(cb, "CHROMA_FLUSH_TIMEOUT_S", 0.1)
+
+    buffer = ChromaBuffer.__new__(ChromaBuffer)
+    buffer._ready = True
+    buffer._collection = MagicMock()
+    buffer._chunker = MagicMock()
+    buffer._buffers = defaultdict(list)
+    buffer._retry_at = {}
+    buffer._last_flush = 0.0
+    buffer._buffers["ATM-GB-0001"] = [
+        {"text": "x", "timestamp": "ts", "severity": None, "anomaly_tag": None}
+    ]
+
+    calls = []
+
+    def slow_flush_all(force=False):
+        calls.append(force)
+        time.sleep(2)
+        return True
+
+    with patch.object(buffer, "_flush_all_once", side_effect=slow_flush_all):
+        start = time.monotonic()
+        assert buffer.flush_all(force=True) is False
+        assert time.monotonic() - start < 1.0
+        assert calls == [True]
+
+
+def test_embeddings_uses_configured_timeout(monkeypatch):
+    import backend.kafka.chroma_buffer as cb
+
+    captured = {}
+
+    class FakeEmbeddings:
+        def __init__(self, model, base_url, sync_client_kwargs=None):
+            captured["sync_client_kwargs"] = sync_client_kwargs or {}
+
+    monkeypatch.setattr("langchain_ollama.OllamaEmbeddings", FakeEmbeddings)
+
+    cb.OLLAMA_TIMEOUT_SECONDS = 7.0
+    cb._build_embeddings()
+    assert captured["sync_client_kwargs"] == {"timeout": 7.0}
+
+    cb.OLLAMA_TIMEOUT_SECONDS = 10.0
+    cb._build_embeddings()
+    assert captured["sync_client_kwargs"] == {"timeout": 10.0}
