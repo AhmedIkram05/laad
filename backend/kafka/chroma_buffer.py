@@ -13,21 +13,16 @@ Usage:
     buffer = ChromaBuffer()
     buffer.add_event(atm_id="ATM-GB-0001", text="Transaction completed...", timestamp="...")
     buffer.flush_all()
-
-Metadata stored per chunk:
-  - atm_id: The ATM identifier
-  - last_timestamp: Timestamp of the most recent event in the chunk
-  - severity: Extracted from event (ERROR, FATAL, WARNING, INFO, CRITICAL)
-  - _anomaly_tag: Extracted from payload (_anomaly_tag field, e.g., A1-A7)
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from collections import defaultdict
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from uuid import uuid4
 
 log = logging.getLogger(__name__)
@@ -51,8 +46,15 @@ def _env_float(name: str, default: float) -> float:
 CHROMA_HOST = os.getenv("CHROMA_HOST", "localhost")
 CHROMA_PORT = _env_int("CHROMA_PORT", 8001)
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+# Read timeout for Ollama embedding requests. A hung Ollama must not stall
+# ingestion indefinitely.
+OLLAMA_TIMEOUT_SECONDS = _env_float("OLLAMA_TIMEOUT_SECONDS", 10.0)
 WINDOW_SIZE = _env_int("CHROMA_WINDOW_SIZE", 10)
 MAX_BUFFERED_EVENTS = max(WINDOW_SIZE, _env_int("CHROMA_MAX_BUFFERED_EVENTS", 10_000))
+# How long a Chroma flush (embedding + upsert) is allowed to block the poll
+# loop or a shutdown before it is aborted. Events are retained for retry.
+CHROMA_FLUSH_TIMEOUT_S = _env_float("CHROMA_FLUSH_TIMEOUT_S", 10.0)
+OLLAMA_TIMEOUT_SECONDS = _env_float("OLLAMA_TIMEOUT_SECONDS", 10.0)
 FLUSH_RETRY_SECONDS = _env_float("CHROMA_FLUSH_RETRY_SECONDS", 5.0)
 COLLECTION_NAME = "atm_logs"
 
@@ -66,7 +68,11 @@ def _build_chroma_client():
 def _build_embeddings():
     from langchain_ollama import OllamaEmbeddings
 
-    return OllamaEmbeddings(model="nomic-embed-text", base_url=OLLAMA_BASE_URL)
+    return OllamaEmbeddings(
+        model="nomic-embed-text",
+        base_url=OLLAMA_BASE_URL,
+        sync_client_kwargs={"timeout": OLLAMA_TIMEOUT_SECONDS},
+    )
 
 
 def _build_chunker(embeddings):
@@ -92,7 +98,52 @@ class ChromaBuffer:
         self._ready = False
         self._retry_at: dict[str, float] = {}
         self._last_flush = time.monotonic()
+        # Flushes run in a single background worker thread so a slow/hung
+        # Ollama or ChromaDB can never stall the poll loop or shutdown.
+        self._flush_lock = threading.Lock()
+        self._flush_thread: Optional[threading.Thread] = None
         self._init()
+
+    def _ensure_flush_lock(self) -> None:
+        if not hasattr(self, "_flush_lock"):
+            self._flush_lock = threading.Lock()
+            self._flush_thread: Optional[threading.Thread] = None
+
+    def add_event(
+        self,
+        atm_id: str,
+        text: str,
+        timestamp: str,
+        severity: Optional[str] = None,
+        anomaly_tag: Optional[str] = None,
+        flush: bool = True,
+    ) -> None:
+        if not self._ready:
+            return
+        self._buffers[atm_id].append(
+            {
+                "text": text,
+                "timestamp": timestamp,
+                "severity": severity,
+                "anomaly_tag": anomaly_tag,
+            }
+        )
+        self._enforce_capacity()
+        if flush and len(self._buffers[atm_id]) >= WINDOW_SIZE:
+            self._schedule_flush(force=False)
+
+    def _enforce_capacity(self) -> None:
+        while self._buffered_count() > MAX_BUFFERED_EVENTS:
+            for events in self._buffers.values():
+                if events:
+                    events.pop(0)
+                    log.warning(
+                        "Chroma buffer exceeded %d events; dropped the oldest event",
+                        MAX_BUFFERED_EVENTS,
+                    )
+                    break
+            else:
+                return
 
     def _init(self) -> None:
         try:
@@ -117,46 +168,36 @@ class ChromaBuffer:
             log.warning("ChromaBuffer init failed — ChromaDB writes disabled: %s", exc)
             self._ready = False
 
-    def add_event(
-        self,
-        atm_id: str,
-        text: str,
-        timestamp: str,
-        severity: Optional[str] = None,
-        anomaly_tag: Optional[str] = None,
-        flush: bool = True,
-    ) -> None:
-        if not self._ready:
-            return
-        self._buffers[atm_id].append(
-            {
-                "text": text,
-                "timestamp": timestamp,
-                "severity": severity,
-                "anomaly_tag": anomaly_tag,
-            }
-        )
-        self._enforce_capacity()
-        if flush and len(self._buffers[atm_id]) >= WINDOW_SIZE:
-            self._flush_atm(atm_id)
+    def _schedule_flush(self, force: bool = False) -> None:
+        """Kick off a flush on a background worker thread, never blocking.
+
+        At most one flush thread runs at a time; if one is already in flight
+        the request is dropped and that in-flight flush covers the work.
+        """
+        self._ensure_flush_lock()
+        with self._flush_lock:
+            if self._flush_thread is not None and self._flush_thread.is_alive():
+                return
+            thread = threading.Thread(
+                target=self._run_flush,
+                args=(force,),
+                daemon=True,
+                name="chroma-flush",
+            )
+            self._flush_thread = thread
+            thread.start()
+
+    def _run_flush(self, force: bool) -> None:
+        try:
+            self.flush_all(force=force)
+        except Exception as exc:  # keep the worker thread alive
+            log.error("Chroma flush worker failed: %s", exc)
 
     def _buffered_count(self) -> int:
         return sum(len(events) for events in self._buffers.values())
 
-    def _enforce_capacity(self) -> None:
-        while self._buffered_count() > MAX_BUFFERED_EVENTS:
-            for events in self._buffers.values():
-                if events:
-                    events.pop(0)
-                    log.warning(
-                        "Chroma buffer exceeded %d events; dropped the oldest event",
-                        MAX_BUFFERED_EVENTS,
-                    )
-                    break
-            else:
-                return
-
-    def _flush_atm(self, atm_id: str, force: bool = False) -> bool:
+    def _flush_atm_once(self, atm_id: str, force: bool = False) -> bool:
+        """Flush one ATM's buffered events to ChromaDB (synchronous)."""
         events = self._buffers.get(atm_id)
         if not events:
             return True
@@ -240,7 +281,39 @@ class ChromaBuffer:
         return True
 
     def flush_atm(self, atm_id: str, force: bool = True) -> bool:
-        return self._flush_atm(atm_id, force=force)
+        """Flush one ATM on a background thread, bounded by CHROMA_FLUSH_TIMEOUT_S.
+
+        Used by the anomaly syncer, which runs on the poll loop thread and
+        must never block indefinitely on Ollama or ChromaDB.
+        """
+        self._ensure_flush_lock()
+        result: dict[str, Optional[bool]] = {}
+
+        def _target() -> None:
+            try:
+                result["value"] = self._flush_atm_once(atm_id, force=force)
+            except Exception as exc:  # keep the worker thread alive
+                log.error("Chroma flush-atm thread failed: %s", exc)
+                result["value"] = False
+
+        thread = threading.Thread(target=_target, daemon=True, name="chroma-flush-atm")
+        with self._flush_lock:
+            if self._flush_thread is not None and self._flush_thread.is_alive():
+                # A flush is already in flight; this ATM's events are part of it.
+                self._flush_thread.join(timeout=CHROMA_FLUSH_TIMEOUT_S)
+                return bool(result.get("value", True))
+            self._flush_thread = thread
+            thread.start()
+        thread.join(timeout=CHROMA_FLUSH_TIMEOUT_S)
+        if thread.is_alive():
+            log.error(
+                "Chroma flush for %s did not complete within %ss; retaining events",
+                atm_id,
+                CHROMA_FLUSH_TIMEOUT_S,
+            )
+            self._retry_at[atm_id] = time.monotonic() + FLUSH_RETRY_SECONDS
+            return False
+        return bool(result.get("value", False))
 
     def discard_atm(self, atm_id: str) -> None:
         """Drop buffered events for an ATM after the caller persisted its own retry."""
@@ -252,25 +325,67 @@ class ChromaBuffer:
         max_priority = 0
         dominant = None
         for sev in severities:
+            if sev is None:
+                continue
             p = priority.get(sev.upper(), 0)
             if p > max_priority:
                 max_priority = p
                 dominant = sev
         return dominant
 
-    def flush_all(self, force: bool = False) -> bool:
+    def _flush_all_once(self, force: bool = False) -> bool:
         ok = True
         for atm_id in list(self._buffers.keys()):
-            if not self._flush_atm(atm_id, force=force):
+            if not self._flush_atm_once(atm_id, force):
                 ok = False
         return ok
 
+    def flush_all(self, force: bool = False) -> bool:
+        """Flush all ATMs on a background thread, bounded by CHROMA_FLUSH_TIMEOUT_S.
+
+        Used at shutdown; the join bounds how long shutdown can block.
+        """
+        self._ensure_flush_lock()
+        return self._run_flush_task(self._flush_all_once, force)
+
+    def _run_flush_task(self, target: Callable[[bool], bool], force: bool) -> bool:
+        self._ensure_flush_lock()
+        result: dict[str, Optional[bool]] = {}
+
+        def _target() -> None:
+            try:
+                result["value"] = target(force)
+            except Exception as exc:  # keep the worker thread alive
+                log.error("Chroma flush thread failed: %s", exc)
+                result["value"] = False
+
+        thread = threading.Thread(target=_target, daemon=True, name="chroma-flush")
+        with self._flush_lock:
+            if (
+                self._flush_thread is not None
+                and self._flush_thread.is_alive()
+                and self._flush_thread is not threading.current_thread()
+            ):
+                # A flush is already in flight; its result covers this request.
+                self._flush_thread.join(timeout=CHROMA_FLUSH_TIMEOUT_S)
+                return bool(result.get("value", True))
+            self._flush_thread = thread
+            thread.start()
+        thread.join(timeout=CHROMA_FLUSH_TIMEOUT_S)
+        if thread.is_alive():
+            log.error(
+                "Chroma flush did not complete within %ss", CHROMA_FLUSH_TIMEOUT_S
+            )
+            return False
+        return bool(result.get("value", False))
+
     def flush_if_due(self, interval_s: float) -> bool:
+        self._ensure_flush_lock()
         if time.monotonic() - self._last_flush < interval_s:
             return True
-        result = self.flush_all()
+        self._schedule_flush(force=False)
         self._last_flush = time.monotonic()
-        return result
+        return True
 
 
 def format_event_text(msg: dict) -> str:
