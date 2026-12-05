@@ -709,7 +709,12 @@ class MLAnomalyDetector:
             }
         )
 
-        detected_at = window_start or datetime.now(timezone.utc)
+        # Store the window/event time (not persistence time) as detected_at,
+        # bucketed to the minute so the uq_anomalies_type_atm_detected ON
+        # CONFLICT constraint fires for concurrent same-minute duplicates
+        # instead of being unique-by-construction.
+        base = window_start or datetime.now(timezone.utc)
+        detected_at = base.replace(second=0, microsecond=0)
 
         with get_cursor(commit=True) as cur:
             cur.execute(
@@ -904,7 +909,12 @@ class MLAnomalyDetector:
         )
         return saved, ml_ensemble_detections
 
-    def _run_zscore_layer(self, global_features: np.ndarray, in_warmup: bool) -> int:
+    def _run_zscore_layer(
+        self,
+        global_features: np.ndarray,
+        in_warmup: bool,
+        window_start: datetime | None = None,
+    ) -> int:
         """Layer 2 inference: rolling Z-score novelty detection (always runs).
 
         Detects UNKNOWN via >3σ deviation from the rolling median. The Z-score
@@ -941,6 +951,7 @@ class MLAnomalyDetector:
                 "z_threshold": ZSCORE_THRESHOLD,
                 "zscore_window": len(self._baseline._history),
             },
+            window_start=window_start,
         )
         log.warning(
             "Z-score detected: UNKNOWN (max_z=%.2f, n_deviating=%d, atm=%s)",
@@ -1096,7 +1107,7 @@ class MLAnomalyDetector:
                 )
 
             # Layer 2: ZSCORE DETECTION (Novel patterns — always runs)
-            saved += self._run_zscore_layer(global_features, in_warmup)
+            saved += self._run_zscore_layer(global_features, in_warmup, window_start)
 
             # Update the baseline only after scoring: the current window must
             # not be part of its own reference history, or sustained anomalies
