@@ -265,6 +265,11 @@ class MLAnomalyDetector:
         self._baseline = RollingBaseline()
         self._last_saved_anomalies: list[dict] = []
         self._warmup_cycles = 0
+        # Last per-entity scaled features + local label, retained so the
+        # SageMaker cross-check validates the same vector the local model
+        # scored (ML-16). Reset each cycle in _run_ml_ensemble.
+        self._sm_last_features: np.ndarray | None = None
+        self._sm_last_label: str | None = None
 
         import subprocess
 
@@ -809,6 +814,11 @@ class MLAnomalyDetector:
 
         Returns (saved_count, {(anomaly_type, entity_id)}).
         """
+        # Reset per-cycle so stale features/labels from a previous cycle are
+        # never validated by the SageMaker cross-check (ML-16). Always set
+        # before any early return so the attribute exists for the cross-check.
+        self._sm_last_features = None
+        self._sm_last_label = None
         ml_ensemble_detections: set[tuple[str, str | None]] = set()
         if not self._loaded:
             return 0, ml_ensemble_detections
