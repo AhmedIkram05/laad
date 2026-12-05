@@ -265,6 +265,11 @@ class MLAnomalyDetector:
         self._baseline = RollingBaseline()
         self._last_saved_anomalies: list[dict] = []
         self._warmup_cycles = 0
+        # Last per-entity scaled features + local label, retained so the
+        # SageMaker cross-check validates the same vector the local model
+        # scored (ML-16). Reset each cycle in _run_ml_ensemble.
+        self._sm_last_features: np.ndarray | None = None
+        self._sm_last_label: str | None = None
 
         import subprocess
 
@@ -809,6 +814,11 @@ class MLAnomalyDetector:
 
         Returns (saved_count, {(anomaly_type, entity_id)}).
         """
+        # Reset per-cycle so stale features/labels from a previous cycle are
+        # never validated by the SageMaker cross-check (ML-16). Always set
+        # before any early return so the attribute exists for the cross-check.
+        self._sm_last_features = None
+        self._sm_last_label = None
         ml_ensemble_detections: set[tuple[str, str | None]] = set()
         if not self._loaded:
             return 0, ml_ensemble_detections
@@ -841,6 +851,11 @@ class MLAnomalyDetector:
                 pred_idx = int(np.argmax(proba))
                 confidence = float(proba[pred_idx])
                 label = self._le.inverse_transform([pred_idx])[0]
+                # Retain the last entity's scaled features + local label so the
+                # SageMaker cross-check validates the same per-entity scaled
+                # vector the local model scores (ML-16), not global_features.
+                self._sm_last_features = features_scaled
+                self._sm_last_label = label
             except Exception as e:
                 # One entity's inference failure (corrupt row, model error)
                 # must not abort the whole detection cycle.
@@ -1095,16 +1110,41 @@ class MLAnomalyDetector:
         if not used_fallback and global_features_finite:
             # SageMaker cross-check: invoke the SageMaker endpoint for
             # verification alongside local inference. Runs if
-            # SAGEMAKER_ENDPOINT_NAME is configured.
-            sm_result = self._sagemaker_predict(global_features)
+            # SAGEMAKER_ENDPOINT_NAME is configured. Sends the same per-entity
+            # scaled vector the local model scores (ML-16) instead of the
+            # aggregated, unscaled global_features, parses the response and
+            # compares it to the local label rather than discarding it.
+            sm_features = self._sm_last_features
+            sm_result = (
+                self._sagemaker_predict(sm_features)
+                if sm_features is not None
+                else None
+            )
             if sm_result is not None:
                 raw = sm_result.get("raw_prediction", "").strip()
+                local = getattr(self, "_sm_last_label", None)
+                matched = local is not None and raw == str(local)
                 log.info(
-                    "SageMaker cross-check: %s | global rows=%d, local detections=%d",
+                    "SageMaker cross-check: %s | local=%s matched=%s | "
+                    "rows=%d, local detections=%d",
                     raw,
+                    local,
+                    matched,
                     len(rows),
                     len(ml_ensemble_detections),
                 )
+                if not matched:
+                    endpoint = (
+                        self.sm_crosscheck.get("endpoint")
+                        if isinstance(self.sm_crosscheck, dict)
+                        else None
+                    )
+                    log.warning(
+                        "SageMaker cross-check mismatch: endpoint=%s raw=%s local=%s",
+                        endpoint,
+                        raw,
+                        local,
+                    )
 
             # Layer 2: ZSCORE DETECTION (Novel patterns — always runs)
             saved += self._run_zscore_layer(global_features, in_warmup, window_start)
