@@ -349,20 +349,13 @@ class TestServerAwareInjectors:
     def test_a3_can_return_server_id(self):
         from unittest.mock import MagicMock
 
-        import backend.generator.anomaly_injectors as ai
-
         mock = MagicMock()
         t = datetime.now(timezone.utc)
-        entities = set()
-        # Progressive state fixes the entity within one anomaly session, so
-        # verify server targeting across multiple independent sessions.
-        for _ in range(25):
-            ai._anomaly_state = {}
-            for _ in range(90):
-                entities.add(inject_a3(mock, t))
-            inject_a3(mock, t)  # terminal OOM event, resets state
-        has_server = any(r in SERVERS for r in entities)
-        has_atm = any(r in ATMS for r in entities)
+        results = set()
+        for _ in range(50):
+            results.add(inject_a3(mock, t))
+        has_server = any(r in SERVERS for r in results)
+        has_atm = any(r in ATMS for r in results)
         assert has_atm, "A3 should sometimes target ATMs"
         assert has_server, "A3 should sometimes target servers (40% prob)"
 
@@ -384,18 +377,13 @@ class TestServerAwareInjectors:
     def test_a6_can_return_server_id(self):
         from unittest.mock import MagicMock
 
-        import backend.generator.anomaly_injectors as ai
-
         mock = MagicMock()
         t = datetime.now(timezone.utc)
-        entities = set()
-        for _ in range(25):
-            ai._anomaly_state = {}
-            for _ in range(120):
-                entities.add(inject_a6(mock, t))
-            inject_a6(mock, t)  # terminal TIMEOUT event, resets state
-        has_server = any(r in SERVERS for r in entities)
-        has_atm = any(r in ATMS for r in entities)
+        results = set()
+        for _ in range(50):
+            results.add(inject_a6(mock, t))
+        has_server = any(r in SERVERS for r in results)
+        has_atm = any(r in ATMS for r in results)
         assert has_atm, "A6 should sometimes target ATMs"
         assert has_server, "A6 should sometimes target servers (40% prob)"
 

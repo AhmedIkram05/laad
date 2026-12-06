@@ -24,11 +24,11 @@ def _pick_entity(server_prob: float = 0.0) -> str:
     return random.choice(ATMS)
 
 
-def _get_progressive_state(key: str) -> dict:
+def _get_progressive_state(key: str, atm: str | None = None) -> dict:
     """Returns the active progressive anomaly state for a key."""
     if key not in _anomaly_state:
         _anomaly_state[key] = {
-            "atm": random.choice(ATMS),
+            "atm": atm or random.choice(ATMS),
             "corr_id": str(uuid4()),
             "produced": 0,
         }
@@ -212,14 +212,14 @@ def inject_a2(producer, t: datetime) -> str | None:
 def inject_a3(producer, t: datetime) -> str | None:
     """Inject A3 JVM Memory Leak → OOM.
 
-    Emits one progressive 1-minute tick per invocation (90 ticks total),
-    tracked in ``_anomaly_state`` using the current tick's timestamp (not
-    backdated), then the terminal OutOfMemoryError event. Each call advances
-    the anomaly by one minute instead of re-emitting a 90-minute backdated
-    window (audit KAF-11).
+    Emits one progressive 1-minute tick per invocation (90 ticks total per
+    entity), tracked in ``_anomaly_state`` using the current tick's timestamp
+    (not backdated), then the terminal OutOfMemoryError event. Each call picks
+    an entity (40% servers) and advances that entity's anomaly by one minute
+    instead of re-emitting a 90-minute backdated window (audit KAF-11).
     """
-    state = _get_progressive_state("A3")
-    atm = state["atm"]
+    atm = _pick_entity(server_prob=0.4)
+    state = _get_progressive_state(f"A3:{atm}", atm)
     corr_id = state["corr_id"]
     pod_name = f"terminal-handler-{atm.lower()}"
     i = state["produced"]
@@ -233,8 +233,8 @@ def inject_a3(producer, t: datetime) -> str | None:
     gc_step = (gc_end - gc_start) / 90
 
     if i >= 90:
-        # All 90 ticks produced: emit the terminal OOM event once, then reset
-        # state so the next anomaly session starts fresh.
+        # All 90 ticks produced for this entity: emit the terminal OOM event
+        # once, then reset this entity's state.
         producer.send_event(
             {
                 "timestamp": t.isoformat(),
@@ -248,7 +248,7 @@ def inject_a3(producer, t: datetime) -> str | None:
                 "message_id": str(uuid4()),
             }
         )
-        _anomaly_state.pop("A3", None)
+        _anomaly_state.pop(f"A3:{atm}", None)
         return atm
 
     jvm_mem = jvm_start + (i * jvm_step)
@@ -540,14 +540,14 @@ def inject_a5(producer, t: datetime) -> str | None:
 def inject_a6(producer, t: datetime) -> str | None:
     """Inject A6 OS Memory Pressure → Application Timeout.
 
-    Emits one progressive 1-minute tick per invocation (120 ticks total),
-    tracked in ``_anomaly_state`` using the current tick's timestamp (not
-    backdated), then the terminal TIMEOUT event. Each call advances the
-    anomaly by one minute instead of re-emitting a 120-minute backdated
-    window (audit KAF-11).
+    Emits one progressive 1-minute tick per invocation (120 ticks total per
+    entity), tracked in ``_anomaly_state`` using the current tick's timestamp
+    (not backdated), then the terminal TIMEOUT event. Each call picks an
+    entity (40% servers) and advances that entity's anomaly by one minute
+    instead of re-emitting a 120-minute backdated window (audit KAF-11).
     """
-    state = _get_progressive_state("A6")
-    atm = state["atm"]
+    atm = _pick_entity(server_prob=0.4)
+    state = _get_progressive_state(f"A6:{atm}", atm)
     corr_id = state["corr_id"]
     loc = ATM_LOCATIONS.get(atm, f"SRV-{atm.split('-')[-1]}")
     i = state["produced"]
@@ -561,8 +561,8 @@ def inject_a6(producer, t: datetime) -> str | None:
     net_err_step = (net_err_end - net_err_start) / 120
 
     if i >= 120:
-        # All 120 ticks produced: emit the terminal TIMEOUT event once, then
-        # reset state so the next anomaly session starts fresh.
+        # All 120 ticks produced for this entity: emit the terminal TIMEOUT
+        # event once, then reset this entity's state.
         producer.send_event(
             {
                 "timestamp": t.isoformat(),
@@ -580,7 +580,7 @@ def inject_a6(producer, t: datetime) -> str | None:
                 "message_id": str(uuid4()),
             }
         )
-        _anomaly_state.pop("A6", None)
+        _anomaly_state.pop(f"A6:{atm}", None)
         return atm
 
     mem_val = mem_start + (i * mem_step)
