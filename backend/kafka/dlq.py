@@ -48,7 +48,7 @@ def push_to_dlq(raw_message: Any, error: str, source: str = "UNKNOWN") -> bool:
             "status": "pending",
             "created_at": str(time.time()),
         }
-        client.xadd(DLQ_STREAM, entry)
+        client.xadd(DLQ_STREAM, entry, maxlen=10000)
         logger.debug(f"Pushed message to DLQ: source={source}, error={error}")
         return True
 

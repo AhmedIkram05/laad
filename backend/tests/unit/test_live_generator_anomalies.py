@@ -94,28 +94,41 @@ class TestInjectA2:
 
 
 class TestInjectA3:
-    def test_emits_360_metric_messages(self):
+    def test_emits_one_tick_per_call(self):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
         inject_a3(mock, t)
-        # 90 ticks × 4 metrics per tick = 360 metric messages
+        # Progressive: one call = one tick = 4 metrics, no terminal event yet.
+        assert mock.send_metric.call_count == 4
+        assert mock.send_event.call_count == 0
+
+    def test_produces_360_metrics_over_90_calls(self):
+        mock = _mock_producer()
+        t = datetime.now(timezone.utc)
+        for _ in range(90):
+            inject_a3(mock, t)
         assert mock.send_metric.call_count == 360
+        assert mock.send_event.call_count == 0
+
+    def test_oom_event_after_90_ticks(self):
+        mock = _mock_producer()
+        t = datetime.now(timezone.utc)
+        for _ in range(90):
+            inject_a3(mock, t)
+        # The 91st call emits the terminal OOM event and resets state.
+        inject_a3(mock, t)
+        assert mock.send_event.call_count == 1
+        call_args = mock.send_event.call_args[0][0]
+        assert call_args["payload"].get("_anomaly_tag") == "A3"
+        assert call_args["event_type"] == "OutOfMemoryError"
 
     def test_anomaly_tag_present_in_all_metrics(self):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
-        inject_a3(mock, t)
+        for _ in range(90):
+            inject_a3(mock, t)
         for call in mock.send_metric.call_args_list:
             assert call[0][0]["payload"].get("_anomaly_tag") == "A3"
-
-    def test_emits_all_90_ticks_in_single_call(self):
-        mock = _mock_producer()
-        t = datetime.now(timezone.utc)
-        inject_a3(mock, t)
-        # 90 ticks × 4 metrics per tick = 360 metric messages
-        assert mock.send_metric.call_count == 360
-        # 1 OOM_ERROR event
-        assert mock.send_event.call_count == 1
 
     def test_jvm_memory_metric_name_present(self):
         mock = _mock_producer()
@@ -131,14 +144,15 @@ class TestInjectA3:
         sources = {c[0][0]["source"] for c in mock.send_metric.call_args_list}
         assert sources == {"PROMETHEUS", "CLOUD"}
 
-    def test_oom_event_present(self):
+    def test_state_resets_after_anomaly(self):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
+        for _ in range(91):
+            inject_a3(mock, t)
+        # State reset: a fresh call starts a new tick (4 metrics, no event).
         inject_a3(mock, t)
+        assert mock.send_metric.call_count == 360 + 4
         assert mock.send_event.call_count == 1
-        call_args = mock.send_event.call_args[0][0]
-        assert call_args["payload"].get("_anomaly_tag") == "A3"
-        assert call_args["event_type"] == "OutOfMemoryError"
 
     def test_no_psycopg2_import(self):
         import backend.generator.anomaly_injectors as ai
@@ -205,14 +219,33 @@ class TestInjectA5:
 
 
 class TestInjectA6:
-    def test_emits_360_metric_messages(self):
+    def test_emits_three_metrics_per_call(self):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
         inject_a6(mock, t)
-        # 120 ticks × 3 metrics per tick = 360 metric messages
+        # Progressive: one call = one tick = 3 metrics, no terminal event yet.
+        assert mock.send_metric.call_count == 3
+        assert mock.send_event.call_count == 0
+
+    def test_produces_360_metrics_over_120_calls(self):
+        mock = _mock_producer()
+        t = datetime.now(timezone.utc)
+        for _ in range(120):
+            inject_a6(mock, t)
         assert mock.send_metric.call_count == 360
-        # 1 TIMEOUT event
+        assert mock.send_event.call_count == 0
+
+    def test_timeout_event_after_120_ticks(self):
+        mock = _mock_producer()
+        t = datetime.now(timezone.utc)
+        for _ in range(120):
+            inject_a6(mock, t)
+        # The 121st call emits the terminal TIMEOUT event and resets state.
+        inject_a6(mock, t)
         assert mock.send_event.call_count == 1
+        call_args = mock.send_event.call_args[0][0]
+        assert call_args["payload"].get("_anomaly_tag") == "A6"
+        assert call_args["event_type"] == "TIMEOUT"
 
     def test_metric_name_memory_usage_percent(self):
         mock = _mock_producer()
@@ -228,14 +261,15 @@ class TestInjectA6:
         sources = {c[0][0]["source"] for c in mock.send_metric.call_args_list}
         assert sources == {"OS"}
 
-    def test_timeout_event_present(self):
+    def test_state_resets_after_anomaly(self):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
+        for _ in range(121):
+            inject_a6(mock, t)
+        # State reset: a fresh call starts a new tick (3 metrics, no event).
         inject_a6(mock, t)
+        assert mock.send_metric.call_count == 360 + 3
         assert mock.send_event.call_count == 1
-        call_args = mock.send_event.call_args[0][0]
-        assert call_args["payload"].get("_anomaly_tag") == "A6"
-        assert call_args["event_type"] == "TIMEOUT"
 
 
 class TestInjectA7:
@@ -315,17 +349,22 @@ class TestServerAwareInjectors:
     def test_a3_can_return_server_id(self):
         from unittest.mock import MagicMock
 
+        import backend.generator.anomaly_injectors as ai
+
         mock = MagicMock()
         t = datetime.now(timezone.utc)
-        results = set()
-        for _ in range(50):
-            results.add(inject_a3(mock, t))
-        has_server = any(r in SERVERS for r in results)
-        has_atm = any(r in ATMS for r in results)
+        entities = set()
+        # Progressive state fixes the entity within one anomaly session, so
+        # verify server targeting across multiple independent sessions.
+        for _ in range(25):
+            ai._anomaly_state = {}
+            for _ in range(90):
+                entities.add(inject_a3(mock, t))
+            inject_a3(mock, t)  # terminal OOM event, resets state
+        has_server = any(r in SERVERS for r in entities)
+        has_atm = any(r in ATMS for r in entities)
         assert has_atm, "A3 should sometimes target ATMs"
-        assert has_server, (
-            "A3 should sometimes target servers (40% prob over 50 trials)"
-        )
+        assert has_server, "A3 should sometimes target servers (40% prob)"
 
     def test_a4_can_return_server_id(self):
         from unittest.mock import MagicMock
@@ -345,17 +384,20 @@ class TestServerAwareInjectors:
     def test_a6_can_return_server_id(self):
         from unittest.mock import MagicMock
 
+        import backend.generator.anomaly_injectors as ai
+
         mock = MagicMock()
         t = datetime.now(timezone.utc)
-        results = set()
-        for _ in range(50):
-            results.add(inject_a6(mock, t))
-        has_server = any(r in SERVERS for r in results)
-        has_atm = any(r in ATMS for r in results)
+        entities = set()
+        for _ in range(25):
+            ai._anomaly_state = {}
+            for _ in range(120):
+                entities.add(inject_a6(mock, t))
+            inject_a6(mock, t)  # terminal TIMEOUT event, resets state
+        has_server = any(r in SERVERS for r in entities)
+        has_atm = any(r in ATMS for r in entities)
         assert has_atm, "A6 should sometimes target ATMs"
-        assert has_server, (
-            "A6 should sometimes target servers (40% prob over 50 trials)"
-        )
+        assert has_server, "A6 should sometimes target servers (40% prob)"
 
     def test_a1_only_targets_atms(self):
         from unittest.mock import MagicMock
