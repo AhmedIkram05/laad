@@ -12,8 +12,8 @@ variable "environment" {
   default     = "production"
 }
 
-variable "public_subnet_id" {
-  description = "The first public subnet ID from the VPC module for the Kafka EC2 instance placement"
+variable "private_subnet_id" {
+  description = "The private subnet ID from the VPC module for the Kafka EC2 instance placement (Kafka is not publicly addressable)"
   type        = string
 }
 

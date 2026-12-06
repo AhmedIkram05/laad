@@ -15,15 +15,7 @@ mock_provider "aws" {
     defaults = {
       id         = "i-1234567890abcdef0"
       private_ip = "10.0.1.100"
-      public_ip  = "54.123.45.67"
       arn        = "arn:aws:ec2:eu-west-2:123456789012:instance/i-1234567890abcdef0"
-    }
-  }
-  mock_resource "aws_eip" {
-    defaults = {
-      id        = "eipalloc-12345678"
-      public_ip = "54.123.45.67"
-      domain    = "vpc"
     }
   }
 }
@@ -31,7 +23,7 @@ mock_provider "aws" {
 variables {
   project_name     = "laad"
   environment      = "production"
-  public_subnet_id = "subnet-abc"
+  private_subnet_id = "subnet-priv-abc"
   kafka_sg_id      = "sg-12345"
 }
 
@@ -54,14 +46,6 @@ run "test_kafka_outputs_apply" {
     error_message = "Kafka module: kafka_private_ip output must be present"
   }
   assert {
-    condition     = can(module.kafka.kafka_public_ip)
-    error_message = "Kafka module: kafka_public_ip output must be present"
-  }
-  assert {
-    condition     = can(module.kafka.kafka_eip_id)
-    error_message = "Kafka module: kafka_eip_id output must be present"
-  }
-  assert {
     condition     = can(module.kafka.kafka_instance_id)
     error_message = "Kafka module: kafka_instance_id output must be present"
   }
@@ -76,7 +60,7 @@ run "test_kafka_variable_overrides" {
   variables {
     project_name     = "test-kafka"
     environment      = "dev"
-    public_subnet_id = "subnet-xyz"
+    private_subnet_id = "subnet-priv-xyz"
     kafka_sg_id      = "sg-99999"
   }
   assert {

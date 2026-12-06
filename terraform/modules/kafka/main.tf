@@ -82,13 +82,11 @@ resource "aws_iam_instance_profile" "kafka" {
 # checkov:skip=CKV2_AWS_41:EC2 instance does not require IMDSv2 for dev single-instance Kafka
 # checkov:skip=CKV_AWS_126:EC2 detailed monitoring not required for dev Kafka instance
 # checkov:skip=CKV_AWS_135:EC2 EBS encryption not enforced for dev ephemeral Kafka storage
-# checkov:skip=CKV_AWS_88:EC2 public IP associated intentionally for dev Kafka accessibility
 resource "aws_instance" "kafka" {
   ami                         = data.aws_ami.amazon_linux_2023.id
   instance_type               = "t4g.small"
-  subnet_id                   = var.public_subnet_id
+  subnet_id                   = var.private_subnet_id
   vpc_security_group_ids      = [var.kafka_sg_id]
-  associate_public_ip_address = true
   iam_instance_profile        = aws_iam_instance_profile.kafka.name
   key_name                    = null
 
@@ -108,21 +106,6 @@ resource "aws_instance" "kafka" {
 
   tags = {
     Name        = "laad-kafka"
-    Environment = var.environment
-    Project     = var.project_name
-  }
-}
-
-# ---------------------------------------------------------------------------
-# Elastic IP for Kafka (stable addressing)
-# ---------------------------------------------------------------------------
-
-resource "aws_eip" "kafka" {
-  domain   = "vpc"
-  instance = aws_instance.kafka.id
-
-  tags = {
-    Name        = "laad-kafka-eip"
     Environment = var.environment
     Project     = var.project_name
   }

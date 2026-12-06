@@ -134,6 +134,12 @@ variable "cors_origins" {
   default     = "http://localhost:5173,https://d123.cloudfront.net"
 }
 
+variable "alb_certificate_arn" {
+  description = "ARN of an ACM certificate for the ALB HTTPS:443 listener. When empty, no HTTPS listener is created (ALB remains HTTP-only)."
+  type        = string
+  default     = ""
+}
+
 # Wildcards because the CloudFront distribution domain is created in the
 # frontend module, which already depends on this module's ALB; passing the
 # exact domain would create a Terraform dependency cycle. Starlette supports

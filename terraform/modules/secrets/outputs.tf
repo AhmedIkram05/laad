@@ -8,12 +8,6 @@ output "db_master_secret_arn" {
   value       = aws_secretsmanager_secret.db_master.arn
 }
 
-output "db_master_password" {
-  description = "Auto-generated RDS master password"
-  value       = random_password.rds_master.result
-  sensitive   = true
-}
-
 # Secret 2 – MLflow DB
 output "mlflow_db_secret_arn" {
   description = "ARN of the MLflow DB connection secret (laad/db/mlflow)"

@@ -52,10 +52,10 @@ module "rds" {
 module "kafka" {
   source = "./modules/kafka"
 
-  project_name     = var.project_name
-  environment      = var.environment
-  public_subnet_id = module.vpc.public_subnet_ids[0]
-  kafka_sg_id      = module.vpc.kafka_sg_id
+  project_name      = var.project_name
+  environment       = var.environment
+  private_subnet_id = module.vpc.private_subnet_ids[0]
+  kafka_sg_id       = module.vpc.kafka_sg_id
 }
 
 # Batch 2a: ECS module
@@ -81,6 +81,7 @@ module "ecs" {
   rds_port                   = module.rds.rds_port
   rds_db_name                = module.rds.rds_db_name
   db_master_secret_arn       = module.rds.db_master_secret_arn
+  alb_certificate_arn        = var.alb_certificate_arn
   jwt_secret_arn             = module.secrets.jwt_secret_arn
   sagemaker_secret_arn       = module.secrets.sagemaker_secret_arn
   mlflow_tracking_secret_arn = module.secrets.mlflow_secret_arn
