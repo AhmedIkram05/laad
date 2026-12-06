@@ -21,7 +21,7 @@ const navItems = [
   { path: "/completed", icon: CheckCircle, label: "Completed" },
 ];
 
-export function Sidebar({ collapsed, onToggle }) {
+export function Sidebar({ collapsed, onToggle, isMobile }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
@@ -38,9 +38,10 @@ export function Sidebar({ collapsed, onToggle }) {
   return (
     <aside
       className={cn(
-        "h-screen bg-card border-r border-border flex flex-col",
-        "fixed left-0 top-0 z-50 transition-all duration-200",
-        collapsed ? "w-16" : "w-60"
+        "h-screen bg-card border-r border-border flex flex-col transition-all duration-300",
+        isMobile
+          ? `fixed inset-0 z-50 ${collapsed ? "-translate-x-full" : "translate-x-0"}`
+          : `fixed left-0 top-0 z-50 ${collapsed ? "w-16" : "w-60"}`,
       )}
     >
       <div className="h-16 flex items-center justify-between px-4 border-b border-border">
