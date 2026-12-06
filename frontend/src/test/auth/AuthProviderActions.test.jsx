@@ -3,6 +3,10 @@ import { render, screen, act, waitFor } from "@testing-library/react";
 import { AuthProvider } from "../../auth/AuthProvider";
 import { useAuth } from "../../auth/useAuth";
 
+vi.mock("sonner", () => ({
+    toast: { error: vi.fn(), success: vi.fn() },
+}));
+
 function Consumer({ onAuth }) {
   const auth = useAuth();
   if (onAuth) onAuth(auth);
@@ -61,7 +65,7 @@ describe("AuthProvider actions", () => {
     );
   });
 
-  it("logout clears state when the server call fails", async () => {
+  it("logout does not clear session when the server call fails", async () => {
     global.fetch = vi.fn().mockImplementation((url) => {
       if (String(url).includes("/auth/me")) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ username: "u" }) });
@@ -78,7 +82,9 @@ describe("AuthProvider actions", () => {
 
     await act(async () => { await captured.logout(); });
 
-    expect(screen.getByTestId("user").textContent).toBe("null");
+    // Logout failed: the HttpOnly cookie is still valid, so the session must
+    // NOT be silently cleared (the next /auth/me would log the user back in).
+    expect(screen.getByTestId("user").textContent).toBe("u");
   });
 
   it("unmounts cleanly during /auth/me flight", async () => {
