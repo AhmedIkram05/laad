@@ -204,6 +204,11 @@ def score_semantics(items: list[dict]) -> Optional[dict]:
     ece_top, _ = expected_calibration_error(tops, labels)
     ece_interp, _ = expected_calibration_error(interps, labels)
 
+    # RAG-12: with an all-positive golden set FP/TN are structurally zero, so
+    # ECE/accuracy cannot meaningfully measure calibration — the report is
+    # non-decisive until negative/incorrect reference items are added.
+    non_decisive = len(set(labels)) < 2
+
     def _stats(confs: list[float], ece: float) -> dict:
         return {
             "n": len(confs),
@@ -214,14 +219,18 @@ def score_semantics(items: list[dict]) -> Optional[dict]:
                 sum(1 for c in confs if c >= POSITIVE_THRESHOLD) / len(confs), 4
             ),
             "ece_10bin": round(ece, 4),
+            "non_decisive": non_decisive,
         }
 
     return {
         "note": (
             "All golden labels positive: ECE lower = better calibrated "
             "(predictions should sit near 1.0); accuracy@0.5 = agreement "
-            "with pass verdicts."
+            "with pass verdicts. Non-decisive until both classes exist."
+            if non_decisive
+            else "ECE/accuracy computed over both classes."
         ),
+        "non_decisive": non_decisive,
         "top_level_certainty_probability": _stats(tops, ece_top),
         "interpolated_score_normalized": _stats(interps, ece_interp),
     }
