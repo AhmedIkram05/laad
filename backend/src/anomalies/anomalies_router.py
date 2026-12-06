@@ -213,8 +213,9 @@ def listAnomalies(
                         COUNT(*) AS count,
                         MAX(detected_at) AS latest,
                         MAX(CASE UPPER(severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END) AS max_severity_rank
                     FROM anomalies
                     WHERE {where_sql}
@@ -229,8 +230,9 @@ def listAnomalies(
                         SELECT a2.id FROM anomalies a2
                         WHERE a2.atm_id = g.atm_id
                         ORDER BY CASE UPPER(a2.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a2.detected_at DESC
                         LIMIT 1
                     ) AS representative_id
@@ -266,8 +268,9 @@ def listAnomalies(
                         COUNT(*) AS count,
                         MAX(detected_at) AS latest_detected_at,
                         MAX(CASE UPPER(severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END) AS max_severity_rank
                     FROM anomalies
                     WHERE {where_sql}
@@ -283,8 +286,9 @@ def listAnomalies(
                         SELECT a2.id FROM anomalies a2
                         WHERE a2.atm_id = g.atm_id AND a2.anomaly_type = g.anomaly_type
                         ORDER BY CASE UPPER(a2.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a2.detected_at DESC
                         LIMIT 1
                     ) AS representative_id,
@@ -292,8 +296,9 @@ def listAnomalies(
                         SELECT a3.title FROM anomalies a3
                         WHERE a3.atm_id = g.atm_id AND a3.anomaly_type = g.anomaly_type
                         ORDER BY CASE UPPER(a3.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a3.detected_at DESC
                         LIMIT 1
                     ) AS title,
@@ -301,8 +306,9 @@ def listAnomalies(
                         SELECT a4.severity FROM anomalies a4
                         WHERE a4.atm_id = g.atm_id AND a4.anomaly_type = g.anomaly_type
                         ORDER BY CASE UPPER(a4.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a4.detected_at DESC
                         LIMIT 1
                     ) AS representative_severity,
@@ -310,8 +316,9 @@ def listAnomalies(
                         SELECT a5.correlation_id FROM anomalies a5
                         WHERE a5.atm_id = g.atm_id AND a5.anomaly_type = g.anomaly_type
                         ORDER BY CASE UPPER(a5.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a5.detected_at DESC
                         LIMIT 1
                     ) AS correlation_id,
@@ -319,8 +326,9 @@ def listAnomalies(
                         SELECT a6.is_starred FROM anomalies a6
                         WHERE a6.atm_id = g.atm_id AND a6.anomaly_type = g.anomaly_type
                         ORDER BY CASE UPPER(a6.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a6.detected_at DESC
                         LIMIT 1
                     ) AS is_starred
@@ -371,8 +379,9 @@ def listAnomalies(
                         SELECT a2.id FROM anomalies a2
                         WHERE a2.atm_id = g.atm_id AND a2.title = g.title
                         ORDER BY CASE UPPER(a2.severity)
-                            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-                            WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+                            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                            WHEN 'LOW' THEN 1 ELSE 0
                         END DESC, a2.detected_at DESC
                         LIMIT 1
                     ) AS representative_id
