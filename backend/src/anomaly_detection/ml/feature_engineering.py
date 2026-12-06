@@ -20,10 +20,13 @@ FEATURE_COUNT constant, and re-run training to regenerate model artifacts.
 from __future__ import annotations
 
 import json
+import logging
 import numpy as np
 import pandas as pd
 from datetime import datetime
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 FEATURE_NAMES = [
     # Metric features (16)
@@ -325,7 +328,7 @@ def extract_features(rows: list[dict[str, Any]]) -> np.ndarray:
 
     atm_unique_count = int(df["atm_id"].dropna().nunique())
 
-    return np.array(
+    features = np.array(
         [
             # Metric features (16)
             jvm_mem["mean"],
@@ -384,6 +387,12 @@ def extract_features(rows: list[dict[str, Any]]) -> np.ndarray:
         ],
         dtype=np.float32,
     )
+    # Guard: never pass NaN/inf into the model — coerce to 0.0 and log so
+    # bad payloads can't poison inference (ML-14).
+    if not np.isfinite(features).all():
+        log.warning("extract_features: non-finite values coerced to 0.0")
+        features = np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
+    return features
 
 
 def extract_label(rows: list[dict[str, Any]]) -> str | None:
