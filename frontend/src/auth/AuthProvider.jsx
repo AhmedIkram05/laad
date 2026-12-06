@@ -6,6 +6,7 @@
 
 /* External Libraries */
 import React, { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { AuthContext } from "./useAuth";
 import {
     AUTH_EXPIRED_EVENT,
@@ -79,15 +80,26 @@ export function AuthProvider({ children }) {
 
     const logout = async () => {
         beginAuthSession();
+        let loggedOut = false;
         try {
-            await fetch(`${API_BASE_URL}/auth/logout`, {
+            const res = await fetch(`${API_BASE_URL}/auth/logout`, {
                 method: "POST",
                 credentials: "include",
             });
+            if (!res.ok) {
+                toast.error("Logout failed — please try again");
+            } else {
+                loggedOut = true;
+            }
         } catch {
-            // Clear local state even if the server call fails.
+            toast.error("Could not reach server — logout did not complete");
         }
-        setUser(null);
+        // Never silently clear the session on a failed logout: the HttpOnly
+        // cookie is still valid and the next /auth/me would log the user back
+        // in (audit FE-05).
+        if (loggedOut) {
+            setUser(null);
+        }
         setLoading(false);
     };
 
