@@ -98,8 +98,9 @@ def record_trace(query_id: Optional[int], trace: Optional[dict]) -> None:
                 """
                 INSERT INTO rag_agent_traces
                 (query_id, mode, rounds, model_calls, tool_calls, latencies,
-                 selected_tools, retries, retry_trigger, model_calls_truncated)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 selected_tools, retries, retry_trigger, model_calls_truncated,
+                 tokens_in, tokens_out, provider, cost_usd)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     query_id,
@@ -112,6 +113,10 @@ def record_trace(query_id: Optional[int], trace: Optional[dict]) -> None:
                     record.retries,
                     record.retry_trigger,
                     record.model_calls_truncated,
+                    record.tokens_in,
+                    record.tokens_out,
+                    record.provider,
+                    record.cost_usd,
                 ),
             )
     except Exception as e:  # noqa: BLE001 - telemetry must never break the request

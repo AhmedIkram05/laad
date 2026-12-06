@@ -110,6 +110,10 @@ CREATE TABLE IF NOT EXISTS rag_agent_traces (
     retries INTEGER NOT NULL DEFAULT 0,
     retry_trigger DOUBLE PRECISION,
     model_calls_truncated BOOLEAN NOT NULL DEFAULT FALSE,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    provider TEXT,
+    cost_usd DOUBLE PRECISION,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

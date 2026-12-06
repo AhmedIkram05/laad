@@ -550,36 +550,54 @@ async def query(
 
         # Champion = agentic (RAG_CHAMPION=agentic default). Fall back to legacy
         # direct retriever+generator when the agent errors or returns no sources.
+        # End-to-end per-query deadline: one slow provider/retriever must not
+        # tie up a worker thread-pool slot for many minutes (audit RAG-16).
+        budget = config.llm_request_budget_s
+
         if config.champion == "agentic":
-            champion_result = await _run_champion_query(
-                query=request.query,
-                sanitized_query=sanitized_query,
-                atm_id=atm_id,
-                top_k=request.top_k,
-                current_user=current_user,
-                cacheable=use_cache,
-            )
+            try:
+                async with asyncio.timeout(budget):
+                    champion_result = await _run_champion_query(
+                        query=request.query,
+                        sanitized_query=sanitized_query,
+                        atm_id=atm_id,
+                        top_k=request.top_k,
+                        current_user=current_user,
+                        cacheable=use_cache,
+                    )
+            except asyncio.TimeoutError:
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail="Query processing timed out.",
+                )
             if champion_result is not None:
                 return champion_result
 
         # Legacy path blocks on retriever/LLM/Postgres/Redis I/O; run it off
         # the event loop.
-        return await asyncio.to_thread(
-            _run_legacy_query,
-            query=request.query,
-            sanitized_query=sanitized_query,
-            query_type=query_type,
-            atm_id=atm_id,
-            anomaly_type=anomaly_type,
-            error_only=error_only,
-            most_recent_first=most_recent_first,
-            top_k=request.top_k,
-            include_uncertainty=request.include_uncertainty,
-            enable_reflexion=request.enable_reflexion,
-            enable_citation_grounding=request.enable_citation_grounding,
-            enable_self_consistency=request.enable_self_consistency,
-            current_user=current_user,
-        )
+        try:
+            async with asyncio.timeout(budget):
+                return await asyncio.to_thread(
+                    _run_legacy_query,
+                    query=request.query,
+                    sanitized_query=sanitized_query,
+                    query_type=query_type,
+                    atm_id=atm_id,
+                    anomaly_type=anomaly_type,
+                    error_only=error_only,
+                    most_recent_first=most_recent_first,
+                    top_k=request.top_k,
+                    include_uncertainty=request.include_uncertainty,
+                    enable_reflexion=request.enable_reflexion,
+                    enable_citation_grounding=request.enable_citation_grounding,
+                    enable_self_consistency=request.enable_self_consistency,
+                    current_user=current_user,
+                )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Query processing timed out.",
+            )
 
     except HTTPException:
         raise
@@ -627,12 +645,21 @@ async def agent_query(
         from backend.src.rag.agent import run_agent_query
         from backend.src.rag.agent_types import AgentMode
 
-        result = await run_agent_query(
-            query=sanitized_query,
-            atm_id=atm_id,
-            mode=AgentMode(request.mode),
-            top_k=request.top_k,
-        )
+        # End-to-end per-query deadline (audit RAG-16).
+        budget = config.llm_request_budget_s
+        try:
+            async with asyncio.timeout(budget):
+                result = await run_agent_query(
+                    query=sanitized_query,
+                    atm_id=atm_id,
+                    mode=AgentMode(request.mode),
+                    top_k=request.top_k,
+                )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Query processing timed out.",
+            )
 
         if result.get("error"):
             logger.error("Agent query failed: %s", result.get("error"))
