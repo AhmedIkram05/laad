@@ -1,9 +1,10 @@
 """Anomaly injection functions for continuous generator.
 
-Each injector receives a Kafka producer and a datetime. A3 and A6
-throttle to one message per invocation to simulate real-time generation
-over 90 and 120 ticks respectively. A1, A2, A4, A5, A7 produce their
-full signal cascade in a single call (matches real-world burst behavior).
+Each injector receives a Kafka producer and a datetime. A3 and A6 emit one
+progressive tick per invocation (90 and 120 ticks respectively), tracked in
+``_anomaly_state`` using the current tick's timestamp, so a live call never
+re-emits a full backdated window (audit KAF-11). A1, A2, A4, A5, A7 produce
+their full signal cascade in a single call (matches real-world burst behavior).
 """
 
 from __future__ import annotations
@@ -23,11 +24,11 @@ def _pick_entity(server_prob: float = 0.0) -> str:
     return random.choice(ATMS)
 
 
-def _get_progressive_state(key: str) -> dict:
+def _get_progressive_state(key: str, atm: str | None = None) -> dict:
     """Returns the active progressive anomaly state for a key."""
     if key not in _anomaly_state:
         _anomaly_state[key] = {
-            "atm": random.choice(ATMS),
+            "atm": atm or random.choice(ATMS),
             "corr_id": str(uuid4()),
             "produced": 0,
         }
@@ -211,17 +212,17 @@ def inject_a2(producer, t: datetime) -> str | None:
 def inject_a3(producer, t: datetime) -> str | None:
     """Inject A3 JVM Memory Leak → OOM.
 
-    Exact signal patterns per guide (90-minute window):
-      - Prometheus: jvm_memory_used_bytes rising: 300MB → 1040MB (monotonic)
-      - Prometheus: jvm_gc_pause_seconds_sum: 0.45s → 24.7s (GC thrashing)
-      - Prometheus: process_cpu_usage rising to 0.94 (94%)
-      - GCP: container/cpu/usage_time rising to 94%
-      - Terminal Handler: OutOfMemoryError FATAL event
-    Returns the ATM/Server ID used.
+    Emits one progressive 1-minute tick per invocation (90 ticks total per
+    entity), tracked in ``_anomaly_state`` using the current tick's timestamp
+    (not backdated), then the terminal OutOfMemoryError event. Each call picks
+    an entity (40% servers) and advances that entity's anomaly by one minute
+    instead of re-emitting a 90-minute backdated window (audit KAF-11).
     """
     atm = _pick_entity(server_prob=0.4)
-    corr_id = str(uuid4())
+    state = _get_progressive_state(f"A3:{atm}", atm)
+    corr_id = state["corr_id"]
     pod_name = f"terminal-handler-{atm.lower()}"
+    i = state["produced"]
 
     jvm_start = 300_000_000
     jvm_end = 1_040_000_000
@@ -231,76 +232,80 @@ def inject_a3(producer, t: datetime) -> str | None:
     gc_end = 24.7
     gc_step = (gc_end - gc_start) / 90
 
-    for i in range(90):
-        tick_t = t - timedelta(minutes=90 - i)
-        jvm_mem = jvm_start + (i * jvm_step)
-        producer.send_metric(
+    if i >= 90:
+        # All 90 ticks produced for this entity: emit the terminal OOM event
+        # once, then reset this entity's state.
+        producer.send_event(
             {
-                "timestamp": tick_t.isoformat(),
-                "source": "PROMETHEUS",
-                "entity_id": atm,
-                "metric_name": "jvm_memory_used_bytes",
-                "metric_value": jvm_mem,
+                "timestamp": t.isoformat(),
+                "source": "TERMINAL_HANDLER",
+                "atm_id": atm,
+                "event_type": "OutOfMemoryError",
+                "severity": "FATAL",
+                "message": "Java heap space",
                 "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
                 "correlation_id": corr_id,
                 "message_id": str(uuid4()),
             }
         )
+        _anomaly_state.pop(f"A3:{atm}", None)
+        return atm
 
-        gc_pause = gc_start + (i * gc_step)
-        producer.send_metric(
-            {
-                "timestamp": tick_t.isoformat(),
-                "source": "PROMETHEUS",
-                "entity_id": atm,
-                "metric_name": "jvm_gc_pause_seconds_sum",
-                "metric_value": gc_pause,
-                "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
-                "correlation_id": corr_id,
-                "message_id": str(uuid4()),
-            }
-        )
-
-        cpu_usage = 0.94
-        producer.send_metric(
-            {
-                "timestamp": tick_t.isoformat(),
-                "source": "PROMETHEUS",
-                "entity_id": atm,
-                "metric_name": "process_cpu_usage",
-                "metric_value": cpu_usage,
-                "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
-                "correlation_id": corr_id,
-                "message_id": str(uuid4()),
-            }
-        )
-
-        producer.send_metric(
-            {
-                "timestamp": tick_t.isoformat(),
-                "source": "CLOUD",
-                "entity_id": atm,
-                "metric_name": "container/cpu/usage_time",
-                "metric_value": 94.0,
-                "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
-                "correlation_id": corr_id,
-                "message_id": str(uuid4()),
-            }
-        )
-
-    producer.send_event(
+    jvm_mem = jvm_start + (i * jvm_step)
+    producer.send_metric(
         {
             "timestamp": t.isoformat(),
-            "source": "TERMINAL_HANDLER",
-            "atm_id": atm,
-            "event_type": "OutOfMemoryError",
-            "severity": "FATAL",
-            "message": "Java heap space",
+            "source": "PROMETHEUS",
+            "entity_id": atm,
+            "metric_name": "jvm_memory_used_bytes",
+            "metric_value": jvm_mem,
             "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
             "correlation_id": corr_id,
             "message_id": str(uuid4()),
         }
     )
+
+    gc_pause = gc_start + (i * gc_step)
+    producer.send_metric(
+        {
+            "timestamp": t.isoformat(),
+            "source": "PROMETHEUS",
+            "entity_id": atm,
+            "metric_name": "jvm_gc_pause_seconds_sum",
+            "metric_value": gc_pause,
+            "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
+            "correlation_id": corr_id,
+            "message_id": str(uuid4()),
+        }
+    )
+
+    producer.send_metric(
+        {
+            "timestamp": t.isoformat(),
+            "source": "PROMETHEUS",
+            "entity_id": atm,
+            "metric_name": "process_cpu_usage",
+            "metric_value": 0.94,
+            "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
+            "correlation_id": corr_id,
+            "message_id": str(uuid4()),
+        }
+    )
+
+    producer.send_metric(
+        {
+            "timestamp": t.isoformat(),
+            "source": "CLOUD",
+            "entity_id": atm,
+            "metric_name": "container/cpu/usage_time",
+            "metric_value": 94.0,
+            "payload": {"_anomaly_tag": "A3", "pod_name": pod_name},
+            "correlation_id": corr_id,
+            "message_id": str(uuid4()),
+        }
+    )
+
+    state["produced"] = i + 1
     return atm
 
 
@@ -535,16 +540,17 @@ def inject_a5(producer, t: datetime) -> str | None:
 def inject_a6(producer, t: datetime) -> str | None:
     """Inject A6 OS Memory Pressure → Application Timeout.
 
-    Exact signal patterns per guide (120-minute window):
-      - Windows OS: memory_usage_percent: 46% → 98.75% (over 2 hours)
-      - Windows OS: network_errors growing: 0 → 22
-      - Windows OS: cpu_usage_percent rising to 91.5%
-      - ATM App: event_type=TIMEOUT with error_detail containing "ThreadAbortException"
-    Returns the ATM/Server ID used.
+    Emits one progressive 1-minute tick per invocation (120 ticks total per
+    entity), tracked in ``_anomaly_state`` using the current tick's timestamp
+    (not backdated), then the terminal TIMEOUT event. Each call picks an
+    entity (40% servers) and advances that entity's anomaly by one minute
+    instead of re-emitting a 120-minute backdated window (audit KAF-11).
     """
     atm = _pick_entity(server_prob=0.4)
-    corr_id = str(uuid4())
+    state = _get_progressive_state(f"A6:{atm}", atm)
+    corr_id = state["corr_id"]
     loc = ATM_LOCATIONS.get(atm, f"SRV-{atm.split('-')[-1]}")
+    i = state["produced"]
 
     mem_start = 46.0
     mem_end = 98.75
@@ -554,67 +560,72 @@ def inject_a6(producer, t: datetime) -> str | None:
     net_err_end = 22
     net_err_step = (net_err_end - net_err_start) / 120
 
-    for i in range(120):
-        tick_t = t - timedelta(minutes=120 - i)
-        mem_val = mem_start + (i * mem_step)
-        producer.send_metric(
+    if i >= 120:
+        # All 120 ticks produced for this entity: emit the terminal TIMEOUT
+        # event once, then reset this entity's state.
+        producer.send_event(
             {
-                "timestamp": tick_t.isoformat(),
-                "source": "OS",
-                "entity_id": atm,
-                "metric_name": "memory_usage_percent",
-                "metric_value": mem_val,
-                "payload": {"_anomaly_tag": "A6", "location_code": loc},
+                "timestamp": t.isoformat(),
+                "source": "ATM_APP",
+                "atm_id": atm,
+                "event_type": "TIMEOUT",
+                "severity": "ERROR",
+                "message": "OS resource timeout - ThreadAbortException",
+                "payload": {
+                    "_anomaly_tag": "A6",
+                    "error_code": "ERR-MEM",
+                    "error_detail": "ThreadAbortException: Thread was being aborted due to memory pressure",
+                },
                 "correlation_id": corr_id,
                 "message_id": str(uuid4()),
             }
         )
+        _anomaly_state.pop(f"A6:{atm}", None)
+        return atm
 
-        net_err_val = net_err_start + (i * net_err_step)
-        producer.send_metric(
-            {
-                "timestamp": tick_t.isoformat(),
-                "source": "OS",
-                "entity_id": atm,
-                "metric_name": "network_errors",
-                "metric_value": net_err_val,
-                "payload": {"_anomaly_tag": "A6"},
-                "correlation_id": corr_id,
-                "message_id": str(uuid4()),
-            }
-        )
-
-        cpu_val = 20 + (i * 0.596)
-        producer.send_metric(
-            {
-                "timestamp": tick_t.isoformat(),
-                "source": "OS",
-                "entity_id": atm,
-                "metric_name": "cpu_usage_percent",
-                "metric_value": cpu_val,
-                "payload": {"_anomaly_tag": "A6"},
-                "correlation_id": corr_id,
-                "message_id": str(uuid4()),
-            }
-        )
-
-    producer.send_event(
+    mem_val = mem_start + (i * mem_step)
+    producer.send_metric(
         {
             "timestamp": t.isoformat(),
-            "source": "ATM_APP",
-            "atm_id": atm,
-            "event_type": "TIMEOUT",
-            "severity": "ERROR",
-            "message": "OS resource timeout - ThreadAbortException",
-            "payload": {
-                "_anomaly_tag": "A6",
-                "error_code": "ERR-MEM",
-                "error_detail": "ThreadAbortException: Thread was being aborted due to memory pressure",
-            },
+            "source": "OS",
+            "entity_id": atm,
+            "metric_name": "memory_usage_percent",
+            "metric_value": mem_val,
+            "payload": {"_anomaly_tag": "A6", "location_code": loc},
             "correlation_id": corr_id,
             "message_id": str(uuid4()),
         }
     )
+
+    net_err_val = net_err_start + (i * net_err_step)
+    producer.send_metric(
+        {
+            "timestamp": t.isoformat(),
+            "source": "OS",
+            "entity_id": atm,
+            "metric_name": "network_errors",
+            "metric_value": net_err_val,
+            "payload": {"_anomaly_tag": "A6"},
+            "correlation_id": corr_id,
+            "message_id": str(uuid4()),
+        }
+    )
+
+    cpu_val = 20 + (i * 0.596)
+    producer.send_metric(
+        {
+            "timestamp": t.isoformat(),
+            "source": "OS",
+            "entity_id": atm,
+            "metric_name": "cpu_usage_percent",
+            "metric_value": cpu_val,
+            "payload": {"_anomaly_tag": "A6"},
+            "correlation_id": corr_id,
+            "message_id": str(uuid4()),
+        }
+    )
+
+    state["produced"] = i + 1
     return atm
 
 

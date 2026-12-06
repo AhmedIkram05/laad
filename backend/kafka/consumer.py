@@ -50,6 +50,7 @@ from backend.kafka.handlers.event_handler import (
 )
 from backend.kafka.handlers.event_handler import EVENT_BATCH_INSERT_SQL
 from backend.kafka.handlers.metric_handler import METRIC_BATCH_INSERT_SQL
+from backend.kafka.dlq import push_to_dlq
 from backend.src.anomaly_detection.ml.ml_detector import MLAnomalyDetector
 from backend.src.cache import get_redis_client
 from backend.src.database.connection import get_conn, release_conn
@@ -398,10 +399,22 @@ def run_consumer() -> None:
                     msg = _deserialise(raw_msg.value)
 
                     if msg is None:
+                        raw_detail = (
+                            repr(raw_msg.value[:500])
+                            if raw_msg.value is not None
+                            else "None"
+                        )
                         route_raw_ingestion_errors(
                             source="KAFKA_CONSUMER",
                             error_detail="Failed to deserialise message bytes",
-                            raw_input=repr(raw_msg.value[:500]),
+                            raw_input=raw_detail,
+                        )
+                        # Route the undeliverable raw message to the Redis
+                        # Stream DLQ so it can be inspected/replayed (audit KAF-12).
+                        push_to_dlq(
+                            raw_detail,
+                            "Failed to deserialise message bytes",
+                            "KAFKA_CONSUMER",
                         )
                         errors += 1
                         continue
@@ -447,6 +460,13 @@ def run_consumer() -> None:
                         processed += 1
                     else:
                         errors += 1
+                        # Route the failed message to the DLQ before offsets are
+                        # committed, so it is not silently dropped (audit KAF-12).
+                        push_to_dlq(
+                            msg,
+                            "Message handling failed",
+                            topic,
+                        )
 
             # Flush buffered rows once per poll batch, before committing
             # offsets (at-least-once: a failed flush leaves the batch
