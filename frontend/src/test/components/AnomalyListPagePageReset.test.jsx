@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { SearchProvider } from "../../components/GlobalSearch";
 
@@ -30,10 +30,13 @@ function makeFetch() {
       });
     }
     if (u.includes("/api/anomalies")) {
+      const parsed = new URL(u, "http://localhost");
+      const offset = parseInt(parsed.searchParams.get("offset") || "0", 10);
+      const limit = parseInt(parsed.searchParams.get("limit") || "200", 10);
+      const page = anomaliesResponse.slice(offset, offset + limit);
       return Promise.resolve({
         ok: true,
-        json: () =>
-          Promise.resolve({ data: anomaliesResponse, total: anomaliesResponse.length }),
+        json: () => Promise.resolve({ data: page, total: anomaliesResponse.length }),
       });
     }
     return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
@@ -64,10 +67,11 @@ describe("AnomalyListPage page reset on filter change (#17)", () => {
     await renderList();
     await screen.findByText("Issue 1");
 
-    // Move to page 3 of 3.
+    // Move to page 3 of 3. Each click triggers a server fetch; await between.
     fireEvent.click(screen.getByText("Next"));
+    await waitFor(() => expect(screen.getByText("Page 2 of 3")).toBeDefined());
     fireEvent.click(screen.getByText("Next"));
-    expect(screen.getByText("Page 3 of 3")).toBeDefined();
+    await waitFor(() => expect(screen.getByText("Page 3 of 3")).toBeDefined());
     expect(screen.getByText("Issue 41")).toBeDefined();
 
     // Change a filter → the new result set has a single page. Pre-fix this
