@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
   fetchAnomalies,
@@ -56,6 +56,27 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
       try {
         if (!isIntervalRefresh) {
           setLoading(true);
+          // A filter/sort change invalidates the current page offset: reset to
+          // page 1 so the new result set is fetched from the first offset.
+          const prev = prevFilters.current;
+          const changed =
+            prev.atmIdFilter !== atmIdFilter ||
+            prev.anomalyTypeFilter !== anomalyTypeFilter ||
+            prev.severityFilter !== severityFilter ||
+            prev.entityTypeFilter !== entityTypeFilter ||
+            prev.detectorTypeFilter !== detectorTypeFilter ||
+            prev.sortBy !== sortBy;
+          if (changed) {
+            setCurrentPage(1);
+            prevFilters.current = {
+              atmIdFilter,
+              anomalyTypeFilter,
+              severityFilter,
+              entityTypeFilter,
+              detectorTypeFilter,
+              sortBy,
+            };
+          }
         }
         const anomalyRes = await fetchAnomalies(
           isActive,
@@ -67,6 +88,8 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
           anomalyTypeFilter !== "all" ? anomalyTypeFilter : undefined,
           severityFilter !== "all" ? severityFilter : undefined,
           entityTypeFilter !== "all" ? entityTypeFilter : undefined,
+          (currentPage - 1) * ITEMS_PER_PAGE,
+          ITEMS_PER_PAGE,
           controller.signal
         );
         if (cancelled) return;
@@ -94,12 +117,24 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
     isActive,
     isStarred,
     sortBy,
+    currentPage,
     atmIdFilter,
     anomalyTypeFilter,
     severityFilter,
     entityTypeFilter,
     detectorTypeFilter,
   ]);
+
+  // Track previous filter/sort values so load() can reset the page when they
+  // change (without calling setState inside an effect).
+  const prevFilters = useRef({
+    atmIdFilter,
+    anomalyTypeFilter,
+    severityFilter,
+    entityTypeFilter,
+    detectorTypeFilter,
+    sortBy,
+  });
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -163,13 +198,16 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
     });
   }, [allAnomalies, query]);
 
-  const totalCount = filtered.length;
+  // totalCount comes from the server so pagination reflects the real result
+  // set, not just the rows fetched in this page.
+  const totalCount = serverTotal;
   const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE);
   // Clamp the active page to the result set: a filter change that shrinks the
   // list must not leave a stale page N>totalPages rendering an empty slice.
   const safePage = Math.min(currentPage, Math.max(totalPages, 1));
-  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
-  const pageAnomalies = filtered.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  // allAnomalies is already a single server page (limit=ITEMS_PER_PAGE), so
+  // no client-side slice is needed.
+  const pageAnomalies = filtered;
 
   const atms = entities.filter((e) => e.atm_id.startsWith("ATM-GB-"));
   const servers = entities.filter((e) => e.atm_id.startsWith("ATM-SERVER-"));
@@ -238,7 +276,7 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
     totalCount,
     serverTotal,
     loadedCount: allAnomalies.length,
-    isTruncated: serverTotal > allAnomalies.length,
+    isTruncated: safePage < totalPages,
     totalPages,
     safePage,
     pageAnomalies,
