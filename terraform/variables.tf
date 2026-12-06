@@ -41,3 +41,9 @@ variable "sagemaker_model_data_url" {
   type        = string
   default     = ""
 }
+
+variable "alb_certificate_arn" {
+  description = "ARN of an ACM certificate for the ALB HTTPS:443 listener (INF-07). When empty, no HTTPS listener is created."
+  type        = string
+  default     = ""
+}

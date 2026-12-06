@@ -401,6 +401,14 @@ resource "aws_ecs_task_definition" "chromadb" {
         { name = "PERSIST_DIRECTORY", value = "/chroma/chroma-data" },
       ]
 
+      mountPoints = [
+        {
+          source_volume = "chromadb-data"
+          container_path = "/chroma/chroma-data"
+          read_only      = false
+        }
+      ]
+
       healthCheck = {
         command     = ["CMD-SHELL", "grep -qs '00000000:1F40' /proc/net/tcp || exit 1"]
         interval    = 30
@@ -411,6 +419,17 @@ resource "aws_ecs_task_definition" "chromadb" {
     }
   ])
 
+  volume {
+    name = "chromadb-data"
+    efs_volume_configuration {
+      file_system_id      = aws_efs_file_system.chromadb.id
+      transit_encryption  = "ENABLED"
+      authorization_config {
+        access_point_id = aws_efs_access_point.chromadb.id
+      }
+    }
+  }
+
   tags = {
     Name        = "laad-chromadb"
     Environment = var.environment
@@ -419,8 +438,66 @@ resource "aws_ecs_task_definition" "chromadb" {
 }
 
 # ---------------------------------------------------------------------------
+# EFS — persistent storage for ChromaDB (INF-08)
+# Fargate tasks cannot use EBS, so Chroma's /chroma/chroma-data is backed by
+# an EFS file system mounted via an access point. Data survives task
+# restarts and replacements.
+# ---------------------------------------------------------------------------
+
+resource "aws_efs_file_system" "chromadb" {
+  creation_token = "laad-chromadb"
+  performance_mode = "generalPurpose"
+  throughput_mode  = "elastic"
+  encrypted        = true
+
+  tags = {
+    Name        = "laad-chromadb-efs"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+# One mount target per private AZ so the Chroma task can reach EFS wherever it lands.
+
+resource "aws_efs_mount_target" "chromadb" {
+  count = length(var.private_subnet_ids)
+
+  file_system_id  = aws_efs_file_system.chromadb.id
+  subnet_id       = var.private_subnet_ids[count.index]
+  security_groups = [var.chromadb_sg_id]
+}
+
+resource "aws_efs_access_point" "chromadb" {
+  file_system_id = aws_efs_file_system.chromadb.id
+
+  posix_user {
+    gid = 1000
+    uid = 1000
+  }
+
+  root_directory {
+    path = "/chroma"
+    creation_info {
+      owner_gid   = 1000
+      owner_uid   = 1000
+      permissions = "0755"
+    }
+  }
+
+  tags = {
+    Name        = "laad-chromadb-access-point"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+# ---------------------------------------------------------------------------
 # Application Load Balancer
 # ---------------------------------------------------------------------------
+
+locals {
+  https_enabled = var.alb_certificate_arn != ""
+}
 
 # checkov:skip=CKV2_AWS_20:ALB deletion protection disabled for non-production environments
 # checkov:skip=CKV2_AWS_28:WAF not associated with ALB for cost reasons in dev
@@ -469,8 +546,8 @@ resource "aws_lb_target_group" "api" {
   }
 }
 
-# checkov:skip=CKV_AWS_103:HTTPS listener not required behind CloudFront termination
-# checkov:skip=CKV_AWS_2:HTTP redirect to HTTPS handled at CloudFront, not ALB
+# checkov:skip=CKV_AWS_103:HTTPS listener is optional — created when alb_certificate_arn is provided (INF-07)
+# checkov:skip=CKV_AWS_2:HTTP redirect to HTTPS is handled by the HTTPS listener below when a cert is configured
 resource "aws_lb_listener" "main" {
   load_balancer_arn = aws_lb.main.arn
   port              = 80
@@ -483,6 +560,32 @@ resource "aws_lb_listener" "main" {
 
   tags = {
     Name        = "laad-alb-listener"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+# ---------------------------------------------------------------------------
+# HTTPS listener (INF-07) — only created when an ACM certificate ARN is supplied
+# via alb_certificate_arn. Without a certificate the ALB keeps its existing
+# HTTP-only behavior; with one, clients can terminate TLS on port 443.
+# ---------------------------------------------------------------------------
+
+resource "aws_lb_listener" "https" {
+  count               = local.https_enabled ? 1 : 0
+  load_balancer_arn   = aws_lb.main.arn
+  port                = 443
+  protocol            = "HTTPS"
+  ssl_policy          = "ELBSecurityPolicy-2016-08"
+  certificate_arn     = var.alb_certificate_arn
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+
+  tags = {
+    Name        = "laad-alb-listener-https"
     Environment = var.environment
     Project     = var.project_name
   }

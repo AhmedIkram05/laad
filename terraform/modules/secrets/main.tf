@@ -13,30 +13,18 @@
 # ---------------------------------------------------------------------------
 
 # ===========================================================================
-# Secret 1 – RDS master credentials
+# Secret 1 – RDS master credentials (secret container only)
 # ===========================================================================
-
-resource "random_password" "rds_master" {
-  length  = 24
-  special = false
-}
+# The secret container "laad/db/master" is owned by this module. The secret
+# VERSION is written exclusively by the RDS module (modules/rds/main.tf), which
+# is the only component with the real endpoint, username, and password. Having
+# both modules write a version to the same secret caused a drift/conflict
+# (INF-04); the RDS module is now the single writer.
 
 # checkov:skip=CKV2_AWS_57:SecretsManager automatic rotation not configured — passwords rotated manually
 # checkov:skip=CKV_AWS_149:SecretsManager KMS key not required for dev secrets
 resource "aws_secretsmanager_secret" "db_master" {
   name = "${var.project_name}/db/master"
-}
-
-resource "aws_secretsmanager_secret_version" "db_master" {
-  secret_id = aws_secretsmanager_secret.db_master.id
-  secret_string = jsonencode({
-    username               = "atm_user"
-    password               = random_password.rds_master.result
-    host                   = "PLACEHOLDER"
-    port                   = "5432"
-    dbname                 = "atm_platform"
-    db_instance_identifier = "laad-postgres"
-  })
 }
 
 # ===========================================================================

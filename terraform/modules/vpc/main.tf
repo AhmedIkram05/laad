@@ -237,6 +237,17 @@ resource "aws_security_group_rule" "alb_ingress_http" {
   security_group_id = aws_security_group.alb_sg.id
 }
 
+# checkov:skip=CKV_AWS_23:SG rule allows 0.0.0.0/0 on port 443 for HTTPS listener (INF-07)
+# checkov:skip=CKV_AWS_260:SG rule allows 0.0.0.0/0 on port 443 intentionally for dev
+resource "aws_security_group_rule" "alb_ingress_https" {
+  type              = "ingress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = aws_security_group.alb_sg.id
+}
+
 # ---------------------------------------------------------------------------
 # 2. ECS API Security Group — Port 8000 from ALB SG
 # ---------------------------------------------------------------------------

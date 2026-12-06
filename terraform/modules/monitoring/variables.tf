@@ -11,3 +11,9 @@ variable "environment" {
   type        = string
   default     = "production"
 }
+
+variable "alert_email" {
+  description = "Email address subscribed to the budget-alerts SNS topic. When empty, no subscription is created and alarms cannot deliver notifications."
+  type        = string
+  default     = ""
+}

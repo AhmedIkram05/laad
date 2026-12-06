@@ -121,3 +121,17 @@ resource "aws_cloudwatch_metric_alarm" "ecs_api_down" {
     Project     = var.project_name
   }
 }
+
+# ---------------------------------------------------------------------------
+# SNS Subscription — delivers alarm notifications to an email endpoint
+# ---------------------------------------------------------------------------
+# Without a subscription the budget_alerts topic has no subscribers (INF-05):
+# CloudWatch alarms can fire but nothing is notified. Create an email
+# subscription when alert_email is provided.
+
+resource "aws_sns_topic_subscription" "budget_alerts" {
+  count  = var.alert_email != "" ? 1 : 0
+  topic_arn = aws_sns_topic.budget_alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}

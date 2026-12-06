@@ -74,6 +74,23 @@ mock_provider "aws" {
       dashboard_name = "laad-dashboard-production"
     }
   }
+  mock_resource "aws_efs_file_system" {
+    defaults = {
+      id   = "fs-12345678"
+      arn  = "arn:aws:elasticfilesystem:eu-west-2:123456789012:file-system/fs-12345678"
+    }
+  }
+  mock_resource "aws_efs_mount_target" {
+    defaults = {
+      id = "fsmt-12345678"
+    }
+  }
+  mock_resource "aws_efs_access_point" {
+    defaults = {
+      id   = "fsap-12345678"
+      arn  = "arn:aws:elasticfilesystem:eu-west-2:123456789012:access-point/fsap-12345678"
+    }
+  }
 }
 
 variables {
