@@ -110,12 +110,16 @@ class TestInjectA3:
         assert mock.send_metric.call_count == 360
         assert mock.send_event.call_count == 0
 
-    def test_oom_event_after_90_ticks(self):
+    def test_oom_event_after_90_ticks(self, monkeypatch):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
+        import backend.generator.anomaly_injectors as ai
+
+        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
         for _ in range(90):
             inject_a3(mock, t)
-        # The 91st call emits the terminal OOM event and resets state.
+        assert mock.send_event.call_count == 0
+        # The 91st call for the same entity emits the terminal OOM event.
         inject_a3(mock, t)
         assert mock.send_event.call_count == 1
         call_args = mock.send_event.call_args[0][0]
@@ -144,14 +148,19 @@ class TestInjectA3:
         sources = {c[0][0]["source"] for c in mock.send_metric.call_args_list}
         assert sources == {"PROMETHEUS", "CLOUD"}
 
-    def test_state_resets_after_anomaly(self):
+    def test_state_resets_after_anomaly(self, monkeypatch):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
+        import backend.generator.anomaly_injectors as ai
+
+        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
         for _ in range(91):
             inject_a3(mock, t)
-        # State reset: a fresh call starts a new tick (4 metrics, no event).
+        assert mock.send_metric.call_count == 360
+        assert mock.send_event.call_count == 1
+        # State reset: a fresh call starts a new tick (4 metrics, no new event).
         inject_a3(mock, t)
-        assert mock.send_metric.call_count == 360 + 4
+        assert mock.send_metric.call_count == 364
         assert mock.send_event.call_count == 1
 
     def test_no_psycopg2_import(self):
@@ -235,12 +244,16 @@ class TestInjectA6:
         assert mock.send_metric.call_count == 360
         assert mock.send_event.call_count == 0
 
-    def test_timeout_event_after_120_ticks(self):
+    def test_timeout_event_after_120_ticks(self, monkeypatch):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
+        import backend.generator.anomaly_injectors as ai
+
+        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
         for _ in range(120):
             inject_a6(mock, t)
-        # The 121st call emits the terminal TIMEOUT event and resets state.
+        assert mock.send_event.call_count == 0
+        # The 121st call for the same entity emits the terminal TIMEOUT event.
         inject_a6(mock, t)
         assert mock.send_event.call_count == 1
         call_args = mock.send_event.call_args[0][0]
@@ -261,14 +274,19 @@ class TestInjectA6:
         sources = {c[0][0]["source"] for c in mock.send_metric.call_args_list}
         assert sources == {"OS"}
 
-    def test_state_resets_after_anomaly(self):
+    def test_state_resets_after_anomaly(self, monkeypatch):
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
+        import backend.generator.anomaly_injectors as ai
+
+        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
         for _ in range(121):
             inject_a6(mock, t)
-        # State reset: a fresh call starts a new tick (3 metrics, no event).
+        assert mock.send_metric.call_count == 360
+        assert mock.send_event.call_count == 1
+        # State reset: a fresh call starts a new tick (3 metrics, no new event).
         inject_a6(mock, t)
-        assert mock.send_metric.call_count == 360 + 3
+        assert mock.send_metric.call_count == 363
         assert mock.send_event.call_count == 1
 
 
