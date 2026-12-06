@@ -990,12 +990,12 @@ class AnomalyDetector:
 
                     if atm_id is None:
                         cur.execute(
-                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id IS NULL AND detected_at > %s",
+                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id IS NULL AND detected_at > %s AND is_active = 1",
                             (anomaly_type, cutoff),
                         )
                     else:
                         cur.execute(
-                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id = %s AND detected_at > %s",
+                            "SELECT 1 FROM anomalies WHERE anomaly_type = %s AND atm_id = %s AND detected_at > %s AND is_active = 1",
                             (anomaly_type, atm_id, cutoff),
                         )
                     if cur.fetchone():
