@@ -5946,7 +5946,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **RAG-16** `High` — No end-to-end or per-call deadline; LLM uses a new connection per call
 - [x] **RAG-17** `High` — Agent post-loop generation never passes `query_type`, so every answer uses the diagnostic prompt
 - [ ] **RAG-18** `High` — Telemetry silently drops token, cost and provider accounting
-- [ ] **RAG-19** `High` — `/agent` response never returns `query_id`, so clients cannot submit feedback
+- [x] **RAG-19** `High` — `/agent` response never returns `query_id`, so clients cannot submit feedback
 - [ ] **RAG-20** `Medium` — Cross-encoder logits are mapped to distance as `1 - score`, collapsing confidence to 0/1
 - [ ] **RAG-21** `Medium` — Temporal boost is overwritten by cross-encoder reranking
 - [ ] **RAG-22** `Medium` — Error payloads without `chunks`/`rows` become empty evidence rows
