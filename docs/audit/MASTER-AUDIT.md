@@ -5933,7 +5933,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **RAG-03** `Critical` — Agent/hybrid evidence drops vector distance, so retrieval confidence is always ~1.0
 - [ ] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
 - [x] **RAG-05** `High` — Prompt sanitization only affects retrieval/cache; raw query and unsanitized retrieved text reach the LLM
-- [ ] **RAG-06** `High` — `/agent` endpoint blocks the event loop on Redis and Postgres
+- [x] **RAG-06** `High` — `/agent` endpoint blocks the event loop on Redis and Postgres
 - [x] **RAG-07** `High` — Invalid `REDIS_CACHE_TTL` crashes config import
 - [ ] **RAG-08** `High` — OpenRouter-only deployments cannot run the agentic path
 - [ ] **RAG-09** `High` — `/agent` cache key omits `top_k`/`include_trace`; a trace-less result poisons the entry
