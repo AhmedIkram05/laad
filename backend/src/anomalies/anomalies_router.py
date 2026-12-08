@@ -111,7 +111,8 @@ def listAnomalies(
     limit: Optional[int] = Query(
         default=200,
         ge=0,
-        description="Max rows to return (default 200); pass explicitly to override",
+        le=1000,
+        description="Max rows to return (default 200, max 1000); pass explicitly to override",
     ),
     offset: int = Query(default=0, ge=0),
     currentUser: dict = Depends(get_current_user),
