@@ -5944,7 +5944,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **RAG-14** `High` — `_render_row` whitelist drops the most important fields of structured evidence
 - [ ] **RAG-15** `High` — Post-loop evidence is truncated in insertion order when the cross-encoder is not loaded
 - [x] **RAG-16** `High` — No end-to-end or per-call deadline; LLM uses a new connection per call
-- [ ] **RAG-17** `High` — Agent post-loop generation never passes `query_type`, so every answer uses the diagnostic prompt
+- [x] **RAG-17** `High` — Agent post-loop generation never passes `query_type`, so every answer uses the diagnostic prompt
 - [ ] **RAG-18** `High` — Telemetry silently drops token, cost and provider accounting
 - [ ] **RAG-19** `High` — `/agent` response never returns `query_id`, so clients cannot submit feedback
 - [ ] **RAG-20** `Medium` — Cross-encoder logits are mapped to distance as `1 - score`, collapsing confidence to 0/1
