@@ -5935,7 +5935,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **RAG-05** `High` — Prompt sanitization only affects retrieval/cache; raw query and unsanitized retrieved text reach the LLM
 - [x] **RAG-06** `High` — `/agent` endpoint blocks the event loop on Redis and Postgres
 - [x] **RAG-07** `High` — Invalid `REDIS_CACHE_TTL` crashes config import
-- [ ] **RAG-08** `High` — OpenRouter-only deployments cannot run the agentic path
+- [x] **RAG-08** `High` — OpenRouter-only deployments cannot run the agentic path
 - [ ] **RAG-09** `High` — `/agent` cache key omits `top_k`/`include_trace`; a trace-less result poisons the entry
 - [x] **RAG-10** `High` — `classify_query_type` matches the substring `"sum"`, so “summary” becomes a stats query
 - [ ] **RAG-11** `High` — Golden `query_type`/`expected_tools` disagree with the real planner for 22/50 items
