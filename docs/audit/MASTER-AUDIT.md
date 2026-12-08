@@ -5872,7 +5872,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 
 - [ ] **API-01** `Critical` — Default admin account is seeded with password "admin"
 - [ ] **API-02** `Critical` — Known default JWT secret passes the length check
-- [ ] **API-03** `High` — Retention configuration is reset to 7 days on every startup
+- [x] **API-03** `High` — Retention configuration is reset to 7 days on every startup
 - [ ] **API-04** `High` — `/analysis/detailed` loads and ranks the entire anomalies table per request
 - [ ] **API-05** `High` — Connection pool sizing × 4 uvicorn workers oversubscribes PostgreSQL
 - [ ] **API-06** `High` — Login rate limit uses the proxy IP in production
