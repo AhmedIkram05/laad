@@ -5934,10 +5934,10 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
 - [ ] **RAG-05** `High` — Prompt sanitization only affects retrieval/cache; raw query and unsanitized retrieved text reach the LLM
 - [ ] **RAG-06** `High` — `/agent` endpoint blocks the event loop on Redis and Postgres
-- [ ] **RAG-07** `High` — Invalid `REDIS_CACHE_TTL` crashes config import
+- [x] **RAG-07** `High` — Invalid `REDIS_CACHE_TTL` crashes config import
 - [ ] **RAG-08** `High` — OpenRouter-only deployments cannot run the agentic path
 - [ ] **RAG-09** `High` — `/agent` cache key omits `top_k`/`include_trace`; a trace-less result poisons the entry
-- [ ] **RAG-10** `High` — `classify_query_type` matches the substring `"sum"`, so “summary” becomes a stats query
+- [x] **RAG-10** `High` — `classify_query_type` matches the substring `"sum"`, so “summary” becomes a stats query
 - [ ] **RAG-11** `High` — Golden `query_type`/`expected_tools` disagree with the real planner for 22/50 items
 - [ ] **RAG-12** `High` — Decision calibration/benchmark uses positive reference answers as a proxy, so ECE/accuracy and the SWAP-1 choice are biased
 - [ ] **RAG-13** `High` — Hybrid planner calls `get_machine_history` with `atm_id=None`, which fails validation
@@ -6046,16 +6046,16 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-03** `Critical` — A null/non-numeric Kafka `transaction_success_rate` aborts the entire detection cycle
 - [ ] **ML-04** `High` — `predict`/`predict_proba` errors are outside the per-entity try/except and abort the whole cycle
 - [ ] **ML-05** `High` — Stale-artifact guard validates only the scaler; stale artifacts are never re-downloaded
-- [ ] **ML-06** `High` — Z-score layer runs on raw, unscaled features with an absolute std floor, so a single large-scale metric dominates
+- [x] **ML-06** `High` — Z-score layer runs on raw, unscaled features with an absolute std floor, so a single large-scale metric dominates
 - [ ] **ML-07** `High` — Legacy `AnomalyDetector.save_anomalies` suppresses every future anomaly of the same type/ATM forever
 - [ ] **ML-08** `High` — The ON CONFLICT dedupe constraint can never fire because `detected_at` is `now()`; dedupe is a TOCTOU SELECT
-- [ ] **ML-09** `High` — Redis Pub/Sub reports success with zero subscribers, has no retry, and publishes duplicates
+- [x] **ML-09** `High` — Redis Pub/Sub reports success with zero subscribers, has no retry, and publishes duplicates
 - [ ] **ML-10** `High` — SageMaker upload script hardcodes a single MLflow run id, verifies nothing, and overwrites silently
 - [ ] **ML-11** `High` — Isolation Forest contamination is grid-searched with a metric that ignores it; the `predict()` gate is therefore arbitrary
 - [ ] **ML-12** `High` — Cross-validation uses shuffled folds over 50%-overlapping windows, inflating reported metrics
 - [ ] **ML-13** `High` — `if_precision` is actually accuracy computed on data the IF was fitted on
 - [ ] **ML-14** `High` — No finite-value validation at the inference boundary; `"inf"`/overflow poisons the vector
-- [ ] **ML-15** `High` — A7 out-of-order detection is silently disabled for datetime timestamps (the production type)
+- [x] **ML-15** `High` — A7 out-of-order detection is silently disabled for datetime timestamps (the production type)
 - [ ] **ML-16** `High` — SageMaker cross-check sends the wrong feature semantics, blocks the poll loop, and its prediction is discarded
 - [ ] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
 - [ ] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
