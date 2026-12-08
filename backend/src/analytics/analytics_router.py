@@ -394,10 +394,13 @@ def get_realtime_stats(
     if not all_time and client is not None:
         try:
             cutoff_time = datetime.now(timezone.utc) - timedelta(hours=hours)
-            event_keys = client.keys(f"{EVENT_COUNTER_PREFIX}*")
-            for key in event_keys:
-                value = client.get(key)
-                if value:
+            # SCAN instead of KEYS: non-blocking, safe on production Redis
+            event_keys = list(client.scan_iter(f"{EVENT_COUNTER_PREFIX}*"))
+            if event_keys:
+                values = client.mget(event_keys)
+                for key, value in zip(event_keys, values):
+                    if not value:
+                        continue
                     parts = key.replace(EVENT_COUNTER_PREFIX, "").split(":")
                     source = parts[0]
                     # Filter by hour bucket from key: stats:events:{source}:{hour}
@@ -414,7 +417,7 @@ def get_realtime_stats(
                         value
                     )
 
-            anomaly_keys = client.keys(f"{ANOMALY_COUNTER_PREFIX}type:*")
+            anomaly_keys = list(client.scan_iter(f"{ANOMALY_COUNTER_PREFIX}type:*"))
             for key in anomaly_keys:
                 # Filter by hour bucket from key: stats:anomaly:type:{hour}
                 hour_str = key.replace(f"{ANOMALY_COUNTER_PREFIX}type:", "")
