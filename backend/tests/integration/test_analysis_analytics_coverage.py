@@ -579,6 +579,32 @@ class TestRealtimeStats:
             assert body["events_by_source"]["ATM_APP"] == 5
             assert body["anomaly_types"] == {"A1": 7}
 
+    def test_realtime_partial_redis_fills_missing_section_from_db(self):
+        """If Redis returns events but no anomaly counters, anomaly_types falls back to DB."""
+        client = _analytics_client()
+        from datetime import timezone as _tz
+
+        hour = datetime.now(_tz.utc).strftime("%Y-%m-%dT%H")
+        redis = MagicMock()
+        # Only event counters exist in Redis; anomaly counters are empty
+        redis.keys.side_effect = lambda pattern: (
+            [f"stats:events:KAFKA:{hour}"] if pattern == "stats:events:*" else []
+        )
+        redis.get.return_value = "4"
+        conn = self._db(
+            events=[],  # Redis already supplied events, so DB events stay empty
+            metrics=[],
+            anomalies=[{"anomaly_type": "A1", "cnt": 7}],
+        )
+        with (
+            patch.object(analytics_router, "get_redis_client", return_value=redis),
+            patch.object(analytics_router, "get_conn", return_value=conn),
+            patch.object(analytics_router, "release_conn"),
+        ):
+            body = client.get("/api/analytics/stats/realtime?hours=24").json()
+            assert body["events_by_source"] == {"KAFKA": 4}
+            assert body["anomaly_types"] == {"A1": 7}
+
     def test_realtime_db_failure_returns_empty(self):
         client = _analytics_client()
         with (
