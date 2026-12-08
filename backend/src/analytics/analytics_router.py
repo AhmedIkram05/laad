@@ -1,7 +1,7 @@
 from __future__ import annotations
 import logging
 import math
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 from psycopg2.extras import RealDictCursor
@@ -162,7 +162,7 @@ def get_events_timeline(
 
     except Exception as e:
         logger.error("Events analytics endpoint failed: %s", e, exc_info=True)
-        return {"time_series": [], "error": "Internal error"}
+        raise HTTPException(status_code=500, detail="Internal error")
     finally:
         release_conn(conn)
 
@@ -293,7 +293,7 @@ def get_metrics_timeline(
 
     except Exception as e:
         logger.error("Metrics analytics endpoint failed: %s", e, exc_info=True)
-        return {"time_series": [], "error": "Internal error"}
+        raise HTTPException(status_code=500, detail="Internal error")
     finally:
         release_conn(conn)
 
@@ -317,7 +317,7 @@ def get_available_metrics(
             return {"metrics": [row["metric_name"] for row in rows]}
     except Exception as e:
         logger.error("Metrics list endpoint failed: %s", e, exc_info=True)
-        return {"metrics": [], "error": "Internal error"}
+        raise HTTPException(status_code=500, detail="Internal error")
     finally:
         release_conn(conn)
 
