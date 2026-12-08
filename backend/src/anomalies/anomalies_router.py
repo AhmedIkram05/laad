@@ -142,27 +142,23 @@ def listAnomalies(
     if cached:
         return cached
 
-    where_clauses = ["1=1"]
-    params: list = []
+    # Filter specs as (clause_template, values). {a} is the table-alias
+    # prefix ("" unqualified for the main query, e.g. "a2." inside a
+    # representative-row subquery) so the same filters can be replayed there.
+    filter_specs: list[tuple[str, list]] = []
 
     if atm_id:
-        where_clauses.append("atm_id = %s")
-        params.append(atm_id)
+        filter_specs.append(("{a}atm_id = %s", [atm_id]))
     if severity:
-        where_clauses.append("severity = %s")
-        params.append(severity.upper())
+        filter_specs.append(("{a}severity = %s", [severity.upper()]))
     if is_active is not None:
-        where_clauses.append("is_active = %s")
-        params.append(is_active)
+        filter_specs.append(("{a}is_active = %s", [is_active]))
     if anomaly_type:
-        where_clauses.append("anomaly_type = %s")
-        params.append(anomaly_type.upper())
+        filter_specs.append(("{a}anomaly_type = %s", [anomaly_type.upper()]))
     if from_date:
-        where_clauses.append("detected_at >= %s")
-        params.append(from_date)
+        filter_specs.append(("{a}detected_at >= %s", [from_date]))
     if to_date:
-        where_clauses.append("detected_at <= %s")
-        params.append(to_date)
+        filter_specs.append(("{a}detected_at <= %s", [to_date]))
     if detection_source:
         source_normalized = detection_source.upper()
         if source_normalized == "CLASSIFIER":
@@ -171,28 +167,40 @@ def listAnomalies(
             source_normalized = "HEURISTIC"
 
         if source_normalized == "ML_ENSEMBLE":
-            where_clauses.append("(explanation::jsonb)->>'source' IN (%s, %s)")
-            params.append("ML_ENSEMBLE")
-            params.append("CLASSIFIER")
+            filter_specs.append(
+                (
+                    "({a}explanation::jsonb)->>'source' IN (%s, %s)",
+                    ["ML_ENSEMBLE", "CLASSIFIER"],
+                )
+            )
         elif source_normalized == "HEURISTIC":
-            where_clauses.append("(explanation::jsonb)->>'source' IN (%s, %s)")
-            params.append("HEURISTIC")
-            params.append("SIGNAL_CORRELATOR")
+            filter_specs.append(
+                (
+                    "({a}explanation::jsonb)->>'source' IN (%s, %s)",
+                    ["HEURISTIC", "SIGNAL_CORRELATOR"],
+                )
+            )
         else:
-            where_clauses.append("(explanation::jsonb)->>'source' = %s")
-            params.append(source_normalized)
+            filter_specs.append(
+                ("({a}explanation::jsonb)->>'source' = %s", [source_normalized])
+            )
     if is_starred is not None:
-        where_clauses.append("is_starred = %s")
-        params.append(is_starred)
+        filter_specs.append(("{a}is_starred = %s", [is_starred]))
     if entity_type:
         if entity_type.lower() == "atm":
-            where_clauses.append("atm_id LIKE %s")
-            params.append("ATM-GB-%")
+            filter_specs.append(("{a}atm_id LIKE %s", ["ATM-GB-%"]))
         elif entity_type.lower() == "server":
-            where_clauses.append("atm_id LIKE %s")
-            params.append("ATM-SERVER-%")
+            filter_specs.append(("{a}atm_id LIKE %s", ["ATM-SERVER-%"]))
 
-    where_sql = " AND ".join(where_clauses)
+    def _where(alias: str) -> tuple[str, list]:
+        clauses = ["1=1"]
+        p: list = []
+        for tmpl, vals in filter_specs:
+            clauses.append(tmpl.format(a=alias))
+            p.extend(vals)
+        return " AND ".join(clauses), p
+
+    where_sql, params = _where("")
 
     if group_by:
         gb = group_by.lower()
@@ -228,7 +236,7 @@ def listAnomalies(
                     g.latest,
                     (
                         SELECT a2.id FROM anomalies a2
-                        WHERE a2.atm_id = g.atm_id
+                        WHERE a2.atm_id = g.atm_id AND a2.is_active = 1
                         ORDER BY CASE UPPER(a2.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -304,7 +312,7 @@ def listAnomalies(
                     ) AS title,
                     (
                         SELECT a4.severity FROM anomalies a4
-                        WHERE a4.atm_id = g.atm_id AND a4.anomaly_type = g.anomaly_type
+                        WHERE a4.atm_id = g.atm_id AND a4.anomaly_type = g.anomaly_type AND a4.is_active = 1
                         ORDER BY CASE UPPER(a4.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -314,7 +322,7 @@ def listAnomalies(
                     ) AS representative_severity,
                     (
                         SELECT a5.correlation_id FROM anomalies a5
-                        WHERE a5.atm_id = g.atm_id AND a5.anomaly_type = g.anomaly_type
+                        WHERE a5.atm_id = g.atm_id AND a5.anomaly_type = g.anomaly_type AND a5.is_active = 1
                         ORDER BY CASE UPPER(a5.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -324,7 +332,7 @@ def listAnomalies(
                     ) AS correlation_id,
                     (
                         SELECT a6.is_starred FROM anomalies a6
-                        WHERE a6.atm_id = g.atm_id AND a6.anomaly_type = g.anomaly_type
+                        WHERE a6.atm_id = g.atm_id AND a6.anomaly_type = g.anomaly_type AND a6.is_active = 1
                         ORDER BY CASE UPPER(a6.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -377,7 +385,7 @@ def listAnomalies(
                     g.latest,
                     (
                         SELECT a2.id FROM anomalies a2
-                        WHERE a2.atm_id = g.atm_id AND a2.title = g.title
+                        WHERE a2.atm_id = g.atm_id AND a2.title = g.title AND a2.is_active = 1
                         ORDER BY CASE UPPER(a2.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
