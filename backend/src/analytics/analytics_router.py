@@ -435,13 +435,15 @@ def get_realtime_stats(
         except Exception as e:
             logger.warning(f"Redis stats failed, falling back to DB: {e}")
 
-    # DB fallback: all-time query or when Redis returned nothing
+    # DB fallback: each section falls back independently. Redis may
+    # return partial data (e.g. event counters but no anomaly
+    # counters), so the whole DB query must not be skipped just
+    # because one section was populated by Redis.
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(hours=hours) if not all_time else None
+    )
+
     if all_time or not events_by_source:
-        cutoff = (
-            datetime.now(timezone.utc) - timedelta(hours=hours)
-            if not all_time
-            else None
-        )
         conn = get_conn()
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -473,7 +475,15 @@ def get_realtime_stats(
                     events_by_source[row["source"]] = (
                         events_by_source.get(row["source"], 0) + row["cnt"]
                     )
+        except Exception as e:
+            logger.error(f"DB fallback for realtime stats failed: {e}", exc_info=True)
+        finally:
+            release_conn(conn)
 
+    if all_time or not anomaly_types:
+        conn = get_conn()
+        try:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 if cutoff is not None:
                     cur.execute(
                         "SELECT anomaly_type, COUNT(*) as cnt FROM anomalies WHERE detected_at >= %s GROUP BY anomaly_type",
