@@ -5990,7 +5990,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 ### KAF — Kafka / Ingestion / Generator
 
 - [x] **KAF-01** `Critical` — Consumer commits offsets after a failed batch flush
-- [ ] **KAF-02** `Critical` — One non-conforming row poisons the entire poll batch
+- [x] **KAF-02** `Critical` — One non-conforming row poisons the entire poll batch
 - [ ] **KAF-03** `Critical` — Non-object JSON crashes the consumer
 - [ ] **KAF-04** `Critical` — Numeric/date timestamp raises `AttributeError` and kills the consumer
 - [ ] **KAF-05** `Critical` — Null/non-string `entity_id` crashes the metric handler
