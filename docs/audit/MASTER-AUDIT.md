@@ -5998,7 +5998,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-07** `High` — `_flush_atm` pops events before the upsert; failures silently discard them
 - [x] **KAF-08** `High` — AnomalySyncer marks rows synced before the Chroma flush succeeds
 - [x] **KAF-09** `High` — `AnomalySyncer` only ever queries the latest 100 rows, starving older unsynced anomalies
-- [ ] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
+- [x] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
 - [ ] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
 - [ ] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
 - [ ] **KAF-13** `High` — `backoff` is unbound on the first failed tick, crashing the generator
