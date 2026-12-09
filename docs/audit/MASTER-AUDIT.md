@@ -5996,7 +5996,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-05** `Critical` — Null/non-string `entity_id` crashes the metric handler
 - [x] **KAF-06** `High` — Partial Chroma windows are never flushed until process shutdown
 - [x] **KAF-07** `High` — `_flush_atm` pops events before the upsert; failures silently discard them
-- [ ] **KAF-08** `High` — AnomalySyncer marks rows synced before the Chroma flush succeeds
+- [x] **KAF-08** `High` — AnomalySyncer marks rows synced before the Chroma flush succeeds
 - [ ] **KAF-09** `High` — `AnomalySyncer` only ever queries the latest 100 rows, starving older unsynced anomalies
 - [ ] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
 - [ ] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
