@@ -5994,7 +5994,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-03** `Critical` — Non-object JSON crashes the consumer
 - [x] **KAF-04** `Critical` — Numeric/date timestamp raises `AttributeError` and kills the consumer
 - [x] **KAF-05** `Critical` — Null/non-string `entity_id` crashes the metric handler
-- [ ] **KAF-06** `High` — Partial Chroma windows are never flushed until process shutdown
+- [x] **KAF-06** `High` — Partial Chroma windows are never flushed until process shutdown
 - [ ] **KAF-07** `High` — `_flush_atm` pops events before the upsert; failures silently discard them
 - [ ] **KAF-08** `High` — AnomalySyncer marks rows synced before the Chroma flush succeeds
 - [ ] **KAF-09** `High` — `AnomalySyncer` only ever queries the latest 100 rows, starving older unsynced anomalies
