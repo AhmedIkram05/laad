@@ -6001,7 +6001,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
 - [ ] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
 - [ ] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
-- [ ] **KAF-13** `High` — `backoff` is unbound on the first failed tick, crashing the generator
+- [x] **KAF-13** `High` — `backoff` is unbound on the first failed tick, crashing the generator
 - [ ] **KAF-14** `High` — Chroma embedding/upsert runs inline in the poll loop with no timeout
 - [ ] **KAF-15** `High` — Producer sends without a message key, so per-ATM ordering is not preserved
 - [ ] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
