@@ -6041,7 +6041,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 
 ### ML — ML / Observability / Alerts
 
-- [ ] **ML-01** `Critical` — Training windows are 60s but production inference windows are 600s (3600s fallback)
+- [x] **ML-01** `Critical` — Training windows are 60s but production inference windows are 600s (3600s fallback)
 - [ ] **ML-02** `Critical` — Corrupt model artifact raises out of the constructor and disables every detector, including the heuristic fallback
 - [ ] **ML-03** `Critical` — A null/non-numeric Kafka `transaction_success_rate` aborts the entire detection cycle
 - [ ] **ML-04** `High` — `predict`/`predict_proba` errors are outside the per-entity try/except and abort the whole cycle
