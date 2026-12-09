@@ -6092,7 +6092,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-01** `Critical` — Anomaly detail can silently display a different anomaly's analysis
 - [ ] **FE-02** `Critical` — Anomaly list is silently truncated at 200 rows while the UI presents a complete count and pagination
 - [ ] **FE-03** `High` — JWT persisted in `localStorage` (XSS credential theft)
-- [ ] **FE-04** `High` — Expired/invalid sessions are never handled globally; 401s only surface as strings
+- [x] **FE-04** `High` — Expired/invalid sessions are never handled globally; 401s only surface as strings
 - [ ] **FE-05** `High` — Failed logout leaves a valid HttpOnly cookie; the user is silently logged back in
 - [ ] **FE-06** `High` — AdminSettings bypasses the API helper and sends `Authorization: Bearer null`
 - [ ] **FE-07** `High` — Anomaly detail cannot resolve completed anomalies (fetches with `is_active=1`)
