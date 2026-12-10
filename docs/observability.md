@@ -123,7 +123,7 @@ The collector is the single export boundary: services speak OTLP into `otel-coll
 
 ## Explicitly not traced
 
-- **RAGAS / evaluation runs** (and provider smoke clients): they use raw OpenAI SDKs off the serving path and stay with **MLflow**, per the observability boundary in [CONTEXT.md](../CONTEXT.md).
+- **RAGAS / evaluation runs** (and provider smoke clients): they use raw OpenAI SDKs off the serving path and stay with **MLflow**, per the observability boundary in [CONTEXT.md](CONTEXT.md).
 - **The health server routes** (`/health`, `/health/ready`): excluded by design.
 - **The generator tick itself**: hourly/scheduled production of synthetic data is not a golden path; only the produce spans inside `ATMProducer.send_event`/`send_metric` are traced.
 - **Browser / frontend**: no browser instrumentation.

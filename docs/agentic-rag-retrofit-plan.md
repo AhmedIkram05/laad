@@ -1,3 +1,5 @@
+> **Historical snapshot — not current state.** Plan written before the agentic layer landed; `backend/src/rag/agent.py` now implements it. Retained as a record; see README.md for current state.
+
 # LAAD Agentic Hybrid RAG — Implementation-Ready Plan
 
 > **Status:** final · **Owner:** implementation agent (AI + human review)

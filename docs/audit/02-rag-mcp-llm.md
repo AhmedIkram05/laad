@@ -1,3 +1,5 @@
+> **Historical snapshot — not current state.** Audit dated 2026-12-03; several findings (e.g. seeded admin/admin, default JWT secret) describe code that has since been fixed. Retained as a record; see README.md for current state.
+
 # Audit 02 — RAG / MCP / LLM
 
 ## Summary

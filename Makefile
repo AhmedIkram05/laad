@@ -23,7 +23,7 @@ help:
 	@echo "  ChromaDB:         		http://localhost:8001"
 	@echo "  Redis:           		http://localhost:6379"
 	@echo "  PostgreSQL:     		http://localhost:5434"
-	@echo "  Test DB:         		http://localhost:5433"
+	@echo "  Test DB:         		http://localhost:5433 (test profile only)"
 	@echo "  MLflow UI:       		 http://localhost:5001"
 	@echo ""
 
@@ -41,7 +41,7 @@ all:
 	@echo "  Ollama:           		http://localhost:11435"
 	@echo "  Redis:           		http://localhost:6379"
 	@echo "  PostgreSQL:     		http://localhost:5434"
-	@echo "  Test DB:         		http://localhost:5433"
+	@echo "  Test DB:         		http://localhost:5433 (test profile only)"
 	@echo "  MLflow UI:        		http://localhost:5001"
 	@echo ""
 
@@ -66,7 +66,7 @@ rebuild:
 	@echo "  Ollama:          		http://localhost:11435"
 	@echo "  Redis:           		http://localhost:6379"
 	@echo "  PostgreSQL:     		http://localhost:5434"
-	@echo "  Test DB:         		http://localhost:5433"
+	@echo "  Test DB:         		http://localhost:5433 (test profile only)"
 	@echo "  MLflow UI:       		http://localhost:5001"
 
 # ── Backend-only Rebuild ───────────────────────────────────────────────────

@@ -33,8 +33,10 @@ module "ecr" {
 module "secrets" {
   source = "./modules/secrets"
 
-  project_name = var.project_name
-  environment  = var.environment
+  project_name        = var.project_name
+  environment         = var.environment
+  mlflow_db_host      = var.mlflow_db_host
+  mlflow_tracking_uri = var.mlflow_tracking_uri
 }
 
 # Batch 2a: RDS module

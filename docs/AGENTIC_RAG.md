@@ -13,11 +13,13 @@ Answer natural-language questions about logs, metrics, and anomalies with
 verifiable, cited answers — choosing the right tool per question instead of a
 single fixed retriever. Three systems are evaluated against each other:
 
-| System | Retrieval | Notes |
+| System | What it calls (per `backend/tests/eval/systems.py`) | Notes |
 |---|---|---|
-| `baseline` | Fixed: chroma semantic + SQL full-text, fused | No agent, no LLM rerank |
-| `hybrid` | Agent chooses tools (search_knowledge + structured) | Deterministic routing rules |
-| `agentic` | Agent routes + Reflexion + self-consistency + citation grounding | Highest quality, ~3× cost |
+| `baseline` | Single-shot `rag_pipeline.process_query(query, atm_id, top_k=5)`: `RAGRetriever.retrieve` (Chroma semantic search with hybrid BM25/dense RRF fusion, temporal boost and optional cross-encoder rerank) then the generator and uncertainty estimator | No agent/tool loop; `top_k=5` is the eval harness's shared depth |
+| `hybrid` | `run_agent_query(..., mode=AgentMode.HYBRID)`: deterministic 2-node graph (planner → parallel tool calls over the 12 MCP tools), then evidence fusion → generator + uncertainty | Tool selection is planned deterministically, not by an LLM loop |
+| `agentic` | `run_agent_query(..., mode=AgentMode.AGENTIC)`: LLM-driven `create_agent` tool-selection loop over the same 12 MCP tools, then the same post-loop evidence fusion → generator + uncertainty | Generator features (reflexion, self-consistency, citation grounding) are shared post-loop generation, not unique to this mode |
+
+Provider chain: W&B Serverless Inference is the default primary (`LLM_API_KEY`/`WANDB_API_KEY`). The OpenRouter/Ollama provider chain was not purged: `llm_client`/`config` still append an OpenRouter fallback when `OPENROUTER_API_KEY` (or its legacy alias `TYPESAFE_API_KEY`) is set, and Ollama's `nomic-embed-text` remains in use for Chroma embeddings/`SemanticChunker` splitting. Jev decisions are opt-in (`RAG_DECISION_PROVIDER=jev`); the shipped default is `heuristic`.
 
 ## Architecture
 
@@ -50,9 +52,9 @@ Components:
 - **Graph** (`backend/src/rag/agent.py`) — `run_agent_query` entry point; nodes
   for tool selection, execution, Reflexion, self-consistency, and citation
   grounding; `AgentMode.HYBRID` vs `AgentMode.AGENTIC`.
-- **Retriever / generator / uncertainty** (`backend/src/rag/`) — chroma
-  semantic + SQL full-text fusion, LLM generation, confidence estimation from
-  generation variance.
+- **Retriever / generator / uncertainty** (`backend/src/rag/`) — Chroma
+  semantic search with hybrid BM25/dense RRF fusion (see the systems table
+  above), LLM generation, confidence estimation from generation variance.
 - **Persistence** — every run writes a trace row to `rag_agent_traces`; the
   `/api/rag/agent` endpoint returns the trace id.
 
@@ -147,8 +149,9 @@ faithfulness and context precision, at ~3× the cost per query.
 
 - Cross-encoder reranking is disabled when `sentence-transformers` is missing
   (e.g. minimal test images) — eval scores then reflect no-rerank retrieval.
-- The eval judge model (`RAG_JUDGE_MODEL`) and generation model (`LLM_MODEL`)
-  are W&B serverless only; the gate is neutral without a `WANDB_API_KEY`.
+- The eval judge model (`RAG_JUDGE_MODEL`, defaulting to the resolved chat
+  provider's model) and generation model (`LLM_MODEL`) use the resolved chat
+  provider — W&B by default, with the OpenRouter fallback described above when
+  no W&B key is configured; the gate is neutral without an LLM provider key.
 - Never run pytest suites (`backend/tests/conftest.py` truncates the shared
   `atm_platform_test` DB) while an eval container is executing.
-  

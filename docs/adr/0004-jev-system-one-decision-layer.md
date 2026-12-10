@@ -1,3 +1,5 @@
+> Status note (2026-12-10): Jev remains opt-in; shipped default is `RAG_DECISION_PROVIDER=heuristic`. Benchmark figures in this ADR come from the offline n=41 all-positive golden set.
+
 # 0004 — Adopt TypeSafe Jev (System One) as the typed decision layer for RAG
 
 **Status**: Accepted (2026-09-27) · [Reports](../../backend/tests/eval/decision_calibration_report.json) · [Benchmark](../../backend/tests/eval/decision_benchmark_report.json)

@@ -1,3 +1,5 @@
+> **Historical snapshot — not current state.** Describes academic-phase source formats; the generator now emits Kafka JSON. Retained as a record; see README.md for current state.
+
 # Cross-Source Correlation Guide
 
 ## Primary Correlation Keys

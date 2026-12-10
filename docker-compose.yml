@@ -39,6 +39,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
       KAFKA_LOG_RETENTION_HOURS: "168"
       KAFKA_LOG_DIRS: "/bitnami/kafka"
+      # Committed dev-only stable cluster ID; regenerate for real/durable use.
       CLUSTER_ID: "80CbQ_gJS-qyg-JUs8tqZg"
       ALLOW_PLAINTEXT_LISTENER: "yes"
     ports:

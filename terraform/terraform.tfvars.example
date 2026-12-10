@@ -1,0 +1,9 @@
+# Example Terraform variable values — copy to terraform.tfvars and adjust.
+# terraform.tfvars is gitignored; never commit real values.
+
+sagemaker_enabled        = true
+sagemaker_model_data_url = "s3://laad-mlflow-artifacts/sagemaker-models/1/model.tar.gz"
+
+# MLflow database provisioned outside this stack (empty = unset; fill post-deploy):
+# mlflow_db_host       = "<mlflow-rds-endpoint>"
+# mlflow_tracking_uri  = "http://<mlflow-host>:5000"

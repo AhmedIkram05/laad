@@ -1,13 +1,15 @@
 # Configuration Reference
 
+Defaults below are code defaults; `docker-compose.yml` overrides some for the compose stack — check compose for effective compose values. Where they differ, both are stated.
+
 ## Log Generator (`continuous_generator.py`)
 
 | Parameter | Default | Description |
 |---|---|---|
 | `TICK_SECONDS` | 1 | Interval between emission cycles |
-| `ANOMALY_PROB` | 0.02 (2%) | Live anomaly injection probability |
-| `BACKFILL_ANOMALY_PROB` | 0.01 (1%) | Backfill anomaly probability |
-| `BACKFILL_MINUTES` | 0 | Historical backfill duration (0 = disabled) |
+| `ANOMALY_PROB` | 0.002 (code default, `generator/config.py`) | Live anomaly injection probability |
+| `BACKFILL_ANOMALY_PROB` | 0.01 (1%) | Backfill anomaly probability (hard-coded in the generator, not an env var) |
+| `BACKFILL_MINUTES` | 60 (code default) | Historical backfill duration on startup |
 | `ATMS` | 10 | `ATM-GB-0001` through `ATM-GB-0010` |
 | `SERVERS` | 3 | `ATM-SERVER-001` through `ATM-SERVER-003` |
 | `ALL_ENTITIES` | 13 | Combined list of ATMs + Servers |
@@ -35,7 +37,7 @@
 
 | Parameter | Value | Rationale |
 |---|---|---|
-| `acks` | `all` | Zero data loss — all ISR replicas acknowledge |
+| `acks` | `all` | Waits for acknowledgement from all in-sync replicas; with replication factor 1 (see topics above) that is the sole broker copy, so it does not protect against loss of that broker or topic |
 | `retries` | 5 | Transient broker error resilience |
 | `retry_backoff_ms` | 200 | Backoff between retries |
 | `compression_type` | `gzip` | ~60% compression ratio |
@@ -47,7 +49,7 @@
 | Parameter | Value | Rationale |
 |---|---|---|
 | `group_id` | `atm-platform-consumer` | Single consumer group |
-| `auto_offset_reset` | `latest` | Skip historical on restart |
+| `auto_offset_reset` | `earliest` (code default; compose override `latest` in `docker-compose.yml`) | Code starts from the earliest offset; the compose consumer skips historical messages on restart |
 | `enable_auto_commit` | `false` | Manual commit after batch |
 | `max_poll_records` | 500 | Balance throughput vs memory |
 | `session_timeout_ms` | 30,000 | 30s dead consumer detection |
@@ -75,7 +77,7 @@
 | Parameter | Value | Description |
 |---|---|---|
 | Window size | 10 events per ATM | Flushes when buffer reaches 10 |
-| Embedding model | `nomic-embed-text` (Ollama container) | 384-dimensional embeddings, served by local `ollama` service |
+| Embedding model | `nomic-embed-text` (Ollama container) | Used by `SemanticChunker` splitting in `backend/kafka/chroma_buffer.py`; do not infer collection vector dimensions from the model name alone — this page makes no claim about collection dimensions |
 | Chunker | LangChain `SemanticChunker` | Semantic boundary-based chunking |
 | Collection | `atm_logs` | Single collection |
 | Vector space | Cosine similarity (HNSW) | Default HNSW index |
@@ -100,7 +102,7 @@
 | `ML_FALLBACK_WINDOW_SECONDS` | 3600 | Wider window used only when the primary window has fewer than 5 rows; ML ensemble and z-score layers are skipped for that cycle |
 | `ML_MODEL_RELOAD_INTERVAL_SECONDS` | 300 | How often a detector that failed to load artifacts retries, so a completed retrain is picked up without a restart |
 | `ML_UNKNOWN_THRESHOLD` | -0.75 | IF score threshold gating typed ML classification and UNKNOWN; overridden by trained artifact `if_unknown_threshold.json` |
-| `ML_WARMUP_CYCLES` | 2 | Number of initial detection cycles to skip UNKNOWN savings (prevents cold-start flood; typed A1-A7 still save) |
+| `ML_WARMUP_CYCLES` | 20 (code default) | Number of initial detection cycles to skip UNKNOWN savings (prevents cold-start flood; typed A1-A7 still save) |
 
 ## ML Training
 
@@ -147,16 +149,62 @@
 | `OPENROUTER_MODEL` | `LLM_MODEL` if set, else google/gemma-4-31b-it | Model sent to OpenRouter |
 | `RAG_JUDGE_MODEL` | provider model | Eval-only judge model (RAGAS scoring) |
 | `RAG_RATE_LIMIT` | 20 | Client-side LLM rate limit per minute (0 = off) |
-| `RAG_TOP_K` | 10 | Retrieved chunks |
+| `RAG_TOP_K` | 10 (code default) | Retrieved chunks. Compose override is 3 (`${RAG_TOP_K:-3}` in `docker-compose.yml`); the frontend's `RAGProvider` passes `top_k=10` explicitly as the third positional argument to `queryRAG` (`frontend/src/providers/RAGProvider.jsx:86`), overriding the `top_k = 3` default in `frontend/src/api/api.js:161`, and the evaluation harness (`backend/tests/eval/systems.py:51`) uses `TOP_K=5` for a fair cross-system comparison, hence three different effective values depending on entry point |
 | `RAG_CHUNK_TRUNCATE` | 800 | Chars per chunk |
 | `RAG_ERROR_ONLY` | true | Filter ERROR/FATAL |
-| `RAG_SAMPLES` | 3 | Self-consistency samples |
+| `RAG_SAMPLES` | 3 (code default) | Self-consistency samples |
 | `CONF_HIGH` / `CONF_MEDIUM` | 0.8 / 0.5 | Confidence thresholds |
 | `RAG_REFLEXION` | true | Enable self-critique |
 | `RAG_CITATION_GROUNDING` | true | Citation verification |
 | `RAG_SELF_CONSISTENCY` | true | Scoring enable |
 | `RAG_CROSS_ENCODER` | true | Reranking enable |
 | `RAG_CROSS_ENCODER_MODEL` | cross-encoder/ms-marco-MiniLM-L-2-v2 | Model name |
+| `RAG_DECISION_PROVIDER` | heuristic | Decision provider: `heuristic` (default, shipped), `jev` (opt-in System One) or `llm` |
+| `RAG_JEV_MODEL` | typesafe/jev-1.13 | Jev decision model (only used when the provider is `jev`) |
+| `RAG_JEV_ESCALATION_THRESHOLD` | 0.7 | Escalate to the LLM path below this Jev confidence |
+| `RAG_JEV_TIMEOUT_SECONDS` | 15 | Jev decision call timeout (seconds) |
+| `RAG_JEV_GROUNDING_CHECK` | false | Optional Jev secondary citation verifier (default off) |
+| `RAG_ANOMALY_TYPES` | A1,A2,A3,A4,A5,A6,A7,UNKNOWN,NORMAL | Anomaly types treated as errors by the retriever filter |
+| `RAG_MOST_RECENT_FIRST` | true | Sort retrieved chunks most-recent-first |
+
+## Application, Auth and HTTP
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `LAAD_ENV` | Environment name; `production` tightens cookie, MCP-auth, warmup and seeding behaviour | `development` (unset elsewhere) |
+| `COOKIE_SECURE` | `Secure` flag on the auth cookie; explicit value wins, otherwise true only in production | unset (derived from `LAAD_ENV`) |
+| `ALLOW_OPEN_REGISTRATION` | Allow open `POST /auth/register`; otherwise registration requires an admin session | `false` |
+| `ALLOWED_HOSTS` | TrustedHost middleware allow-list (comma-separated) | `localhost,127.0.0.1,testserver` |
+| `CORS_ORIGINS` | CORS allow-list (comma-separated) | `http://localhost:5173` |
+| `MAX_REQUEST_BODY_BYTES` | Maximum accepted request body size (bytes) | 1048576 (1 MiB) |
+| `ADMIN_BOOTSTRAP_USERNAME` | Username of the seeded initial administrator | `admin` |
+| `ADMIN_BOOTSTRAP_PASSWORD` | Password for the seeded initial administrator; must be 12–72 bytes, no hard-coded default | unset (no admin seeded without it) |
+| `GIT_COMMIT_SHA` | Git SHA recorded in ML model metadata (first 8 chars used) | unset |
+
+## MCP, ChromaDB, Ollama, Kafka, SageMaker and OpenTelemetry
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `MCP_SERVER_URL` | MCP server URL for the agent's tool adapter; unset = in-process tools | unset; compose override `http://mcp-server:8001/mcp` |
+| `MCP_AUTH_TOKEN` | Shared bearer token for the MCP HTTP transport; required in production | unset (unauthenticated, with a warning) |
+| `CHROMA_HOST` | ChromaDB host | `localhost`; compose override `chromadb` |
+| `CHROMA_PORT` | ChromaDB port | 8001 (RAG config); compose override 8000 |
+| `CHROMA_COLLECTION` | ChromaDB collection name | `atm_logs` |
+| `OLLAMA_BASE_URL` | Ollama base URL for embeddings | `http://localhost:11434`; compose override `http://ollama:11434` |
+| `KAFKA_BOOTSTRAP_SERVERS` | Kafka bootstrap servers | `localhost:9092`; compose override `kafka:9092` |
+| `KAFKA_CONSUMER_GROUP` | Kafka consumer group id | `atm-platform-consumer` |
+| `KAFKA_AUTO_OFFSET_RESET` | Consumer `auto.offset.reset` | `earliest` (code); compose override `latest` |
+| `SAGEMAKER_ENDPOINT_NAME` | SageMaker endpoint for optional ML inference offload | unset (disabled) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/gRPC exporter endpoint; unset = no OTLP span exporter | unset; compose override `http://otel-collector:4317` |
+| `OTEL_SERVICE_NAME` | OpenTelemetry `service.name`; per-service fallback when unset | unset (service-specific fallback); compose sets it per service |
+
+## Agentic RAG Limits
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `AGENT_MAX_ROUNDS` | Maximum agent/tool rounds per query | 2 |
+| `AGENT_MAX_RETRIES` | Maximum agent retries | 1 |
+| `AGENT_MAX_LLM_CALLS` | Maximum LLM calls per agent query | 24 |
 
 ## Docker Services
 

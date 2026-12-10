@@ -1,3 +1,5 @@
+> **Historical snapshot — not current state.** This guide describes the seeded demo dataset scenarios, not the live probabilistic generator (`backend/generator/`). Retained as a record; see README.md for current state.
+
 # Anomaly Detection Guide — Synthetic Dataset
 
 ## A1: Network Timeout Cascade (ATM-GB-0003, 10:00)
