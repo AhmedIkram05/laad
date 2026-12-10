@@ -1,3 +1,5 @@
+> **Historical snapshot — not current state.** Superseded by `docs/observability.md` (implemented). Retained as a record; see README.md for current state.
+
 # Observability Plan — OpenTelemetry across the LAAD Platform
 
 **Status**: Draft, decisions final (grilled 2026-09-15). Implementation starts after PR-116 merges, on a branch cut from fresh `main`.

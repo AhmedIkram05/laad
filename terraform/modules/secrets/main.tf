@@ -30,8 +30,9 @@ resource "aws_secretsmanager_secret" "db_master" {
 # ===========================================================================
 # Secret 2 – MLflow RDS connection parameters
 # ===========================================================================
-# The password must be updated post-deploy via the AWS CLI with the actual
-# rotated value once the MLflow RDS instance is provisioned.
+# The password (and the host, via var.mlflow_db_host) must be updated
+# post-deploy via the AWS CLI once an MLflow RDS instance is provisioned
+# outside this stack.
 
 # checkov:skip=CKV2_AWS_57:SecretsManager automatic rotation not configured — passwords rotated manually
 # checkov:skip=CKV_AWS_149:SecretsManager KMS key not required for dev secrets
@@ -42,7 +43,7 @@ resource "aws_secretsmanager_secret" "mlflow_db" {
 resource "aws_secretsmanager_secret_version" "mlflow_db" {
   secret_id = aws_secretsmanager_secret.mlflow_db.id
   secret_string = jsonencode({
-    host     = "laad-mlflow-postgres.cz6ckmy2u089.eu-west-2.rds.amazonaws.com"
+    host     = var.mlflow_db_host
     port     = "5432"
     dbname   = "mlflow"
     username = "mlflow_user"
@@ -117,7 +118,7 @@ resource "aws_secretsmanager_secret_version" "backend_env" {
     REDIS_URL                = "redis://laad-redis:6379/0"
     SAGEMAKER_ENDPOINT_NAME  = "PLACEHOLDER"
     SAGEMAKER_REGION         = "eu-west-2"
-    MLFLOW_TRACKING_URI      = "http://laad-mlflow-postgres.cz6ckmy2u089.eu-west-2.rds.amazonaws.com:5000"
+    MLFLOW_TRACKING_URI      = var.mlflow_tracking_uri
   })
 }
 
@@ -153,7 +154,7 @@ resource "aws_secretsmanager_secret" "mlflow" {
 resource "aws_secretsmanager_secret_version" "mlflow" {
   secret_id = aws_secretsmanager_secret.mlflow.id
   secret_string = jsonencode({
-    MLFLOW_TRACKING_URI     = "http://laad-mlflow-postgres.cz6ckmy2u089.eu-west-2.rds.amazonaws.com:5000"
+    MLFLOW_TRACKING_URI     = var.mlflow_tracking_uri
     MLFLOW_S3_ARTIFACT_ROOT = "s3://laad-mlflow-artifacts"
     MLFLOW_REGION           = "eu-west-2"
   })

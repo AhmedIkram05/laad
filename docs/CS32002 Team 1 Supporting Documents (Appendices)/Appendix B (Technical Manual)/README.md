@@ -1,3 +1,5 @@
+> **Historical snapshot — not current state.** Submission snapshot (references removed Makefile targets/default login as of submission). Retained as a record; see README.md for current state.
+
 # Log Aggregation Analysis and Diagnostics Platform
 
 Technical Manual for Running and Testing our Log Aggregration Analysis and Diagnostics System, Built for NCR Atleos.
@@ -60,7 +62,7 @@ make pytest  # Runs all tests in Docker with isolated test DB
 
 Current test status: **145/145 passing**.
 
-> Historical snapshot at submission; current suite is 1,846 (see root README).
+> Historical snapshot at submission; the suite at submission (see root README for the 2026-12-10 recount: 2,312 tests + Terraform runs).
 
 ## Frontend (React + Vite)
 

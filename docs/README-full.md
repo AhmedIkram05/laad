@@ -1,11 +1,15 @@
 # ATM Log Aggregation, Anomaly Detection & Diagnostics Platform (LAAD)
 
-> An ATM log aggregation, multi-layer anomaly detection, and AI-assisted diagnostics platform - from Kafka ingestion through 3-layer ML/statistical/heuristic detection to a React dashboard and Agentic Hybrid RAG assistant - deployed on AWS ECS Fargate with SageMaker inference.
+> An ATM log aggregation, multi-layer anomaly detection, and AI-assisted diagnostics platform - from Kafka ingestion through 3-layer ML/statistical/heuristic detection to a React dashboard and Agentic Hybrid RAG assistant - deployed on AWS ECS Fargate with SageMaker inference (Jun to Sep 2026 commissioning deployment, since torn down).
+
+> **Status:** This system is no longer live: the owner-confirmed AWS deployment was torn down. It was deployed for commissioning Jun to Sep 2026; every screenshot and metric in this document is a dated receipt from that deployment, and the code and Terraform in this repository are the current record of the system.
 
 <p align="center">
 <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&labelColor=000000&logo=python"></a>
 <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&labelColor=000000&logo=fastapi"></a>
 <a href="https://www.langchain.com/"><img src="https://img.shields.io/badge/LangChain-1C3C3C?style=for-the-badge&labelColor=000000&logo=langchain"></a>
+<a href="https://www.langchain.com/langgraph"><img src="https://img.shields.io/badge/LangGraph-7C3AED?style=for-the-badge&labelColor=000000"></a>
+<a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-7C3AED?style=for-the-badge&labelColor=000000&logo=modelcontextprotocol"></a>
 <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-003B57?style=for-the-badge&labelColor=000000&logo=postgresql"></a>
 <a href="https://kafka.apache.org/"><img src="https://img.shields.io/badge/Kafka-231F20?style=for-the-badge&labelColor=000000&logo=apachekafka"></a>
 <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&labelColor=000000&logo=redis"></a>
@@ -18,6 +22,7 @@
 <a href="https://ollama.ai/"><img src="https://img.shields.io/badge/Ollama-000000?style=for-the-badge&labelColor=000000&logo=ollama"></a>
 <a href="https://aws.amazon.com/sagemaker/"><img src="https://img.shields.io/badge/SageMaker-232F3E?style=for-the-badge&labelColor=000000&logo=amazonwebservices"></a>
 <a href="https://mlflow.org/"><img src="https://img.shields.io/badge/MLflow-0194E2?style=for-the-badge&labelColor=000000&logo=mlflow"></a>
+<a href="https://opentelemetry.io/"><img src="https://img.shields.io/badge/OpenTelemetry-425CC7?style=for-the-badge&labelColor=000000&logo=opentelemetry"></a>
 <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-61DAFB?style=for-the-badge&labelColor=000000&logo=react"></a>
 <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&labelColor=000000&logo=vite"></a>
 <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&labelColor=000000&logo=tailwindcss"></a>
@@ -57,7 +62,7 @@
 - [Testing & Quality](#testing--quality)
 - [Getting Started](#getting-started)
 - [Team](#team)
-- [Related Projects](#related)
+- [Related Projects](#related-projects)
 
 </details>
 
@@ -105,11 +110,11 @@ flowchart TD
   end
 
   subgraph Storage ["Data Storage"]
-    PG[("PostgreSQL 16<br/>10 tables + 3 views<br/>15 indexes, JSONB")]
+    PG[("PostgreSQL 16<br/>11 tables + 3 views<br/>15 indexes, JSONB")]
     CDB[("ChromaDB<br/>atm_logs collection<br/>cosine similarity")]
   end
 
-  subgraph Redis ["Redis 7 - 8 Patterns"]
+  subgraph Redis ["Redis 7 - Coordination"]
     R1["Rate Limiting<br/>Sorted Set"]
     R2["Deduplication<br/>Set + 1h TTL"]
     R3["JWT Blacklist<br/>String + TTL"]
@@ -121,7 +126,7 @@ flowchart TD
   end
 
   subgraph Detection ["3-Layer Detection Engine"]
-    CLS["ML_ENSEMBLE<br/>XGBoost + Isolation Forest<br/>48 features / 43 for IF"]
+    CLS["ML_ENSEMBLE<br/>XGBoost + Isolation Forest<br/>48 features / dynamic subset for IF"]
     ZSC["ZSCORE<br/>Rolling 20-window Z-score<br/>>3 sigma threshold"]
     SCC["HEURISTIC<br/>7 deterministic detectors<br/>cross-referencing all sources"]
   end
@@ -133,13 +138,13 @@ flowchart TD
   end
 
   subgraph MLOps ["MLOps - AWS"]
-    MLF["MLflow v3.1.1<br/>RDS PostgreSQL + S3"]
-    AWS["AWS Infrastructure<br/>RDS 18.4 + S3 bucket"]
-    ARC["Artifact Registry<br/>7 artifacts + champion alias"]
+    MLF["MLflow v3.18.0<br/>local SQLite (default, via MLFLOW_TRACKING_URI)"]
+    AWS["AWS Infrastructure<br/>S3 artifact bucket (Jun 2026 capture)"]
+    ARC["Artifact Registry<br/>10 artefacts + champion alias"]
   end
 
   subgraph SageMaker ["AWS SageMaker Inference"]
-    SM["SageMaker Endpoint<br/>laad-xgb-champion<br/>XGBoost 1.7-1, ml.t2.medium"]
+    SM["SageMaker Endpoint (Jun 2026 capture)<br/>laad-xgb-champion<br/>XGBoost 1.7-1, ml.t2.medium"]
     CC["Cross-Check Call<br/>from ML Ensemble Layer"]
   end
 
@@ -194,7 +199,7 @@ flowchart TD
   class SM,CC sagemaker;
 ```
 
-**Pipeline flow:** 7 log sources → continuous Kafka producer (gzip, acks=all) → 2 topics (3 partitions each) → consumer deduplicates (Redis SET + 10K LRU), parses via 7 source-specific parsers, dual-writes to PostgreSQL + ChromaDB, routes failures to Redis Stream DLQ with exponential backoff. A 3-layer detection engine runs every 30s against time-windowed data. FastAPI serves [30 endpoints](docs/api-reference.md) consumed by the React dashboard and Agentic Hybrid RAG assistant. An XGBoost model deployed on AWS SageMaker provides live cross-check inference.
+**Pipeline flow:** 7 log sources → continuous Kafka producer (gzip, acks=all) → 2 topics (3 partitions each) → consumer deduplicates (Redis SET NX EX 3600 primary, 10K LRU fallback only when Redis is unavailable), routes events/metrics through live handlers and validation to PostgreSQL + ChromaDB. It pushes failures to a Redis Stream DLQ for store-and-inspect (no retry/replay worker). A 3-layer detection engine runs inline in the consumer poll loop at intervals of 30s or more, under a Redis lock that fails open (the sweep proceeds without the lock when Redis is unavailable), against time-windowed data. FastAPI serves [30 endpoints](api-reference.md) consumed by the React dashboard and Agentic Hybrid RAG assistant. An XGBoost model was deployed on AWS SageMaker for cross-check inference during the Jun 2026 commissioning capture.
 
 ---
 
@@ -202,15 +207,15 @@ flowchart TD
 
 | Area | Decision | Why |
 | --- | --- | --- |
-| **Anomaly Detection** | 3-layer ensemble: XGBoost + Isolation Forest + Z-Score + Heuristic + SageMaker cross-check | Defense in depth - ML catches 8-class patterns with purged time-series CV and a temporal-holdout macro-F1, Z-Score detects drift without models, Heuristic is the always-on safety net, SageMaker validates predictions live |
-| **Messaging** | Apache Kafka (KRaft) with gzip, acks=all, 7-day retention | Decouples ingestion from processing - zero data loss on restart, offset replay for backfill |
-| **RAG Pipeline** | LangChain + ChromaDB + cross-encoder reranking + 4-signal confidence fusion | Self-hosted vector store keeps data private; 4-signal fusion prevents hallucinated responses |
-| **MLOps** | MLflow v3 on AWS (RDS + S3) with champion aliases | Full experiment lineage, auto-retrain on corruption, 7 artifacts tracked per MLflow 3.x API |
-| **Deployment** | Terraform (10 modules, 114 resources + 6 bootstrap) + ECS Fargate + SageMaker + CI/CD | Full IaC with automated pipelines, zero-downtime deployments, 30 Terraform test runs (104 asserts) |
-| **Data Storage** | PostgreSQL 16 with JSONB + unified events/metrics tables | Adding a log source = new parser - no schema changes, no detector modifications |
-| **Distributed Coordination** | 8 Redis patterns from a single connection pool | Rate limiting, dedup, locking, Pub/Sub, caching, DLQ, analytics - all gracefully degrade |
-| **Container Strategy** | Multi-stage Docker + health check cascading | 17 services (13 app, 4 test), 7 named volumes, profile-based separation, frontend in ~25MB nginx image |
-| **Testing** | pytest (10 tiers) + vitest + Playwright + Terraform test + checkov | 1,846 tests across all layers, CI-gated at every PR |
+| **Anomaly Detection** | 3-layer ensemble: XGBoost + Isolation Forest + Z-Score + Heuristic + SageMaker cross-check (Jun 2026 capture) | ML classifies 7 anomaly classes plus the NORMAL classifier class (8 classifier classes) with purged time-series CV and a temporal-holdout macro-F1, ZSCORE flags drift against the rolling median/MAD baseline, HEURISTIC runs 7 deterministic detectors on every cycle, and the SageMaker cross-check was logged alongside (never overriding) the local prediction during commissioning |
+| **Messaging** | Apache Kafka (KRaft) with gzip, acks=all, 7-day retention | At-least-once delivery: offsets commit manually only after the batch flush, so a crash before commit redelivers; the 7-day retention window allows offset replay for backfill within retention |
+| **RAG Pipeline** | LangChain + ChromaDB + cross-encoder reranking + 4-signal confidence fusion | Self-hosted vector store keeps data private; 4-signal fusion renormalises when a signal is missing, so the missing signal drops out instead of being imputed |
+| **MLOps** | MLflow v3.18.0 (local SQLite tracking store by default, via `MLFLOW_TRACKING_URI`) with champion aliases | Experiment lineage: 10 logged artefact files + 2 registered model entries per training run |
+| **Deployment** | Terraform (10 modules, 123 static resource blocks excluding bootstrap, 129 including it (static recount, Dec 2026) + ECS Fargate + SageMaker + CI/CD | Terraform IaC with automated pipelines (deployed Jun 2026, since torn down; recreatable from Terraform), 27 Terraform test runs / 90 asserts in CI (30 runs / 102 asserts across the full tree) |
+| **Data Storage** | PostgreSQL 16 with JSONB + unified events/metrics tables | Adding a log source needs a new live handler and validation rules; no migration of the events/metrics tables is required |
+| **Distributed Coordination** | Redis coordination patterns (dedup, DLQ stream, detection lock, cache, blacklists, limiters, Pub/Sub, analytics counters) from shared pools (count depends on grouping) | Each mechanism falls back as named in the Redis section: in-memory counters/LRU, PostgreSQL reads, or proceeding without the lock or blacklist check (fail-open) |
+| **Container Strategy** | Multi-stage Docker; several services define healthchecks that gate their dependents | 19 services in Compose (14 default-profile services plus 5 profiled services: `mlflow` under `ml`, and `postgres_test`, `pytest`, `frontend-test`, `playwright` under `test`), 7 named volumes, profile-based separation, frontend in ~25MB nginx image |
+| **Testing** | pytest (10 tiers) + vitest + Playwright + Terraform test + checkov | Backend 1,823 collected in CI scope (unit 1,504 / integration 316 / eval 3, recounted 2026-12-10; collected ≠ passed locally), vitest 479 passed across 54 files (run 2026-12-10), Playwright 10 across 5 specs, Terraform 27 runs / 90 asserts in CI (30 / 102 full tree); tests run in path-filtered CI jobs (backend/frontend/terraform jobs run only when those paths change; terraform workflow triggers on `terraform/**` changes) |
 
 ---
 
@@ -220,28 +225,27 @@ flowchart TD
 | --- | --- | --- |
 | **Scale** | Log sources | 7 simultaneous |
 | | ATMs monitored | 10 ATMs + 3 Servers |
-| | Messages processed | 2.5M events, 100+ msgs/sec (live pipeline; committed demo seed = 56.9K events - see [Metrics provenance](../README.md#key-metrics)) |
-| | Tables / Views / Indexes | 10 + 3 + 15 |
-| | Docker services | 13 app + 4 test |
-| | Terraform resources | 114 across 10 modules (+6 bootstrap) |
+| | Messages processed | 2.5M events at about 100 msgs/sec on the commissioning deployment, Jun to Sep 2026 (no committed benchmark artefact; committed demo seed = 56.9K events - see [Metrics provenance](../README.md#key-metrics-at-a-glance)) |
+| | Tables / Views / Indexes | 11 + 3 + 15 |
+| | Docker services | 19 total (14 default-profile + 5 profiled: 1 `ml`, 4 `test`) |
+| | Terraform resources | 123 static resource blocks excl. bootstrap (129 incl.; static recount Dec 2026) across 10 modules |
 | **ML & Detection** | Anomaly types | 7 known (A1-A7) + UNKNOWN |
 | | Detection layers | 3 (ML_ENSEMBLE + ZSCORE + HEURISTIC) + SageMaker cross-check |
-| | ML features | 48 engineered (46 for IF) |
+| | ML features | 48 features, 6 groups; IF uses a dynamic subset (46 indices in the Sep 2025 local artefact) |
 | | XGBoost CV accuracy | Purged time-series CV; temporal-holdout macro-F1 logged per run |
 | | Isolation Forest precision | Held-out precision/recall/F1 at the calibrated gate, logged per run |
-| | External-config evaluation | macro-F1 0.93 on an unseen generator configuration (seed 43, shifted mix) |
+| | External-config evaluation | macro-F1 0.93 on an unseen generator configuration (seed 43, shifted mix): `eval_external.py` exists; no committed results artefact |
 | | RAG confidence fusion | 4 signals, uncertainty-weighted average (static calibrated weights) |
 | **Infrastructure** | API endpoints | 30 across 6 routers |
 | | Frontend pages | 9 (React 19 + Vite 8 + Tailwind v4) |
-| | Redis patterns | 8 distinct |
-| | LLM providers | 1 (W&B Serverless Inference) |
-| **Testing** | Total tests | 1,846 (base 1,802) |
-| | Backend (pytest) | 1,311 expanded across 10 tiers (1,267 base + 44 param) |
-| | Frontend (vitest) | 495 across 55 suites |
-| | E2E (Playwright) | 10 across 5 specs |
-| | Terraform runs | 30 runs (104 asserts) across 12 files |
-| **Deployment** | CI/CD pipelines | 3 (CI, CD, CD-SHOULD-DEPLOY) |
-| | Cloud services | 5 (ECS, RDS, S3, SageMaker, Secrets Manager) |
+| | Redis coordination | Dedup, DLQ stream, detection lock, anomaly-sync state, Pub/Sub, ATM-rank sorted set, analytics INCR/ZINCRBY/HLL, anomaly-list cache (15s), JWT blacklist, login limiter, RAG response cache, RAG limiter (grouping-dependent) |
+| | LLM providers | W&B Serverless default, OpenRouter fallback when configured |
+| **Testing** | Backend (pytest, CI scope) | 1,823 collected (unit 1,504 / integration 316 / eval 3; recounted 2026-12-10, collected ≠ passed locally) |
+| | Frontend (vitest) | 479 passed across 54 files (run 2026-12-10) |
+| | E2E (Playwright) | 10 across 5 specs (see Testing section) |
+| | Terraform runs | 27 runs / 90 asserts in CI (30 runs / 102 asserts across the full tree) |
+| **Deployment** | CI/CD pipelines | 5 workflow files (ci, cd, terraform, eval-gate, codeql; see Testing section) |
+| | Cloud services | ECS, RDS (PostgreSQL 16 app DB), S3, SageMaker (Jun 2026 capture), Secrets Manager, EC2 (Kafka) |
 | | AWS infrastructure modules | 10 Terraform modules |
 
 ---
@@ -250,66 +254,66 @@ flowchart TD
 
 ### AWS Infrastructure - VPC, ECS, SageMaker, CI/CD
 
-Multi-AZ VPC with ECS Fargate, Kafka on EC2, RDS PostgreSQL for MLflow, SageMaker inference endpoint, and automated CI/CD with Terraform.
+Multi-AZ VPC with ECS Fargate, Kafka on EC2, RDS PostgreSQL (app DB), SageMaker inference endpoint, and automated CI/CD with Terraform. These captures date from Jun 2026. They show the commissioning deployment, since torn down.
 
 | | |
 | --- | --- |
-| ![VPC with public/private subnets across 2 AZs](docs/demos/vpc.png) | **VPC topology** - 10.0.0.0/16, 2 AZs, public + private subnets, NAT Gateway, Internet Gateway. All application traffic isolated in private subnets. |
-| ![ECS Fargate cluster](docs/demos/ecs-cluster.png) | **ECS Fargate cluster** - API and Consumer services in ACTIVE state, each with 2 desired tasks across AZs. Rolling updates, health check grace period, CloudWatch logs. |
-| ![Application Load Balancer](docs/demos/ec2-alb.png) | **Application Load Balancer** - routes traffic to ECS Fargate tasks in private subnets across both AZs for high availability. |
-| ![Kafka broker on EC2](docs/demos/ec2-kafka.png) | **Kafka broker on EC2** - deployed alongside Redis and ChromaDB on EC2 instances in private subnets. |
-| ![CloudFront distribution](docs/demos/cloudfront.png) | **CloudFront distribution** - serves the React frontend from S3 with edge caching and HTTPS. |
-| ![SageMaker endpoint InService](docs/demos/sagemaker.png) | **SageMaker endpoint** - `laad-xgb-champion`, InService on ml.t2.medium, XGBoost 1.7-1 container, 8-class softmax probabilities. |
-| ![Least-privilege IAM roles](docs/demos/iam-roles.png) | **IAM roles** - 4 least-privilege roles: GitHub Actions OIDC, ECS execution, ECS task, SageMaker execution. |
-| ![Secrets Manager](docs/demos/secrets-manager.png) | **Secrets Manager** - 8 secrets injected into ECS containers via task definition. No hardcoded credentials. |
-| ![S3 bucket inventory](docs/demos/s3-buckets.png) | **S3 buckets** - 3 buckets: frontend hosting, MLflow artifacts, Terraform state (versioned). |
-| ![Terraform state versioning](docs/demos/s3-terraform-state-versioning.png) | **Terraform state** - locked via DynamoDB, versioned via S3. Full point-in-time recovery for all 10 modules. |
+| <img src="demos/vpc.png" width="760" alt="VPC with public/private subnets across 2 AZs"/> | **VPC topology (Jun 2026 capture)** - 10.0.0.0/16, 2 AZs, public + private subnets, NAT Gateway, Internet Gateway. All application traffic isolated in private subnets. |
+| <img src="demos/ecs-cluster.png" width="760" alt="ECS Fargate cluster"/> | **ECS Fargate cluster (Jun 2026 capture)** - frame shows 5 services × 1/1 running tasks in ACTIVE state. Rolling updates, health check grace period, CloudWatch logs. |
+| <img src="demos/ec2-alb.png" width="760" alt="Application Load Balancer"/> | **Application Load Balancer (Jun 2026 capture)** - routes traffic to ECS Fargate tasks in private subnets across both AZs for high availability. |
+| <img src="demos/ec2-kafka.png" width="760" alt="Kafka broker on EC2"/> | **Kafka broker on EC2 (Jun 2026 capture)** - Kafka-only EC2 instance in a private subnet; Redis and ChromaDB ran as ECS tasks. |
+| <img src="demos/cloudfront.png" width="760" alt="CloudFront distribution"/> | **CloudFront distribution (Jun 2026 capture)** - serves the React frontend from S3 with edge caching and HTTPS. |
+| <img src="demos/sagemaker.png" width="760" alt="SageMaker endpoint InService"/> | **SageMaker endpoint (Jun 2026 capture)** - `laad-xgb-champion`, InService on ml.t2.medium, XGBoost 1.7-1 container, 8 classifier classes (7 anomaly classes + NORMAL) softmax probabilities. |
+| <img src="demos/iam-roles.png" width="760" alt="Least-privilege IAM roles"/> | **IAM roles (Jun 2026 capture)** - 4 least-privilege roles: GitHub Actions OIDC, ECS execution, ECS task, SageMaker execution. |
+| <img src="demos/secrets-manager.png" width="760" alt="Secrets Manager"/> | **Secrets Manager (Jun 2026 capture)** - 7 secrets listed in this capture; Terraform now defines 8 secret resources, injected into ECS containers via task definition. No hardcoded credentials. |
+| <img src="demos/s3-buckets.png" width="760" alt="S3 bucket inventory"/> | **S3 buckets (Jun 2026 capture)** - 3 buckets: frontend hosting, MLflow artifacts, Terraform state (versioned). |
+| <img src="demos/s3-terraform-state-versioning.png" width="760" alt="Terraform state versioning"/> | **Terraform state (Jun 2026 capture)** - locked via DynamoDB, versioned via S3. Full point-in-time recovery for all 10 modules. |
 
 ### CI/CD Pipeline
 
-![CI pipeline](docs/demos/ci.png) | ![CD pipeline](docs/demos/cd.png)
+<img src="demos/ci.png" width="760" alt="CI pipeline"/> | <img src="demos/cd.png" width="760" alt="CD pipeline"/>
 ---|---
-CI - Python lint, checkov, pytest (1,311 expanded [1,267 base + 44 param]), vitest (495), Playwright E2E (10) | CD - Terraform plan → apply → ECS rolling update on merge to main
+CI (Jun 2026 capture) - Python lint, checkov, pytest, vitest, Playwright E2E (current recounts in Testing section) | CD - Terraform plan → apply → ECS rolling update on merge to main
 
-![CD-SHOULD-DEPLOY gate](docs/demos/cd-should-deploy.png) | ![Terraform apply](docs/demos/terraform.png)
+<img src="demos/cd-should-deploy.png" width="760" alt="CD-SHOULD-DEPLOY gate"/> | <img src="demos/terraform.png" width="760" alt="Terraform apply"/>
 ---|---
-CD-SHOULD-DEPLOY - path-based filter skips infra when only docs change | Terraform plan/apply - automated via GitHub Actions OIDC, 10 modules, 114 resources (+6 bootstrap)
+CD-SHOULD-DEPLOY - path-based filter skips infra when only docs change | Terraform plan/apply - automated via GitHub Actions OIDC, 10 modules, 123 static resource blocks excl. bootstrap (129 incl., static recount Dec 2026)
 
 ### Platform Walkthrough
 
-<video src="https://github.com/user-attachments/assets/6d4f310c-e771-402c-956c-e5348305595f" title="Architecture overview animation showing end-to-end system flow from 7 log sources through Kafka to the React dashboard" controls></video>
+<video width="760" src="https://github.com/user-attachments/assets/6d4f310c-e771-402c-956c-e5348305595f" title="Architecture overview animation showing end-to-end system flow from 7 log sources through Kafka to the React dashboard" controls></video>
 
 > **Architecture Overview** - 8 log emitters (ATM events, hardware sensors, GCP Cloud Metrics, etc.) emitting into Kafka (KRaft) topics, the kafka-consumer service ingesting into PostgreSQL and ChromaDB, the detection engine scoring anomalies and publishing to Redis Pub/Sub, and the React dashboard displaying real-time analytics with auto-refresh.
 
 ### 3-Layer Anomaly Detection
 
-<video src="https://github.com/user-attachments/assets/e3a59f59-8d6f-419b-87da-e520be77ccf6" title="3-layer anomaly detection engine animation showing ML ensemble, z-score, and heuristic filtering in the anomaly list" controls></video>
+<video width="760" src="https://github.com/user-attachments/assets/e3a59f59-8d6f-419b-87da-e520be77ccf6" title="3-layer anomaly detection engine animation showing ML ensemble, z-score, and heuristic filtering in the anomaly list" controls></video>
 
 > **3-Layer Detection Engine** - ML_ENSEMBLE → ZSCORE → HEURISTIC pipeline: scored anomalies appear in the UI with type label (A1-A7 or UNKNOWN), severity (CRITICAL/HIGH/MAJOR), detector origin, model confidence score, and structured explanation.
 
 ### Agentic Hybrid RAG Diagnostic Assistant
 
-<video src="https://github.com/user-attachments/assets/aad8a189-0d2e-4de0-9a8f-ff04e8dc6ba3" title="Agentic Hybrid RAG diagnostic assistant animation showing a conversation with confidence breakdown and citation grounding" controls></video>
+<video width="760" src="https://github.com/user-attachments/assets/aad8a189-0d2e-4de0-9a8f-ff04e8dc6ba3" title="Agentic Hybrid RAG diagnostic assistant animation showing a conversation with confidence breakdown and citation grounding" controls></video>
 
 > **Agentic Hybrid RAG** - End-to-end diagnostic conversation: ChromaDB retrieval → cross-encoder reranking → LLM response with verbalized confidence → reflexion (self-critique) → final answer with source citations.
 
 ### Real-Time Analytics Dashboard
 
-<video src="https://github.com/user-attachments/assets/19d7ede8-d000-4e01-bfec-714f206448a7" title="Real-time analytics dashboard animation showing Chart.js visualizations with KPI cards and metric filters" controls></video>
+<video width="760" src="https://github.com/user-attachments/assets/19d7ede8-d000-4e01-bfec-714f206448a7" title="Real-time analytics dashboard animation showing Chart.js visualizations with KPI cards and metric filters" controls></video>
 
 > **Analytics Dashboard** - 4 KPI cards polling every 5 seconds, Bar/Line/Doughnut Chart.js visualizations, 5 time range options with adaptive bucket resolution.
 
 ### Kafka Ingestion Pipeline
 
-<video src="https://github.com/user-attachments/assets/faf59298-5710-4a79-84d8-fbdafdcf789d" title="Kafka pipeline animation showing message flow through deduplication, processing, and dead letter queue" controls></video>
+<video width="760" src="https://github.com/user-attachments/assets/faf59298-5710-4a79-84d8-fbdafdcf789d" title="Kafka pipeline animation showing message flow through deduplication, processing, and dead letter queue" controls></video>
 
-> **Kafka Pipeline** - gzip-compressed messages on `atm-events`/`atm-metrics` topics → hybrid deduplicator (Redis SET + 10K LRU, 1h TTL) → batch processing (max.poll.records=500) → failed messages retry 3× before Redis Stream DLQ.
+> **Kafka Pipeline** - gzip-compressed messages on `atm-events`/`atm-metrics` topics → deduplicator (Redis SET NX EX 3600 primary, 10K LRU fallback when Redis is unavailable) → batch processing (max.poll.records=500) → failed messages pushed to a Redis Stream DLQ (store-and-inspect, no replay worker).
 
 ### MLflow on AWS
 
-<video src="https://github.com/user-attachments/assets/1807441a-6208-43cf-984d-8a8452212df7" title="AWS MLflow integration animation demonstrating experiment tracking on RDS and model registry with champion aliases" controls></video>
+<video width="760" src="https://github.com/user-attachments/assets/1807441a-6208-43cf-984d-8a8452212df7" title="AWS MLflow integration animation demonstrating experiment tracking on RDS and model registry with champion aliases" controls></video>
 
-> **AWS MLflow** - Experiments tracked against RDS PostgreSQL 18.4 with model artifacts stored in S3. Shows experiment runs, logged metrics, and the model registry with `champion` alias promotion.
+> **AWS MLflow (Jun 2026 capture)** - Experiments tracked via MLflow v3.18.0 (local SQLite tracking store by default, via `MLFLOW_TRACKING_URI`) with model artefacts in S3. Shows experiment runs, logged metrics, and the model registry with `champion` alias promotion.
 
 ---
 
@@ -319,18 +323,19 @@ CD-SHOULD-DEPLOY - path-based filter skips infra when only docs change | Terrafo
 
 Apache Kafka (KRaft mode, no ZooKeeper) serves as the central message bus, decoupling log generation from ingestion. The system uses **confluentinc/cp-kafka:7.5.0** with KRaft (no ZooKeeper dependency), 3 partitions per topic, 7-day retention, and gzip compression.
 
-**Why Kafka over Redis PubSub?** Kafka persists to disk with configurable retention (7 days) and offset replay for backfill. Redis PubSub loses messages with no active subscriber. 3 partitions/topic enable parallel consumption with ordering. At-least-once delivery via manual offset commits + hybrid dedup = zero data loss on restart.
+**Why Kafka over Redis PubSub?** Kafka persists to disk with configurable retention (7 days) and offset replay for backfill. Redis PubSub loses messages with no active subscriber. 3 partitions/topic enable parallel consumption with ordering. At-least-once delivery via manual offset commits after the flush + hybrid dedup: a crash before commit redelivers the batch, and dedup marks are deferred until the flush succeeds so a redelivered batch is not filtered as already seen.
 
 **Producer Configuration:**
 
 | Parameter | Setting | Rationale |
 | --- | --- | --- |
-| `acks` | `all` | Every message confirmed by all in-sync replicas before the produce call returns. Zero data loss even if the leader crashes mid-write. |
-| `compression.type` | `gzip` | ~65% compression ratio on ATM log JSON - reduces broker network I/O and storage. Consumer decompresses transparently. |
-| `retries` | `5` | Automatic retry on transient broker errors (leader election, network glitches). Idempotent producer prevents duplicates. |
-| `batch.size` | `16384` (16 KB) | Small batches suit the ~1–3 KB average ATM log message - accumulates enough for gzip efficiency without adding meaningful latency. |
+| `acks` | `all` | Every message confirmed by all in-sync replicas before the produce call returns. With replication factor 1 there is one replica, so `acks=all` waits for that sole broker copy; it does not protect against loss of that broker. |
+| `compression.type` | `gzip` | gzip compresses ATM log JSON before it reaches the broker (no measured ratio is recorded in this repo). The consumer decompresses transparently on read. |
+| `retries` | `5` | Automatic retry on transient broker errors (leader election, network glitches). The producer does not enable idempotent production, so a retry after an ambiguous failure can duplicate a record; consumer dedup by `message_id` filters the redelivery. |
+| `retry_backoff_ms` | `200` | Producer retry backoff added in code (`retry_backoff_ms=200`). |
+| `batch.size` | `16384` (16 KB) | Producer batch cap. Messages of about 1 to 3 KB accumulate against this cap before gzip compression. |
 | `linger.ms` | `10` | Waits up to 10ms to fill a batch before sending. Balances throughput (gzip compresses more rows per batch) against per-message latency. |
-| `max.in.flight.requests.per.connection` | `1` | Guarantees strict ordering - a message cannot overtake another in the same partition even on retry. |
+| `max.in.flight.requests.per.connection` | not set in code | `producer.py` sets only acks, retries, retry backoff, linger and compression, so in-flight requests use the kafka-python default. Ordering within a partition is therefore not pinned by a setting in this codebase. |
 | `message.max.bytes` | `1048588` | Accommodates outlier ATM log entries without rejecting oversized messages. |
 
 **Consumer Configuration:**
@@ -340,26 +345,26 @@ Apache Kafka (KRaft mode, no ZooKeeper) serves as the central message bus, decou
 | `enable.auto.commit` | `False` | Manual offset commits after handler success - no data loss on consumer restart |
 | `max.poll.records` | `500` | Bounds per-iteration processing time. At ~3 KB/record, 500 records = ~1.5 MB batch, well within the 2 MB fetch.max.bytes default. |
 | `max.poll.interval.ms` | `300000` (5 min) | Consumer must call poll() within this interval or be considered dead. 500 records with handlers fit comfortably under this. |
-| `heartbeat.interval.ms` | `3000` | Fast failure detection. If the consumer crashes, the group rebalances within 3 heartbeats (~9s). |
+| `heartbeat.interval.ms` | `10000` (code default in `consumer.py`) | If the consumer crashes, the group rebalances after the session timeout without heartbeats. |
 | `session.timeout.ms` | `30000` (30s) | Coordinator marks consumer dead after 30s without heartbeats. Matches the 3× heartbeat interval convention. |
-| `auto.offset.reset` | `earliest` | On first join or offset commit failure, consumer starts from the oldest available message - safe for backfill and recovery. |
-| `group.id` | `group-laad-consumer` | Shared group ID enables consumer group rebalancing across multiple consumer instances (though currently a single instance). |
+| `auto.offset.reset` | `earliest` (code default; Compose overrides to `latest`) | On first join or offset commit failure, consumer starts from the oldest available message in code default - safe for backfill and recovery; Compose sets `latest` for the local stack. |
+| `group.id` | `atm-platform-consumer` (code default via `KAFKA_CONSUMER_GROUP`) | Shared group ID enables consumer group rebalancing across multiple consumer instances (though currently a single instance). |
 
 **2 Topics, 3 Partitions Each:**
 
 | Topic | Partitions | Purpose | Retention |
 | --- | --- | --- | --- |
-| `atm-events` | 3 | Structured event messages (card insertions, transactions, errors, etc.) with JSONB payloads | 7 days (log compaction via `delete.retention.ms=604800000`) |
-| `atm-metrics` | 3 | Numeric time-series metric readings (temperature, response time, memory, etc.) | 7 days (same retention as events) |
+| `atm-events` | 3 | Structured event messages (card insertions, transactions, errors, etc.) with JSONB payloads | 7 days log retention (`KAFKA_LOG_RETENTION_HOURS=168`, 168h) |
+| `atm-metrics` | 3 | Numeric time-series metric readings (temperature, response time, memory, etc.) | 7 days log retention (168h, same as events) |
 
 **Message Flow at the Consumer:**
 
 1. **Poll** - `consumer.poll(timeout_ms=1000)` fetches up to 500 records from assigned partitions
 2. **Deserialize** - Each record is parsed from UTF-8 JSON. Malformed messages route immediately to the Dead Letter Queue
-3. **Hybrid Deduplication** - Each `message_id` (UUID4) is checked against Redis SET (1h TTL) and an in-memory 10K LRU OrderedDict. If found in either → skip. If new → add to both and proceed
-4. **Topic Routing** - `atm-events` → `event_handler.py` (parses 7 event types - see [Data Dictionary](docs/Data Dictionary/) for schema definitions, writes to PostgreSQL `events` table + ChromaDB buffer). `atm-metrics` → `metric_handler.py` (writes to PostgreSQL `metrics` table)
+3. **Hybrid Deduplication** - Each `message_id` (UUID4) is checked against Redis SET NX EX 3600 (primary). The in-memory 10K LRU is a fallback only when Redis is unavailable. Marks are deferred until after the batch flush succeeds.
+4. **Topic Routing** - `atm-events` → `event_handler.py` (live path: handlers + validation, writes to PostgreSQL `events` table + ChromaDB buffer; parser classes exist for tests, see [Data Dictionary](Data Dictionary/) for schema definitions). `atm-metrics` → `metric_handler.py` (writes to PostgreSQL `metrics` table)
 5. **Manual Commit** - Only after both handler writes succeed. If the handler fails, the consumer does NOT commit, and the message is reprocessed on next poll
-6. **Dead Letter Queue** - Failed messages (max 3 retries, 5s→10s→20s exponential backoff) are stored in a Redis Stream for manual inspection and replay
+6. **Dead Letter Queue** - Failed messages are pushed to a Redis Stream (`retry_count` 0, store-and-inspect; there is no DLQ replay/retry worker) for manual inspection. The 5-retry 0.1s→2.0s exponential backoff belongs to the database `write_batch` path, not to the DLQ.
 
 **Error Handling Flow:**
 
@@ -381,10 +386,10 @@ flowchart TD
     HANDLER --> SUCCESS{"Handler<br/>success?"}
 
     SUCCESS -->|"Yes"| COMMIT_OK["commit()<br/>Save offset"]
-    SUCCESS -->|"No"| RETRY{"Retry<br/>counter &lt; 3?"}
+    SUCCESS -->|"No"| RETRY{"Handler/batch<br/>retry left?"}
 
-    RETRY -->|"Yes"| REQUEUE["Re-queue to<br/>next poll()<br/>Exponential backoff<br/>5s → 10s → 20s"]
-    RETRY -->|"No"| DLQ_RETRY["XADD to dlq stream<br/>Max retries exceeded"]
+    RETRY -->|"Yes"| REQUEUE["Re-queue to<br/>next poll()<br/>Handler retry<br/>before DLQ"]
+    RETRY -->|"No"| DLQ_RETRY["XADD to dlq stream<br/>push to DLQ stream (no replay worker)"]
     DLQ_RETRY --> COMMIT_DLQ2["commit()<br/>Don't block on<br/>poison messages"]
 
     COMMIT_OK --> FAIL_COMMIT{"Commit<br/>succeeded?"}
@@ -402,15 +407,15 @@ flowchart TD
     class DONE done;
 ```
 
-**ChromaDB Buffer:** Per-ATM sliding window of 10 events. When the buffer fills, events are semantically chunked (LangChain SemanticChunker) and embedded (Ollama `nomic-embed-text`, 768-dim) before upserting to ChromaDB's `atm_logs` collection. This batch-vectorisation keeps embedding API calls efficient and ensures the RAG system has recent ATM context.
+**ChromaDB Buffer:** Per-ATM sliding window of 10 events. When the buffer fills, events are semantically chunked (LangChain `SemanticChunker`, which uses Ollama `nomic-embed-text` for splitting). The chunker then sends them to ChromaDB's `atm_logs` collection. The code does not set a collection `embedding_function`, so no 768-dim embedding claim is made for this upsert path. Batching delays the upsert until a per-ATM window fills or the flush interval elapses.
 
-**Throughput characteristics:** ~100 messages/sec sustained on a single consumer. gzip reduces ~250 KB/s raw JSON to ~85 KB/s on the wire. Broker stores ~3.5 GB/day uncompressed, ~1.2 GB/day on disk with gzip.
+**Throughput characteristics:** ~100 messages/sec sustained on a single consumer (commissioning-instance figure; no committed benchmark artefact; the stress test is mocked). gzip reduces ~250 KB/s raw JSON to ~85 KB/s on the wire. Broker stores ~3.5 GB/day uncompressed, ~1.2 GB/day on disk with gzip.
 
 ---
 
 ### Database Design
 
-PostgreSQL 16 (Alpine) with a lean data lake design - unified `events` and `metrics` tables with JSONB payloads, plus dedicated tables for anomalies and RAG data. The schema follows a **schema-on-read** philosophy: new log sources require only a new parser - no schema migrations, no detector modifications.
+PostgreSQL 16 (Alpine) with a lean data lake design - unified `events` and `metrics` tables with JSONB payloads, plus dedicated tables for anomalies and RAG data. The schema follows a **schema-on-read** philosophy. A new log source needs a new live handler and validation rules. It requires no migration of the events/metrics tables. `backend/src/database/schema.sql` is the source of truth (11 tables, 3 views).
 
 **Core Tables:**
 
@@ -422,6 +427,7 @@ PostgreSQL 16 (Alpine) with a lean data lake design - unified `events` and `metr
 | `anomalies` | Detection engine results | `id` (PK), `detected_at`, `anomaly_type`, `atm_id` (FK), `model_confidence_score`, `severity`, `sources_involved` (JSONB), `is_active`, `is_starred` | By detection |
 | `ingestion_errors` | Failed message log | `id` (PK), `timestamp`, `source`, `error_detail`, `raw_input` | Trace-level |
 | `rag_queries` / `rag_feedback` | RAG history + user feedback | Full query + response + user rating | Per conversation |
+| `anomaly_feedback` | User feedback on detected anomalies | Feedback rows linked to anomalies | Per feedback event |
 | `users` / `retention_config` | Auth + retention policy | Hashed passwords, single-row retention window | Per user / global |
 
 **Indexing Strategy (15 B-tree indexes, 6 composite):**
@@ -485,9 +491,9 @@ WHERE id IN (
 );
 ```
 
-Unresolved anomalies (`is_active = 1`) are preserved regardless of age - the detection engine may need historical context for cross-referencing.
+Unresolved anomalies (`is_active = 1`) are preserved regardless of age - the detection engine may need historical context for cross-referencing. Anomalies are deleted only when `is_active = 0` and past the retention window.
 
-**Why not TimescaleDB?** PostgreSQL with proper indexing handles 100+ msg/sec with sub-100ms queries (live-instance figures from the commissioning deployment - see [Metrics provenance](../README.md#key-metrics); no committed load-test artifact). The unified view pattern provides the time-window semantics TimescaleDB hypertables would enforce, without adding an extension dependency. If throughput grows 10×, adding `PARTITION BY RANGE (timestamp)` is a single DDL statement away.
+**Why not TimescaleDB?** PostgreSQL with proper indexing handled about 100 msg/sec on the commissioning deployment (see [Metrics provenance](../README.md#key-metrics-at-a-glance); no committed load-test artefact supports a higher figure). The unified view pattern provides the time-window semantics TimescaleDB hypertables would enforce, without adding an extension dependency. If throughput grows 10×, adding `PARTITION BY RANGE (timestamp)` is a single DDL statement away.
 
 **Entity-Relationship Diagram:**
 
@@ -564,18 +570,18 @@ erDiagram
 
 ### 3-Layer Anomaly Detection Engine
 
-The core detection system combines ML, statistical analysis, and deterministic rules to identify all 7 known anomaly types (A1-A7) plus novel UNKNOWN patterns. Runs every 30 seconds against configurable time-windowed data (default 600s).
+The core detection system combines ML, statistical analysis, and deterministic rules to identify all 7 known anomaly types (A1-A7) plus novel UNKNOWN patterns. Runs inline in the consumer poll loop at intervals of 30 seconds or more, under the Redis detection lock (fail-open when Redis is unavailable), against configurable time-windowed data (default 600s).
 
 ```mermaid
 flowchart TD
   subgraph Window ["Data Window (600s configurable via ML_WINDOW_SECONDS)"]
     Q["v_unified_analysis query<br/>>=5 rows required"]
-    FE["Feature extraction<br/>48 features in 7 groups"]
+    FE["Feature extraction<br/>48 features in 6 groups"]
     BU["RollingBaseline update<br/>20-vector history"]
   end
 
   subgraph Layer1 ["Layer 1: ML_ENSEMBLE (Primary)"]
-    IF["Isolation Forest<br/>score_samples(features_46dim)"]
+    IF["Isolation Forest<br/>score_samples(dynamic subset)"]
     IF_ANOM{"IF score <= calibrated<br/>threshold?"}
     XGB["XGBoost<br/>predict_proba(features_48dim)"]
     HIGH{"confidence >= 0.70<br/>&& class != NORMAL?"}
@@ -615,36 +621,35 @@ flowchart TD
   DEDUP -->|"active"| END["Cycle complete"]
 ```
 
-**Why 3 layers?** Defense in depth - each layer has independent failure modes. ML_ENSEMBLE catches known/novel patterns with purged time-series CV and temporal holdout (prior run: 99.0% CV accuracy, 0.94 temporal-holdout macro-F1, 0.93 on an unseen generator configuration). ZSCORE detects statistical distribution shifts without any model dependency. HEURISTIC is the always-active safety net using deterministic multi-source correlation.
+**Why 3 layers?** Each layer fails independently. ML_ENSEMBLE catches known/novel patterns with purged time-series CV and temporal holdout (prior Sep 2025 run, artefacts gitignored and not in this repo: 99.0% CV accuracy, 0.94 temporal-holdout macro-F1, 0.93 on an unseen generator configuration; see ML Training provenance), and is skipped when artefacts cannot load. ZSCORE and HEURISTIC still run in that case: ZSCORE flags deviation from the rolling median/MAD baseline, and HEURISTIC runs 7 deterministic detectors using multi-source correlation.
 
-**Feature Engineering - 48 Features in 7 Groups:**
+**Feature Engineering - 48 Features in 6 Groups** (from `FEATURE_NAMES` in `feature_engineering.py`):
 
 | Group | Features | Description |
 | --- | --- | --- |
-| **Metric Statistics** | 16 | Per-metric min/max/mean/std for each metric_name in the window (`time_taken_mean`, `memory_usage_std`, `cpu_load_max`, etc.) |
-| **Percentile Metrics** | 9 | P50/P75/P90/P95/P99 for latency metrics + rolling window percentiles |
-| **Temporal Features** | 5 | Hour of day, day of week, time since last event, event frequency, window position |
-| **Event Counts** | 10 | Per-event-type counts (`CARD_INSERT_count`, `CASSETTE_EMPTY_count`, `ERROR_count`, etc.) |
-| **Severity Scores** | 2 | Weighted severity sum, max severity in window |
-| **Cross-Source Flags** | 4 | Kafka status flag, multi-source correlation count, network status, hardware alert count |
-| **Anomaly History** | 3 | Recent anomaly count (last 30/60/300s), per-type recency |
+| **Metric statistics** | 16 | Mean/max/rate/slope/min aggregates for JVM memory/GC, CPU, OS memory, network errors, Kafka response time and success rate, container restarts |
+| **Percentile features** | 9 | p75/p90/p95/p99 percentiles for JVM/OS memory, Kafka response time, and CPU usage |
+| **Temporal/slope features** | 5 | Linear slopes over the window for JVM memory, OS memory, Kafka response time/success rate, and CPU usage |
+| **Event counts** | 10 | Per-source event counts (ATM app errors, terminal-handler fatal/startup/OOM, hardware cassette empty/low, Kafka offline/null-status, timeouts, network disconnects) |
+| **Severity-weighted** | 2 | FATAL/CRITICAL weighted sum and total error-event count |
+| **Cross-source / anomaly flags** | 6 | Sources with errors, has-OOM/network-disconnect/timeout flags, Kafka out-of-order flag, unique ATM count |
 
-Isolation Forest uses a **46-feature subset** (selected by XGBoost feature importance - drops 3 low-importance metric features) to reduce noise in the unsupervised path.
+Isolation Forest uses a **dynamic subset**: `K = min(max(20, nonzero-importance features), 48)`, selected by XGBoost feature importance at training time. The Sep 2025 local artefact recorded indices 0..45 (46 features); the subset size is not a fixed constant.
 
-**Layer 1 - ML_ENSEMBLE (Primary):** Two independent feature paths (XGBoost: 48-dim, IF: 43-dim). Decision flow:
+**Layer 1 - ML_ENSEMBLE (Primary):** Two feature paths (XGBoost: 48-dim, IF: dynamic subset, `K = min(max(20, nonzero-importance), 48)`). Decision flow:
 
 - IF score ≤ calibrated threshold (artifact `if_unknown_threshold.json`, e.g. -0.4990) → XGBoost predict_proba
   - Known anomaly if `class != NORMAL` and `confidence >= 0.70` → save as detected type (A1-A7)
   - Novel pattern if `class == NORMAL` but `IF score <= -0.4990` (F1-maximizing threshold) → save as UNKNOWN
 - IF score above the calibrated threshold → propagate to Layer 2 (may still be caught by ZSCORE)
 
-**Layer 2 - ZSCORE (Proactive):** Rolling 20-vector per-feature median/std baseline, completely independent of ML models. `z_i = (x_i - median_i) / std_i`. Features with `|z| > 3.0` are flagged. Confidence = `min(|z|/5.0, 1.0)`. This layer catches distribution shifts the models weren't trained on - concept drift, new hardware behaviours, environmental changes.
+**Layer 2 - ZSCORE:** Rolling 20-vector per-feature baseline. When a scaler is loaded, history and query are scaler-transformed first; the per-feature median and MAD are then computed on the transformed values, giving the robust scale `1.4826 × MAD_i`. Without a scaler the same median/MAD computation runs on raw features. The scale is floored to avoid division by zero, and features constant across the baseline (MAD = 0) are excluded so they cannot flag. `z_i = (x_i - median_i) / (1.4826 × MAD_i)`. Features with `|z| > 3.0` are flagged as UNKNOWN, with confidence `min(|z|/5.0, 1.0)`.
 
 **Layer 3 - HEURISTIC (Fallback):** 7 deterministic detectors, always active, zero model dependency:
 
 | Detector | Triggers For | Pattern |
 | --- | --- | --- |
-| Network Timeout | A1 | ≥3 occurrencees of NETWORK_DISCONNECT + Kafka Offline + TIMEOUT within window |
+| Network Timeout | A1 | ≥3 occurrences of NETWORK_DISCONNECT + Kafka Offline + TIMEOUT within window |
 | Cash Cassette | A2 | CASSETTE_EMPTY event + Kafka OutOfService metric + TPS=0 |
 | JVM Memory | A3 | Rising heap (≥50% increase) + OOM events, server-type entity |
 | Container Restart | A4 | Restart counter > 0 + ≥2 STARTUP/FATAL events, server-type entity |
@@ -654,7 +659,7 @@ Isolation Forest uses a **46-feature subset** (selected by XGBoost feature impor
 
 Cross-layer dedup via `(anomaly_type, atm_id)` pairs ensures the same anomaly isn't saved twice across layers. A 10-min dedup window prevents repeated saves across 30s detection cycles.
 
-**SageMaker Cross-Check:** After ML ensemble detection, a call to the SageMaker endpoint validates the prediction - an identical XGBoost model (48 features, 8 classes) on ml.t2.medium providing independent cloud-side verification. The cross-check is logged alongside the local prediction for audit and model drift monitoring but does NOT override the primary detection decision.
+**SageMaker Cross-Check:** On the last-entity vector only, a call to the SageMaker endpoint was made after ML ensemble detection during the Jun 2026 commissioning capture (48 features, 8 classifier classes: 7 anomaly classes + NORMAL) on ml.t2.medium. The cross-check result is logged but never overrides the primary detection decision. The cross-check stays inactive unless the endpoint is configured.
 
 ### 7 anomaly types
 
@@ -665,9 +670,9 @@ A4 (MAJOR) - Container Restart Loop: restart>0 + ≥2 STARTUP/FATAL, 40% server.
 A5 (MAJOR) - Response Time Spike: ≥2 Kafka RT > 3000ms + success < 90%.
 A6 (MAJOR) - OS Memory Pressure: memory ≥ 90% OR >30% increase + ThreadAbortException, 40% server.
 A7 (HIGH) - Out-of-Order Kafka: offset gaps + null fields + malformed values.
-UNKNOWN (HIGH): IF score ≤ -0.4990 OR Z > 3 sigma.
+UNKNOWN (HIGH): IF score ≤ -0.4990, or |z| > 3.0 on the 1.4826×MAD scale.
 
-> For detailed signal-level specifications, correlation IDs, and cross-channel correlation opportunities, see the [Anomaly Detection Guide](docs/anomaly_detection_guide.md).
+> For detailed signal-level specifications, correlation IDs, and cross-channel correlation opportunities, see the [Anomaly Detection Guide](anomaly_detection_guide.md).
 
 ---
 
@@ -676,8 +681,8 @@ UNKNOWN (HIGH): IF score ≤ -0.4990 OR Z > 3 sigma.
 ```mermaid
 flowchart TD
   subgraph Data ["Data Preparation"]
-    SYNTH["Synthetic Training Data<br/>training_data.json<br/>2.6M rows, 6h, all 8 classes"]
-    WIN["Sliding Windows<br/>60s window, 30s step<br/>Min 5 rows per window"]
+    SYNTH["Synthetic Training Data<br/>training_data.json<br/>2.6M rows, 6h, all 8 classifier classes"]
+    WIN["Sliding Windows<br/>600s window, 300s step<br/>Min 5 rows per window"]
     FE["Feature Extraction<br/>48 features per window"]
   end
 
@@ -686,15 +691,15 @@ flowchart TD
     CV["Purged time-series CV<br/>Up to 5 folds<br/>metrics logged per run"]
     BAL["Class Balancing<br/>sample_weight = normal_count / class_count"]
     IF_TRAIN["Isolation Forest<br/>Grid search 9 fits<br/>n_estimators=200"]
-    FS["Feature Selection<br/>XGBoost importance -> 46/48<br/>for IF subset"]
+    FS["Feature Selection<br/>XGBoost importance -> dynamic subset<br/>for IF"]
     TC["Threshold Calibration<br/>F1-maximizing sweep<br/>200 thresholds -> -0.4990"]
   end
 
   subgraph Registry ["Model Registry (MLflow)"]
-    SAVE["7 Artifacts<br/>xgb, if, scaler, encoder,<br/>feature names, indices, threshold"]
+    SAVE["10 artefacts + 2 model entries<br/>xgb, if, scaler, encoder,<br/>feature names, indices, threshold"]
     REG["Register Models<br/>atm-xgb-classifier<br/>atm-isolation-forest"]
     ALIAS["champion Alias<br/>MLflow 3.x API"]
-    AWS["AWS Storage<br/>RDS PostgreSQL<br/>S3 Artifact Bucket"]
+    AWS["Storage<br/>local SQLite tracking store (default)<br/>S3 Artifact Bucket"]
   end
 
   SYNTH --> WIN --> FE
@@ -703,19 +708,21 @@ flowchart TD
   TC & CV --> SAVE --> REG --> ALIAS --> AWS
 ```
 
+> **Provenance (read before the tables below):** The figures in this section come from a prior **Sep 2025 local training run** whose artefacts (`training_data.json` and the model artefacts) are **gitignored and not committed to this repository**, so they are not reproducible from the repo alone. The local matrices from that run are n=5,750 windows (CV) / 1,442 windows (temporal) and their supports differ from the tables below; the tables reproduce that run's logged MLflow figures as recorded at the time.
+
 **Training Data:**
 
-The synthetic training dataset (`training_data.json`) covers 6 hours of simulated ATM operations with injected anomalies (injection periods tuned so every rare class has ≥50 training windows):
+The synthetic training dataset (`training_data.json`, Sep 2025 untracked local artefact; 2,593,085 rows in the gitignored file, not committed or reproducible from this repo). The file covers 6 hours of simulated ATM operations with injected anomalies. I tuned the injection periods so every rare class has ≥50 training windows:
 
 | Attribute | Value |
 | --- | --- |
 | Total rows | 2,593,085 |
 | Time span | 6 hours |
-| Window size | 60 seconds |
-| Window step | 30 seconds |
+| Window size | 600 seconds (code default `ML_WINDOW_SECONDS=600`) |
+| Window step | 300 seconds (code default `ML_STEP_SECONDS = ML_WINDOW_SECONDS // 2`) |
 | Total windows (≥5 rows) | 7,192 |
 | Classes | 8 (NORMAL + A1-A7) |
-| Features per window | 48 (full), 46 (IF subset) |
+| Features per window | 48 (full), dynamic subset for IF (46 indices in the Sep 2025 local artefact) |
 | Class balancing | `sample_weight = normal_count / class_count` |
 
 **Historical Cross-Validation Results (earlier StratifiedKFold run; current pipeline logs purged time-series CV and temporal holdout per run):**
@@ -736,7 +743,7 @@ The synthetic training dataset (`training_data.json`) covers 6 hours of simulate
 
 **Temporal Holdout (last 20% of wall-clock, 1,442 windows):**
 
-Windows from the final ~72 minutes never overlap the training window in time — the closest thing to "evaluating next week's data":
+Windows from the final ~72 minutes never overlap the training window in time, which is the closest thing to "evaluating next week's data":
 
 | Class | Precision | Recall | F1-Score | Support |
 | --- | --- | --- | --- | --- |
@@ -766,7 +773,7 @@ The shipped champion is refit on all 7,192 windows after evaluation.
 
 **External-Configuration Evaluation (generator-config holdout):**
 
-To guard against training-data circularity, the champion trained on the rebalanced dataset (seed 42, config A) was evaluated on an independent dataset generated with a different seed and shifted injection mix (seed 43, config B — rare classes made more frequent, common classes less). Results on 7,193 unseen windows: **XGBoost macro-F1 0.93** (balanced accuracy 0.91, accuracy 0.99), Isolation Forest precision **96.0%** (AUC-ROC 0.76, PR-AUC 0.47). The supervised layer generalizes across generator configurations — performance does not collapse when the injection schedule changes. A7 remains the hardest class (F1 0.66; recall 0.5-0.56 across all three evaluations — its out-of-order signature overlaps normal Kafka jitter), and is additionally covered by the deterministic heuristic layer.
+To guard against training-data circularity, the champion from the rebalanced dataset (seed 42, config A) was evaluated on an independent dataset. That dataset used a different seed and a shifted injection mix (seed 43, config B; rare classes made more frequent, common classes less). (`eval_external.py` exists; there is no committed results artefact for this evaluation.) Results on 7,193 unseen windows: **XGBoost macro-F1 0.93** (balanced accuracy 0.91, accuracy 0.99), Isolation Forest precision **96.0%** (AUC-ROC 0.76, PR-AUC 0.47). A7 remains the hardest class (F1 0.66; recall 0.5-0.56 across all three evaluations; its out-of-order signature overlaps normal Kafka jitter), and is additionally covered by the deterministic heuristic layer.
 
 **Hyperparameter Details:**
 
@@ -785,39 +792,42 @@ To guard against training-data circularity, the champion trained on the rebalanc
 | | `contamination` | `'auto'` | Not tuned; inference uses the calibrated score threshold |
 | | `bootstrap` | `True` | Grid search |
 
-**9 MLflow Artifacts:**
+**10 logged artefact files + 2 registered model entries** (`log_artifact` calls in `train.py`, plus `log_model` for XGBoost and Isolation Forest):
 
 | Artifact | Type | Purpose |
 | --- | --- | --- |
-| `xgb_classifier.joblib` | Pickle | Trained XGBoost model (48 features, 8 classes) |
-| `isolation_forest.joblib` | Pickle | Trained Isolation Forest model (46 features) |
+| `xgb_temporal_confusion_matrix.json` | JSON | Temporal-holdout 8×8 confusion matrix (final 20% of wall-clock) |
+| `xgb_confusion_matrix.json` | JSON | Written from the same temporal matrix in the current code (known quirk: identical to `xgb_temporal_confusion_matrix.json`) |
+| `if_feature_indices.json` | JSON | Indices of the dynamic IF feature subset (46 indices in the Sep 2025 local artefact) |
+| `if_unknown_threshold.json` | JSON | F1-maximizing optimal threshold (-0.4990) |
+| `xgb_classifier.joblib` | Pickle | Trained XGBoost model (48 features, 8 classifier classes) |
 | `label_encoder.joblib` | Pickle | Encodes anomaly type strings ↔ integers |
+| `isolation_forest.joblib` | Pickle | Trained Isolation Forest model (dynamic IF subset) |
 | `scaler.joblib` | Pickle | StandardScaler fitted on training data (48 dims) |
 | `feature_names.json` | JSON | List of all 48 feature names in order |
-| `if_feature_indices.json` | JSON | Indices of the 46 features used by IF |
-| `if_unknown_threshold.json` | JSON | F1-maximizing optimal threshold (-0.4990) |
-| `xgb_confusion_matrix.json` | JSON | Temporal-holdout 8×8 confusion matrix (same holdout as the temporal artifact) |
-| `xgb_temporal_confusion_matrix.json` | JSON | Temporal-holdout 8×8 confusion matrix (final 20% of wall-clock) |
+| `training_metadata.json` | JSON | Training run metadata |
+
+Plus 2 `log_model` entries registered in MLflow (`xgb_classifier`, `isolation_forest`).
 
 **MLflow MLOps Workflow:**
 
-1. **Training** → MLflow experiment tracks params, metrics, and artifacts to RDS PostgreSQL (18.4)
+1. **Training** → MLflow experiment tracks params, metrics, and artefacts to the local SQLite tracking store (default, via `MLFLOW_TRACKING_URI`)
 2. **Registration** → Models registered as `atm-xgb-classifier` and `atm-isolation-forest` in MLflow Model Registry
 3. **Champion Alias** → Best-performing run gets `champion` alias (MLflow 3.x API - replaces deprecated stage-based promotion)
 4. **Artifact Storage** → Model binaries stored in S3 bucket (`laad-mlflow-artifacts`), versioned automatically
 5. **Loading** → Model serving loads via `mlflow.pyfunc.load_model()` or direct `joblib` download from S3
-6. **Auto-Retrain** → On startup, if artifacts are missing or corrupted, the system auto-launches retraining with the same pipeline
+6. **Auto-Retrain** → The startup check is skipped in production; models reload on a 300s poll and retraining is a manual admin action
 7. **Git Integration** → Every training run is tagged with the Git commit SHA for full reproducibility
 
 ---
 
 ### Agentic Hybrid RAG Diagnostic Assistant
 
-An agentic hybrid RAG system: a LangGraph agent over 12 MCP tools routes between true-hybrid retrieval (`search_knowledge`: dense `nomic-embed-text` + BM25 sparse → RRF k=60 → temporal boost → cross-encoder `ms-marco-MiniLM-L-2-v2`), structured metric/anomaly queries, and the knowledge base, then the generator applies 4-stage reasoning (self-consistency, reflexion, citation grounding, verbalized confidence) with multi-signal confidence fusion. Exposed via `POST /api/rag/agent` in two modes - `hybrid` (deterministic tool selection) and `agentic` (free-form agent routing with grounding-gated re-retrieval). Uses a single env-driven OpenAI-compatible LLM provider - W&B Serverless Inference by default (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`) - for all LLM calls (agent, generator, self-consistency, reflexion, RAGAS judge), so evaluation deltas are retrieval-only. Designed for diagnostic conversations around ATM anomalies - users ask about specific anomaly IDs, entities, time ranges, or symptoms.
+An agentic hybrid RAG system: a LangGraph agent over 12 MCP tools routes between true-hybrid retrieval (`search_knowledge`: dense `nomic-embed-text` + BM25 sparse → RRF k=60 → temporal boost → cross-encoder `ms-marco-MiniLM-L-2-v2`), structured metric/anomaly queries, and the knowledge base. The generator applies 4-stage reasoning (self-consistency, reflexion, citation grounding, verbalized confidence) with multi-signal confidence fusion. Exposed via `POST /api/rag/agent` in two modes. `hybrid` uses deterministic tool selection. `agentic` uses free-form agent routing with grounding-gated re-retrieval. It uses a single env-driven OpenAI-compatible LLM provider. W&B Serverless Inference is the default (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`). It serves all LLM calls (agent, generator, self-consistency, reflexion, RAGAS judge). Evaluation deltas are therefore retrieval-only. Designed for diagnostic conversations around ATM anomalies - users ask about specific anomaly IDs, entities, time ranges, or symptoms.
 
 > **Terminology:** *Hybrid retrieval* = dense + BM25 → RRF fusion inside `search_knowledge` (both modes). *Hybrid mode* = deterministic planner (`search_knowledge` + ≤1 structured tool, 0 planning LLM calls, never retries) · *Agentic mode* = free-form tool loop with grounding-gated retry (<0.6).
 
-**Why ChromaDB over Pinecone?** Self-hosted in Docker - no per-vector API costs, 50K+ docs fit in RAM, log data never leaves the network. Local Ollama embedding (`nomic-embed-text`, 768-dim) eliminates network round-trip.
+**Why ChromaDB over Pinecone?** Self-hosted in Docker: no per-vector API costs, and log data stays on the local network. `SemanticChunker` uses Ollama `nomic-embed-text` for splitting; the collection code does not set an `embedding_function`, so no collection-embedding claim is made.
 
 ```mermaid
 flowchart TD
@@ -870,7 +880,7 @@ flowchart TD
 
 **Chunking & Embedding Strategy:**
 
-The ChromaDB ingestion pipeline processes each ATM event through LangChain's `SemanticChunker` (threshold-based, not fixed-size) which splits log sequences into semantically coherent segments. Each chunk is embedded via Ollama's `nomic-embed-text` model (768-dimension vectors) using a local API call - no data leaves the local network. The `atm_logs` collection stores metadata alongside each embedding:
+The ChromaDB ingestion pipeline processes each ATM event through LangChain's `SemanticChunker` (threshold-based). It splits log sequences into semantically coherent segments. It uses Ollama `nomic-embed-text` for splitting. The code does not set a collection `embedding_function`, so chunks are not claimed to be embedded as 768-dim vectors on this path; no data leaves the local network. The `atm_logs` collection stores metadata alongside each chunk:
 
 | Metadata Field | Source | Purpose in Filtering |
 | --- | --- | --- |
@@ -885,8 +895,8 @@ The ChromaDB ingestion pipeline processes each ATM event through LangChain's `Se
 1. **Agentic routing** - `POST /api/rag/agent` selects `AgentMode` (`hybrid` = deterministic tool choice, `agentic` = free-form). The LangGraph agent plans tool calls in parallel-first fashion: call `search_knowledge` always, plus at most one structured tool in the same response. (The legacy `classify_query_type()` keyword router and its PostgreSQL short-circuit were removed by the retrofit.)
 2. **Tool execution** - Up to 2 rounds via the 12-tool MCP toolset (`search_knowledge`, 9 structured tools, 2 knowledge tools). Structured results are rendered into row-chunks (`row:{tool}:{index}`) in the evidence pool; a backstop `SystemMessage` stops iteration after the round cap. Agent LLM calls are capped (`agent_max_llm_calls`), after which the best-so-far answer is returned with `model_calls_truncated=true` - never an error.
 3. **Grounding-gated re-retrieval** (agentic only, D13) - if the post-generation grounding score is < 0.6 and retries remain, the agent re-enters the graph with the reflexion critique, skipping tools that already returned evidence.
-4. **Retrieval** (`retrieve(..., enable_hybrid=True)` by default) - dense ChromaDB query (`top_k*3`) + BM25 sparse pool (Okapi k1=1.5, b=0.75, `top_k*3`) fused via RRF (k=60), with metadata filter from extracted query entities; then temporal boost (6h half-life decay), cross-encoder rerank (`ms-marco-MiniLM-L-2-v2`), truncate to `[:top_k]`. Hybrid disables above a 5000-doc collection gate; the sparse pool uses a 5-entry cache.
-5. **Cross-Encoder Reranking** - `ms-marco-MiniLM-L-2-v2` jointly scores each (query, chunk) pair, producing relevance scores +5-15% more accurate than cosine similarity alone. Top-3 chunks proceed to the LLM.
+4. **Retrieval** (`retrieve(..., enable_hybrid=True)` by default) - dense ChromaDB query (`top_k*3`) + BM25 sparse pool (Okapi k1=1.5, b=0.75, `top_k*3`) fused via RRF (k=60), with metadata filter from extracted query entities; then temporal boost (6h half-life decay) applied before cross-encoder rerank (`ms-marco-MiniLM-L-2-v2`, which recomputes the score, so the temporal boost does not survive into the final CE score), truncate to `[:top_k]`. Hybrid disables above a 5000-doc collection gate; the sparse pool uses a 5-entry cache.
+5. **Cross-Encoder Reranking** - `ms-marco-MiniLM-L-2-v2` jointly scores each (query, chunk) pair. Top-3 chunks proceed to the LLM.
 6. **LLM Generation** - The response is generated by the configured LLM provider (`LLM_MODEL`) over the fused evidence (vector chunks + rendered structured rows).
 7. **4-Stage Reasoning** - Runs on the generated response:
    - **Self-Consistency**: 3 parallel LLM samples at temp=0.7, compared via 3-gram Jaccard pairwise similarity. High agreement = higher confidence.
@@ -919,15 +929,15 @@ W&B Serverless Inference is primary via `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`
 | `LLM_MODEL` | google/gemma-4-31B-it | Model for all RAG LLM calls |
 | `RAG_JUDGE_MODEL` | Qwen/Qwen3-30B-A3B-Instruct-2507 | Eval-only judge model (RAGAS scoring) |
 
-Embeddings remain local: `chroma_buffer` / `kafka-consumer` embed via Ollama `nomic-embed-text` (`OLLAMA_BASE_URL`), so log data never leaves the network. On total LLM outage the system degrades to structured log extraction (no LLM) rather than returning a generic error.
+Embeddings remain local: `chroma_buffer` / `kafka-consumer` embed via Ollama `nomic-embed-text` (`OLLAMA_BASE_URL`), so log data never leaves the network. When the LLM call in `_generate_single` raises, `_generate_fallback` returns template summaries built from the top retrieved chunks (model `fallback-template`) instead of an error.
 
 **Agentic API (`POST /api/rag/agent`):**
 
-Request `AgentQueryRequest { query, mode (hybrid|agentic), atm_id? }`, response `AgentQueryResponse { answer, sources, confidence, citations, trace_id, ... }`. Request guards, in order: rate limit (per `RAG_RATE_LIMIT`) → sanitization (unsafe tokens replaced with `[FILTERED]`, never a 400) → Redis cache (`rag:agent:{mode}:{atm_id|none}:{top_k|default}:{0|1 include_trace}:{sanitized_query}`, 300s TTL). Every run persists a trace (`rag_agent_traces` table) recording tool calls, rounds, model calls, latency, and selected tools for observability and eval. The legacy `POST /api/rag/query` remains as the non-agent baseline.
+The request is `AgentQueryRequest { query, mode (hybrid|agentic), atm_id? }`. The response is `AgentQueryResponse { answer, sources, confidence, citations, trace_id, ... }`. Request guards, in order: rate limit (per `RAG_RATE_LIMIT`) → sanitization (unsafe tokens replaced with `[FILTERED]`, never a 400) → Redis cache (`rag:agent:{mode}:{atm_id|none}:{top_k|default}:{0|1 include_trace}:{sanitized_query}`, 300s TTL). Every run persists a trace (`rag_agent_traces` table) recording tool calls, rounds, model calls, latency, and selected tools for observability and eval. The legacy `POST /api/rag/query` remains as the non-agent baseline.
 
 **Evaluation & CI:**
 
-RAGAS 0.4.x evaluation over a 50-query golden set (5 categories × 10: semantic, structured, hybrid, multi-step, adversarial; 82% human-reviewed) across three systems - `baseline` (fixed retrieval, no agent), `hybrid` (agent, deterministic tools), `agentic` (agent + reflexion/self-consistency/grounding + D13 re-retrieval) - scored on `context_recall`, `faithfulness`, `llm_context_precision_with_reference`, `answer_relevancy`. `make eval-ragas` runs the harness (`FLAGS` passthrough: `--fast`, `--limit N`, `--refresh-baseline`, `--baseline`); `python -m backend.tests.eval.report` renders global/per-category tables, agent metrics (tool-selection accuracy, retrieval efficiency, retry rate, est. cost/query), the adversarial pass/fail matrix, and cost-vs-quality. A guardrail suite (G1-G17) covers rate limit, sanitization, cache-key scoping, truncation backstop, and no-answer paths. The CI gate (`.github/workflows/eval-gate.yml`) runs the eval on PRs and `main`, compares against the committed `docs/eval/baseline.json` (fails on faithfulness < 0.5, context_recall < 0.3, or any drop > 0.05), and uploads `eval_results/`; it is neutral (green) without a `WANDB_API_KEY` secret.
+RAGAS 0.4.x evaluation over a 50-query golden set (5 categories × 10: semantic, structured, hybrid, multi-step, adversarial; 82% human-reviewed) across three systems. `baseline` uses fixed retrieval and no agent. `hybrid` uses an agent with deterministic tools. `agentic` adds reflexion, self-consistency and grounding, plus D13 re-retrieval. The scores cover `context_recall`, `faithfulness`, `llm_context_precision_with_reference`, `answer_relevancy`. `make eval-ragas` runs the harness (`FLAGS` passthrough: `--fast`, `--limit N`, `--refresh-baseline`, `--baseline`). The report command `python -m backend.tests.eval.report` renders global/per-category tables, agent metrics (tool-selection accuracy, retrieval efficiency, retry rate, est. cost/query), the adversarial pass/fail matrix, and cost-vs-quality. A guardrail suite (G1-G17) covers rate limit, sanitization, cache-key scoping, truncation backstop, and no-answer paths. The CI gate (`.github/workflows/eval-gate.yml`) runs the eval on PRs and `main`. It compares against the committed `docs/eval/baseline.json` (fails on faithfulness < 0.5, context_recall < 0.3, or any drop > 0.05). It uploads `eval_results/`. It is neutral (green) without a `WANDB_API_KEY` secret.
 
 **Results (committed baseline, `docs/eval/baseline.json` - 20 queries per system):**
 
@@ -937,7 +947,7 @@ RAGAS 0.4.x evaluation over a 50-query golden set (5 categories × 10: semantic,
 | `hybrid` (agent, deterministic tools) | 0.350 | 0.908 | 0.645 | 0.602 |
 | `agentic` (free routing + D13 re-retrieval) | **0.708** | 0.940 | **0.874** | **0.801** |
 
-All three systems share one LLM (`LLM_MODEL`), so the deltas are retrieval-only. The agentic system's adaptive tool routing plus grounding-gated re-retrieval roughly **doubles context_recall over the deterministic hybrid** (0.708 vs 0.350) and achieves the best context precision (0.874); faithfulness stays ≥ 0.908 across all systems, confirming answers remain evidence-grounded.
+All three systems share one LLM (`LLM_MODEL`), so the deltas are retrieval-only. The agentic system's adaptive tool routing plus grounding-gated re-retrieval roughly **doubles context_recall over the deterministic hybrid** (0.708 vs 0.350) and achieves the best context precision (0.874); faithfulness stays ≥ 0.908 across all systems.
 
 **Latency Breakdown:**
 
@@ -952,13 +962,13 @@ All three systems share one LLM (`LLM_MODEL`), so the deltas are retrieval-only.
 | Citation grounding | <100ms | - |
 | **Total** | **11-23s (baseline), +2-8s agentic** | **<100ms** |
 
-Self-consistency runs via `ThreadPoolExecutor` - 2 additional samples in parallel with the primary response. The first sample is reused as the primary response, so the user sees the initial answer immediately while confidence fusion completes in the background. Latency figures are pre-retrofit measurements; the RAGAS quality scores above come from the committed eval baseline. For re-measured agent latency from persisted traces, run `python -m backend.tests.eval.report`.
+Self-consistency runs via `ThreadPoolExecutor` with samples in parallel, and the first sample is reused as the primary response text to avoid a further generation call. The response is returned only after self-consistency, reflexion, verbalized confidence and citation grounding have run, so those stages add to the latency above. Latency figures are pre-retrofit measurements; the RAGAS quality scores above come from the committed eval baseline. For re-measured agent latency from persisted traces, run `python -m backend.tests.eval.report`.
 
 ---
 
 ### Redis Infrastructure (8 Patterns)
 
-Redis 7 (Alpine) provides 8 distributed coordination patterns from a single shared client with connection pooling (max 20, 2s timeout). Every operation has a graceful degradation fallback - no single Redis failure can take down a core service.
+Redis 7 (Alpine) provides distributed coordination from a single shared client with connection pooling (max 20, 2s timeout). The mechanisms in code are: message deduplication, the DLQ stream, the detection lock, anomaly-sync state, Pub/Sub streaming, the ATM-rank sorted set, analytics counters (`INCR`/`ZINCRBY`/HyperLogLog), the anomaly-list cache (15s), the JWT blacklist, the login limiter, the RAG response cache, and the RAG limiter. The count depends on how they are grouped, so no single "pattern count" is asserted. Fall-backs differ by mechanism: dedup and the login limiter fall back to per-process in-memory state, cache misses read PostgreSQL, and the detection lock and JWT blacklist fail open when Redis is unavailable (the sweep proceeds without the lock; a revoked token stays valid until Redis returns or the token expires).
 
 **Data Flow - How Redis Serves Each Service Layer:**
 
@@ -1014,26 +1024,27 @@ flowchart TD
 | `retry_on_timeout` | True | Network blips should not silently drop operations - but retry only once to avoid compounding. |
 | `health_check_interval` | 30s | Periodic PING to detect stale connections before they cause operation failures. |
 
-**8 Patterns - Implementation & Degradation Details:**
+**Coordination mechanisms - Implementation & Degradation Details:**
 
 | # | Pattern | Data Structure | Operations | Degradation |
 | --- | --- | --- | --- | --- |
 | 1 | **Rate Limiting** | Sorted Set | `ZADD timestamp:req`, `ZREMRANGEBYSCORE -inf (now-60s)`, `ZCARD` | Falls back to in-memory counters per worker. Rate limit becomes per-worker (less accurate) but the API stays up. |
-| 2 | **Message Deduplication** | Set + 1h TTL | `SADD message_id` + `SISMEMBER` check | 10K-entry LRU `OrderedDict` in process memory. On Redis failure, dedup degrades to process-scoped (no cross-restart dedup, but in-flight dedup survives). |
-| 3 | **JWT Blacklist** | String + TTL | `SETEX token_blacklist:{jti} 1 {exp}` | Falls back to an in-memory set. Tokens are only blacklisted until the next process restart. TTL-driven expiry becomes process-lifetime. |
+| 2 | **Message Deduplication** | Per-message key, `SET NX EX 3600` | `SET kafka:dedup:id:{message_id} 1 NX EX 3600`; the consumer checks without marking and marks are deferred until after the batch flush | 10K-entry LRU `OrderedDict` in process memory. On Redis failure, dedup degrades to process-scoped (no cross-restart dedup, but in-flight dedup survives). |
+| 3 | **JWT Blacklist** | String + TTL | `SET blacklist:{sha256(token)} 1 EX {remaining_ttl}` | No in-memory fallback: the check fails open on Redis outage, so a revoked token authenticates until Redis returns or the token expires. Blacklist writes fail open at logout too (cookie cleared, token not revoked in Redis). |
 | 4 | **Distributed Lock** | String | `SET lock:detection 1 NX EX 25` | Lock failure → proceed without lock. Risk of concurrent detection cycles (both consumers run simultaneously) - duplicate anomaly writes are deduped downstream. |
 | 5 | **Pub/Sub Streaming** | Pub/Sub + Sorted Set | `PUBLISH channel msg` + `SUBSCRIBE` | No subscriber → message silently dropped. The anomaly is already persisted in PostgreSQL - Pub/Sub is real-time notification only, not data delivery. |
 | 6 | **Response Caching** | String | `GET cache:{key}` + `SETEX` | Cache miss → query PostgreSQL directly. API still responds at DB speed (typically <100ms). |
-| 7 | **Dead Letter Queue** | Stream | `XADD fails:{topic} * {payload}`, `XREAD`, `XDEL` | DLQ messages remain in consumer memory (process-scoped). On Redis failure, failed messages stay in the consumer's retry buffer until Redis recovers. |
+| 7 | **Dead Letter Queue** | Stream | `XADD ingestion:dlq * {payload}` (maxlen 10000, `retry_count` 0; no replay worker, store-and-inspect) | On Redis failure the push fails and the failure is logged; there is no DLQ retry worker. |
 | 8 | **Analytics Counters** | `INCR` + `PFADD` + `ZINCRBY` | Per-source event counts, HyperLogLog for unique ATMs, sorted-by-hour for time-series | Falls back to returning zeros - analytics charts show no data until Redis recovers. No data loss since raw events persist in PostgreSQL. |
+| - | **Additional mechanisms** | Various | Anomaly-sync state, ATM-rank sorted set, anomaly-list cache (15s), login limiter, RAG response cache, RAG limiter | Each degrades to its PostgreSQL / in-memory fallback. |
 
-**Why Redis over alternatives?** At this scale (~100 msg/s), a single Redis instance handles all 8 patterns with <1ms per operation. The in-memory performance (vs PostgreSQL for rate-limiting and real-time counters) avoids schema overhead and connection contention. The degradation chain means zero single-point-of-failure despite using a single Redis instance.
+**Why Redis over alternatives?** At about 100 msg/s on the commissioning deployment, one Redis instance carried these mechanisms, with in-memory data structures instead of PostgreSQL tables for rate limiting and real-time counters. A single Redis is a single point of failure for coordination correctness: when it is unavailable, dedup narrows to per-process memory, the detection lock is skipped, blacklist checks pass, and analytics counters return zeros (see table above). Raw events remain in PostgreSQL, so those fall-backs lose coordination guarantees, not stored records.
 
 ---
 
 ### Frontend Architecture
 
-A React 19 SPA with Vite 8, Tailwind CSS v4 (beta), Chart.js, and 17 shadcn/ui components - served via multi-stage Docker (Node.js builder → nginx alpine, ~25MB final image).
+A React 19 SPA with Vite 8, Tailwind CSS v4 (beta), Chart.js, and 17 shadcn/ui components. Multi-stage Docker serves it (Node.js builder → nginx alpine, ~25MB final image).
 
 **Page & Component Hierarchy:**
 
@@ -1105,16 +1116,16 @@ flowchart TD
 | **6-filter anomaly list** | Multi-select + text search | Sort by criticality (weighted score), recency, severity. Filter by entity, type, severity, source, free text. 20 results per page with page jump. |
 | **Chart.js dashboards** | 3 visualization types | Bar (anomaly counts per type), Line (metric trends over time), Doughnut (severity distribution). 5 time range presets (1h/6h/24h/7d/30d) with adaptive bucket resolution. |
 | **3-layer persistence** | Context → localStorage → API | React context for session state (auth token, theme). localStorage for RAG history (capped at 50 entries, LRU eviction). API calls to PostgreSQL for full history retrieval. |
-| **Auth** | JWT + bcrypt | Token stored in localStorage, sent as Bearer header. `require_admin` guard on admin routes + API. Redis token blacklist for secure logout. Role-aware UI (nav items, admin panel visibility). |
+| **Auth** | JWT + bcrypt | Token stored in localStorage, sent as Bearer header. `require_admin` guard on admin routes + API. Redis token blacklist for logout (fails open when Redis is unavailable, so a revoked token may still authenticate until Redis returns or it expires). Role-aware UI (nav items, admin panel visibility). |
 | **Theme** | Tailwind dark mode | CSS class toggle on `<html>`. Persistent via localStorage. All shadcn/ui components support both themes. |
-| **Skeleton loading** | Per-card shimmer | Each page defines skeleton variants matching its card layout. Loads → data fills in without layout shift. |
-| **Build** | Multi-stage Docker | `node:20-alpine` build → nginx alpine serve. All assets minified + content-hashed filenames. ~25MB final image. Nginx reverse-proxies `/api/*` to FastAPI backend. |
+| **Skeleton loading** | Per-card shimmer | Each page defines skeleton variants matching its card layout, shown while its query is in flight. |
+| **Build** | Multi-stage Docker | `node:26-alpine` builder → nginx alpine serve. All assets minified + content-hashed filenames. ~25MB final image. Nginx reverse-proxies `/api/*` to FastAPI backend. |
 
 ---
 
 ## AWS Deployment & Infrastructure
 
-The entire platform is deployed on AWS using **Terraform infrastructure-as-code** - 10 modules across 114 resources (plus 6 in a separate bootstrap state) - with automated CI/CD (GitHub Actions), managed secrets, and container orchestration via ECS Fargate.
+The platform was deployed on AWS for commissioning in Jun 2026 (since torn down; recreatable from Terraform) using **Terraform infrastructure-as-code** across 10 modules, 123 static resource blocks excluding bootstrap (129 including it; static recount Dec 2026) - with automated CI/CD (GitHub Actions), managed secrets, and container orchestration via ECS Fargate.
 
 ### VPC & Network Topology
 
@@ -1134,19 +1145,18 @@ flowchart TD
 
         subgraph Private_Subnets ["2 Private Subnets (10.0.10.0/24, 10.0.20.0/24)"]
             subgraph ECS_Services ["ECS Fargate Cluster"]
-                API_TASK["API Service<br/>2 tasks (2 vCPU, 4 GB)<br/>FastAPI + Uvicorn<br/>Port 8000"]
-                CON_TASK["Consumer Service<br/>2 tasks (1 vCPU, 2 GB)<br/>Kafka Consumer +<br/>Detection Engine"]
+                API_TASK["API Service<br/>1 task desired (cpu 1024, mem 3072)<br/>FastAPI + Uvicorn<br/>Port 8000"]
+                CON_TASK["Consumer Service<br/>1 task desired<br/>Kafka Consumer +<br/>Detection Engine"]
+                REDIS["Redis 7 Alpine<br/>Coordination mechanisms<br/>Connection pool: 20"]
+                CHROMA["ChromaDB<br/>atm_logs collection<br/>nomic-embed-text"]
             end
 
             subgraph EC2_Services ["EC2 Instance (t3.medium)"]
                 KAFKA["Kafka (KRaft)<br/>confluentinc/cp-kafka:7.5.0<br/>3 partitions/topic"]
-                REDIS["Redis 7 Alpine<br/>8 patterns<br/>Connection pool: 20"]
-                CHROMA["ChromaDB<br/>atm_logs collection<br/>nomic-embed-text"]
-                OLLAMA["Ollama<br/>Local LLM + embedding<br/>No network egress"]
             end
 
-            subgraph RDS ["RDS PostgreSQL"]
-                MLFLOW_DB["MLflow Tracking DB<br/>PostgreSQL 18.4<br/>Serverless GP_S_Gen5"]
+            subgraph RDS ["RDS PostgreSQL (app DB)"]
+                MLFLOW_DB["App DB<br/>PostgreSQL 16.14, t4g.micro<br/>single instance"]
             end
         end
 
@@ -1161,7 +1171,7 @@ flowchart TD
         end
 
         subgraph Secrets_["Secrets Manager"]
-            SM_SECRETS["8 Secrets<br/>DB/Kafka/JWT/SageMaker<br/>Injected via ECS task def"]
+            SM_SECRETS["8 secret resources in Terraform<br/>(7 listed in Jun 2026 capture)<br/>DB/Kafka/JWT/SageMaker<br/>Injected via ECS task def"]
         end
 
         subgraph IAM_Roles ["IAM (4 least-privilege roles)"]
@@ -1173,7 +1183,7 @@ flowchart TD
     end
 
     subgraph CI_CD ["GitHub Actions"]
-        CI_PIPE["ci.yml<br/>1,846 tests + checkov<br/>pytest + vitest + TF"]
+        CI_PIPE["ci.yml<br/>pytest + vitest + TF + checkov<br/>(see Testing recount)"]
         CD_PIPE["cd.yml<br/>Terraform plan/apply<br/>ECS rolling update"]
         CD_GATE["cd-should-deploy.yml<br/>Path-based gate<br/>Skip on docs only"]
     end
@@ -1181,11 +1191,10 @@ flowchart TD
     USR -->|"HTTPS"| ALB
     ALB -->|"SG: only ALB:443"| API_TASK
     API_TASK -->|"SG: only ECS:5432"| MLFLOW_DB
-    API_TASK -->|"local"| REDIS
+    API_TASK -->|"redis.laad.internal"| REDIS
     CON_TASK --> KAFKA
     CON_TASK --> REDIS
     CON_TASK --> CHROMA
-    CON_TASK --> OLLAMA
     CON_TASK -->|"SageMaker:InvokeEndpoint"| SM_ENDPOINT
     API_TASK -->|"S3:GetObject"| FRONTEND_B
     CON_TASK -->|"S3:GetObject"| ARTIFACTS_B
@@ -1210,8 +1219,8 @@ flowchart TD
 
     class USR,GH internet;
     class IGW,ALB,NAT public;
-    class KAFKA,REDIS,CHROMA,OLLAMA ec2;
-    class API_TASK,CON_TASK ecs;
+    class KAFKA ec2;
+    class API_TASK,CON_TASK,REDIS,CHROMA ecs;
     class MLFLOW_DB rds;
     class FRONTEND_B,ARTIFACTS_B,TFSTATE_B s3;
     class SM_ENDPOINT sm;
@@ -1220,48 +1229,50 @@ flowchart TD
     class CI_PIPE,CD_PIPE,CD_GATE cicd;
 ```
 
+Ollama has no ECS service in Terraform and is not shown in the diagram above; it runs only under local Docker Compose.
+
 ### Layer-by-Layer Architecture
 
 | Layer | Provisioned Resources | Details |
 | --- | --- | --- |
 | **Networking** | VPC (10.0.0.0/16), 2 public subnets, 2 private subnets, Internet Gateway, NAT Gateway, 2 AZs | All application traffic isolated in private subnets, outbound via NAT Gateway. Public subnets only for ALB and NAT Gateway. |
-| **Container Orchestration** | ECS Fargate cluster (2 services: API + Consumer), each with 2 desired tasks across AZs | Rolling update deployments, health check grace period, CloudWatch log groups per task. No EC2 nodes to manage. |
-| **Kafka + Supporting** | EC2 instance in private subnet hosting Kafka (KRaft), Redis 7, ChromaDB, Ollama | Single EC2 hosts 4 services. Kafka persists events with 7-day retention; Redis provides 8 distributed patterns; ChromaDB stores vector embeddings for RAG. |
-| **Databases** | RDS PostgreSQL 18.4 (MLflow tracking backend) + PostgreSQL 16 Docker (app database) | App DB on EC2 for cost optimisation, MLflow on RDS for reliability with automated backups. 10 tables + 3 views + 15 indexes. |
+| **Container Orchestration** | ECS Fargate cluster (5 services, desired count 1 each in the Jun 2026 capture; API cpu 1024 / mem 3072) | Rolling update deployments, health check grace period, CloudWatch log groups per task. Redis and ChromaDB ran as ECS tasks; Kafka ran on EC2. There is no Ollama, MCP, or MLflow ECS service in Terraform. |
+| **Kafka + Supporting** | EC2 instance in private subnet hosting Kafka only (Kafka-only EC2); Redis and ChromaDB ran as ECS tasks | Kafka persists events with 7-day retention; Redis provides the coordination mechanisms listed above; ChromaDB stores vectors for RAG. |
+| **Databases** | RDS PostgreSQL 16.14, `t4g.micro`, single instance (app DB) | The app database (11 tables + 3 views + 15 indexes). MLflow has no RDS database in Terraform; its tracking store is local SQLite by default (via `MLFLOW_TRACKING_URI`). |
 | **Storage** | 3 S3 buckets: frontend hosting (static assets), MLflow artifacts (model binaries), Terraform state (infrastructure state) | Frontend bucket serves React app via CloudFront. MLflow artifacts bucket stores model files (XGBoost, Isolation Forest, scalers, encoders). Terraform state bucket is versioned with DynamoDB locking. |
-| **ML Inference** | SageMaker endpoint `laad-xgb-champion` on ml.t2.medium | XGBoost 1.7-1 container, 48-feature model, 8-class softmax probabilities (`multi:softprob`), ~100ms inference. CloudWatch logs enabled, model deployed from MLflow artifact store via automated upload script. |
-| **CDN** | CloudFront distribution backed by S3 origin | Edge caching for React frontend, HTTPS enforcement, custom error pages. Argo-powered CDN with origin shield. |
-| **CI/CD** | GitHub Actions - 3 pipelines (CI, CD, CD-SHOULD-DEPLOY) | OIDC-based AWS authentication (no static keys). CI runs 1,846 tests + checkov. CD applies Terraform and triggers ECS rolling updates. CD-SHOULD-DEPLOY gates deployment to path changes. |
-| **Security** | 4 IAM roles (least-privilege), Secrets Manager (8 secrets), no hardcoded credentials | GitHub Actions OIDC role, ECS execution role, ECS task role, SageMaker execution role. Secrets: DB credentials, Kafka config, JWT secret, API keys, SageMaker config, MLflow URIs, admin credentials, Redis password. |
+| **ML Inference** | SageMaker endpoint `laad-xgb-champion` on ml.t2.medium (Jun 2026 capture, historical) | XGBoost 1.7-1 container, 48-feature model, 8 classifier classes (7 anomaly classes + NORMAL) softmax probabilities (`multi:softprob`), ~100ms inference. Endpoint configuration is absent by default in the current code path. |
+| **CDN** | CloudFront distribution backed by S3 origin | S3 origin via origin access control; API path patterns (`/auth/*`, `/api/*`, `/health*`) forward to the ALB with caching disabled. |
+| **CI/CD** | GitHub Actions - 5 workflow files (ci, cd, terraform, eval-gate, codeql) | OIDC-based AWS authentication (no static keys). CI runs pytest/vitest/Terraform tests + checkov (see Testing recount). CD applies Terraform and triggers ECS rolling updates. |
+| **Security** | 4 IAM roles (least-privilege), Secrets Manager (Terraform defines 8 secret resources; the Jun 2026 capture lists 7), no hardcoded credentials | GitHub Actions OIDC role, ECS execution role, ECS task role, SageMaker execution role. |
 
 ### Complete Infrastructure Inventory
 
 | Service | Technology | Purpose |
 | --- | --- | --- |
-| PostgreSQL (App) | 16 Alpine | Primary application database, health-checked with `pg_isready`, `ThreadedConnectionPool` (min=5, max=50) |
-| PostgreSQL (MLflow) | RDS 18.4 | MLflow tracking backend - experiment params, metrics, tags, runs registered against AWS RDS |
+| PostgreSQL (App) | 16 Alpine | Primary application database, health-checked with `pg_isready`, `ThreadedConnectionPool` (min=2, max=10 by code default, via `DB_POOL_MIN`/`DB_POOL_MAX`) |
+| PostgreSQL (app DB, RDS) | PostgreSQL 16.14 on `t4g.micro` (single instance) | Application database; MLflow tracking is local SQLite by default (`MLFLOW_TRACKING_URI`), with no MLflow RDS database in Terraform |
 | Apache Kafka | confluentinc/cp-kafka:7.5.0 (KRaft) | Central message bus, 3 partitions/topic, 7-day retention, gzip compression, acks=all |
-| Kafka Consumer | Python + kafka-python (manual offset commits) | Hybrid deduplicator (Redis SET + 10K LRU), 7 source-specific parsers, dual-writes to PostgreSQL + ChromaDB |
-| ChromaDB | chromadb/chroma | Vector database: `atm_logs` collection, cosine similarity, Ollama `nomic-embed-text` (768-dim) embeddings |
-| Ollama | ollama/ollama | Local embedding generation for semantic chunking - eliminates network round-trip |
+| Kafka Consumer | Python + kafka-python (manual offset commits) | Deduplicator (Redis SET NX EX 3600 primary, 10K LRU fallback only when Redis is unavailable), live handlers + validation, dual-writes to PostgreSQL + ChromaDB |
+| ChromaDB | chromadb/chroma | Vector database: `atm_logs` collection, cosine similarity; `SemanticChunker` uses Ollama `nomic-embed-text` for splitting (no collection `embedding_function` set in code) |
+| Ollama | ollama/ollama | Local embedding generation for semantic chunking (compose service; no external embedding API) |
 | Backend API | FastAPI + Uvicorn (4 workers) | 30 REST endpoints across 6 routers: auth, anomalies, entities, analysis, admin, RAG |
 | Log Generator | Python + kafka-python | Pure Kafka producer (gzip, acks=all) - no direct DB writes as per architecture rule |
-| MLflow | Custom Docker image (MLflow 3.1.1) | Experiment tracking + model registry with `champion` alias, Git SHA tagging |
+| MLflow | Custom Docker image (`mlflow:v3.18.0`, `ml` Compose profile) | Experiment tracking + model registry with `champion` alias, Git SHA tagging; not an ECS service |
 | SageMaker | `sagemaker-xgboost:1.7-1` on ml.t2.medium | `laad-xgb-champion` endpoint, JSON-format XGBoost model, 8-class softmax, cross-check inference |
-| Redis | 7 Alpine | 8 distributed patterns from shared connection pool: rate limiting, dedup, locking, Pub/Sub, caching, DLQ, analytics counters |
+| Redis | 7 Alpine | Coordination mechanisms from a shared connection pool: dedup, DLQ stream, detection lock, anomaly-sync state, Pub/Sub, ATM-rank sorted set, analytics counters, anomaly-list cache, JWT blacklist, login limiter, RAG response cache, RAG limiter |
 | Frontend | nginx alpine (~25MB final image) | Multi-stage build (Node.js → nginx), all assets minified + content-hashed, reverse proxies `/api/*` to FastAPI |
 
 ### Key Infrastructure Decisions
 
-- **All 13 app services + 4 test services** with health check cascading: backend API depends on PostgreSQL + Redis, consumer depends on Kafka + Redis + ChromaDB, frontend depends on API.
+- **All 19 Compose services** (14 default-profile + 5 profiled: `mlflow` under `ml`; `postgres_test`, `pytest`, `frontend-test`, `playwright` under `test`) with health check cascading: backend API depends on PostgreSQL + Redis, consumer depends on Kafka + Redis + ChromaDB, frontend depends on API.
 - **7 named Docker volumes** for persistent data: PostgreSQL app data, PostgreSQL test data, ChromaDB index files, Ollama model cache, Kafka data, ZooKeeper-equivalent KRaft metadata, MLflow artifacts.
 - **Profile-based Compose separation** via `profiles: ["ml", "test"]` - app services start with `make all`, ML services with `make ml`, test services via `make test`.
-- **Kafka (KRaft)** runs without ZooKeeper - eliminates an entire cluster dependency, simplifies deployment, reduces resource usage. 7-day retention with gzip compression for cost-effective storage.
-- **Secrets injection** via AWS Secrets Manager → ECS task definition `secrets` block - 8 secrets mapped as environment variables at container start. No `.env` files in ECS.
+- **Kafka (KRaft)** runs without ZooKeeper - eliminates an entire cluster dependency, simplifies deployment, reduces resource usage. 7-day retention with gzip compression.
+- **Secrets injection** via AWS Secrets Manager → ECS task definition `secrets` block - Terraform defines 8 secret resources (7 listed in the Jun 2026 capture) mapped as environment variables at container start. No `.env` files in ECS.
 - **CI/CD auth** via GitHub Actions OIDC (`AssumeRoleWithWebIdentity`) - no long-lived AWS credentials in CI. Terraform state locked via DynamoDB, versioned via S3.
-- **SageMaker cross-check** validated with `InvokeEndpoint` returning 8-class softmax probabilities. Model saved in JSON format (not UBJSON) to maintain compatibility with SageMaker XGBoost 1.7-1 container.
-- **Auto-retrain on startup** when model artifacts are missing or corrupted - MLflow champion alias always points to latest valid model.
-- **Hourly batched retention cleanup** (5K rows/batch) preserves unresolved anomalies; VACUUM left to DBA.
+- **SageMaker cross-check (historical, Jun 2026 capture)** validated with `InvokeEndpoint` returning 8 classifier classes (7 anomaly classes + NORMAL); the endpoint configuration is absent by default in the current code path. Model saved in JSON format (not UBJSON) to maintain compatibility with SageMaker XGBoost 1.7-1 container.
+- **Model reload/retrain** - the startup check is skipped in production; models reload on a 300s poll and retraining is a manual admin action.
+- **Hourly batched retention cleanup** (5K rows/batch) preserves unresolved anomalies (`is_active = 1`) regardless of age.
 
 ---
 
@@ -1271,23 +1282,23 @@ Key architectural decisions that shaped the platform, beyond what the Engineerin
 
 | Decision | Alternative Considered | Why This Won |
 | --- | --- | --- |
-| **Kafka (KRaft) over Redis PubSub** | Redis Pub/Sub + Redis Streams for message bus | Kafka persists to disk with configurable retention (7 days) and offset replay for backfill. Redis PubSub loses messages with no active subscriber. At 100+ msg/s, Kafka's batching and compression (gzip, 65% ratio) significantly reduce network I/O. |
-| **3 detection layers (not just ML)** | ML-only, pure heuristic-only | Each layer has independent failure modes. ML_ENSEMBLE catches 8-class patterns with purged time-series CV (prior run: 99.0% CV, 0.94 temporal-holdout macro-F1, 0.93 on a held-out second generator configuration) but misses novel drift. ZSCORE catches drift without models. HEURISTIC is the always-on safety net. Defense in depth - no single failure mode goes undetected. |
-| **XGBoost + Isolation Forest (two-model ensemble)** | Single XGBoost classifier, deep learning (LSTM) | XGBoost provides interpretable 8-class classification with soft probabilities. Isolation Forest adds unsupervised anomaly detection for novel patterns not in the 8 training classes. The two-model ensemble distinguishes "known anomaly type" from "something is wrong but I don't know what" - a critical operational distinction. LSTM would require sequence-order sensitivity that adds complexity without improving detection at this scale. |
-| **ChromaDB over Pinecone / Weaviate** | Pinecone (managed), Weaviate (self-hosted) | Self-hosted ChromaDB in Docker - no per-vector API costs, 50K+ docs fit in RAM, log data never leaves the local network. Ollama `nomic-embed-text` (768-dim) for local embeddings eliminates network round-trip and per-token API costs. |
-| **4-signal confidence fusion over single confidence** | LLM-only confidence, retrieval-only score | No single signal is reliable enough to trust alone. Retrieval can miss relevant chunks. LLM verbalized confidence is systematically overconfident. Self-consistency is expensive. Grounding is sparse. Fusing all 4 via uncertainty-weighted averaging (static calibrated weights, renormalised when a signal is missing) produces a robust confidence estimate that degrades gracefully when any signal is missing. |
-| **SageMaker cross-check (not primary inference)** | SageMaker as primary, local model only | Local model inference is ~30ms (in-process joblib load). SageMaker adds ~100ms + network latency + cost ($0.046/hr for ml.t2.medium). Using SageMaker as a cross-check gives independent cloud-side validation of each prediction without making the system dependent on cloud availability. |
-| **PostgreSQL unified events/metrics (not separate databases)** | TimescaleDB for metrics, separate event store | PostgreSQL with proper indexing handles 100+ msg/sec with sub-100ms queries. The unified `v_unified_analysis` view provides the time-window semantics TimescaleDB hypertables enforce, without adding an extension dependency. If throughput grows 10×, adding `PARTITION BY RANGE` is a single DDL statement away. |
-| **Manual offset commits (not auto-commit)** | `enable.auto.commit=True` | Auto-commit can commit offsets before handler writes succeed → message loss on crash. Manual commits after handler success guarantee at-least-once delivery; an in-memory 10k-LRU idempotency filter keyed by `message_id` approximates effectively-once within its window. Exactly-once would require Kafka transactions. |
+| **Kafka (KRaft) over Redis PubSub** | Redis Pub/Sub + Redis Streams for message bus | Kafka persists to disk with configurable retention (7 days) and offset replay for backfill. Redis PubSub loses messages with no active subscriber. At about 100 msg/s on the commissioning deployment, gzip compression reduced broker network traffic relative to uncompressed JSON (no committed benchmark artefact). |
+| **3 detection layers (not just ML)** | ML-only, pure heuristic-only | Each layer has independent failure modes. ML_ENSEMBLE classifies 7 anomaly classes + NORMAL (8 classifier classes) with purged time-series CV (prior Sep 2025 run, artefacts gitignored: 99.0% CV, 0.94 temporal-holdout macro-F1, 0.93 on a held-out second generator configuration) but misses novel drift. ZSCORE and HEURISTIC still run when ML artefacts fail to load, so a missing model does not stop drift detection or the 7 heuristic patterns. |
+| **XGBoost + Isolation Forest (two-model ensemble)** | Single XGBoost classifier, deep learning (LSTM) | XGBoost provides interpretable classification over 7 anomaly classes + NORMAL (8 classifier classes) with soft probabilities. Isolation Forest adds unsupervised anomaly detection for novel patterns not in the training classes. When Isolation Forest fires but XGBoost predicts NORMAL, the cycle saves UNKNOWN rather than forcing an A1-A7 label. LSTM would require sequence-order sensitivity that adds complexity without improving detection at this scale. |
+| **ChromaDB over Pinecone / Weaviate** | Pinecone (managed), Weaviate (self-hosted) | Self-hosted ChromaDB in Docker: no per-vector API costs, and log data stays on the local network. `SemanticChunker` uses Ollama `nomic-embed-text` for splitting locally (no collection `embedding_function` is set in code, so no 768-dim collection claim is made). |
+| **4-signal confidence fusion over single confidence** | LLM-only confidence, retrieval-only score | No single signal covers every failure mode. Retrieval can miss relevant chunks. LLM verbalized confidence is systematically overconfident. Self-consistency is expensive. Grounding is sparse. Fusing all 4 as a weighted average (static calibrated weights, renormalised when a signal is missing) produces one score; when a signal is missing its weight is removed from the denominator and the remaining signals are re-averaged, rather than the missing signal being counted as zero. |
+| **SageMaker cross-check (not primary inference)** | SageMaker as primary, local model only | Local model inference measured about 30ms in-process (joblib load) during commissioning. The SageMaker cross-check added about 100ms plus network latency and endpoint cost ($0.046/hr for ml.t2.medium; commissioning figures). Using SageMaker as a cross-check gives independent cloud-side validation of each prediction without making the system dependent on cloud availability. |
+| **PostgreSQL unified events/metrics (not separate databases)** | TimescaleDB for metrics, separate event store | PostgreSQL with proper indexing handled about 100 msg/sec on the commissioning deployment (no committed load-test artefact). The unified `v_unified_analysis` view provides the time-window semantics TimescaleDB hypertables enforce, without adding an extension dependency. If throughput grows 10×, adding `PARTITION BY RANGE` is a single DDL statement away. |
+| **Manual offset commits (not auto-commit)** | `enable.auto.commit=True` | Auto-commit can commit offsets before handler writes succeed → message loss on crash. Manual commits after handler success give at-least-once delivery (a crash before commit redelivers the record); an in-memory 10k-LRU idempotency filter keyed by `message_id` approximates effectively-once within its window. Exactly-once would require Kafka transactions. |
 | **No ZooKeeper (pure KRaft)** | ZooKeeper-based Kafka | Eliminates an entire cluster dependency - fewer containers, less memory, simpler deployment, faster startup. KRaft metadata quorum handles controller election and metadata management without a separate system. |
-| **Static-weight fusion over runtime recalibration** | Fixed thresholds, online Platt/ECE recalibration | LLM confidence is systematically miscalibrated, so four signals (retrieval 0.30, self-consistency 0.25, verbalized 0.25, grounding 0.20) are fused as a weighted average with weights fixed at deploy time. Missing signals are renormalised away rather than imputed. There is no online recalibration loop to operate or drift - the estimate is stable and explainable, and degrades gracefully as signals drop out. |
-| **W&B primary with OpenRouter fallback** | Ollama Cloud primary + OpenRouter fallback | One resolver feeds every LLM call - the agent, generator, self-consistency, reflexion, and the RAGAS judge - so RAGAS deltas are retrieval-only. W&B (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`) is preferred; OpenRouter (`OPENROUTER_API_KEY`/`TYPESAFE_API_KEY`, `OPENROUTER_MODEL`) is the chat fallback and the only provider when no W&B key exists. A provider change is a `.env` edit, never a code change. On total outage the system degrades to structured log extraction (no LLM). |
+| **Static-weight fusion over runtime recalibration** | Fixed thresholds, online Platt/ECE recalibration | LLM confidence is systematically miscalibrated, so four signals (retrieval 0.30, self-consistency 0.25, verbalized 0.25, grounding 0.20) are fused as a weighted average with weights fixed at deploy time. Missing signals are renormalised away rather than imputed. There is no online recalibration loop. When a signal drops out its weight is removed and the rest are re-averaged. |
+| **W&B primary with OpenRouter fallback** | Ollama Cloud primary + OpenRouter fallback | One resolver feeds every LLM call - the agent, generator, self-consistency, reflexion, and the RAGAS judge - so RAGAS deltas are retrieval-only. W&B (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`) is preferred; OpenRouter (`OPENROUTER_API_KEY`/`TYPESAFE_API_KEY`, `OPENROUTER_MODEL`) is the chat fallback and the only provider when no W&B key exists. A provider change is a `.env` edit, never a code change. When the LLM call in `_generate_single` raises, `_generate_fallback` returns template summaries from the top retrieved chunks instead of an error. |
 
 ---
 
 ## Testing & Quality
 
-**1,846 tests** (1,311 pytest expanded · 495 vitest · 10 Playwright · 30 Terraform) across all layers - backend, frontend, E2E, and infrastructure - gated at every PR by GitHub Actions CI.
+Recount (2026-12-10): backend **1,823 collected** in CI scope (unit 1,504 / integration 316 / eval 3; collected ≠ passed locally), vitest **479 passed across 54 files** (run 2026-12-10), Playwright **10 across 5 specs**, Terraform **27 runs / 90 asserts in CI** (30 runs / 102 asserts across the full tree; root-level tests are not in CI). Tests run in path-filtered CI jobs (backend/frontend/terraform jobs run only when those paths change; terraform workflow triggers on `terraform/**` changes).
 
 **CI/CD Pipeline Flow:**
 
@@ -1295,9 +1306,9 @@ Key architectural decisions that shaped the platform, beyond what the Engineerin
 flowchart TD
     PR["Pull Request / Push to main"] --> CHANGES{"Path detection<br/>dorny/paths-filter"}
 
-    subgraph LINT_AND_SEC ["Always-on Checks"]
-        LINT["lint<br/>ruff + mypy + bandit"]
-        CHECKOV["checkov<br/>IaC compliance<br/>5 rules, baseline clean"]
+    subgraph LINT_AND_SEC ["CI checks"]
+        LINT["lint job<br/>ruff, pip-audit, Trivy<br/>checkov (soft-fail)"]
+        CHECKOV["CodeQL + eval-gate<br/>separate workflows"]
     end
 
     subgraph BACKEND_TESTS ["Backend (pytest)"]
@@ -1309,7 +1320,7 @@ flowchart TD
     end
 
     subgraph FRONTEND_TESTS ["Frontend (vitest)"]
-        VITEST["vitest: 495 tests<br/>55 suite files<br/>jsdom environment<br/>mocked localStorage"]
+        VITEST["vitest: 479 passed<br/>54 files (run 2026-12-10)<br/>jsdom environment<br/>mocked localStorage"]
     end
 
     subgraph E2E ["End-to-End (Playwright)"]
@@ -1317,13 +1328,13 @@ flowchart TD
     end
 
     subgraph TF_TESTS ["Infrastructure (terraform)"]
-        TF_TEST["terraform test: 30 runs (104 asserts)<br/>12 files<br/>No cloud credentials needed"]
+        TF_TEST["terraform test: 27 runs / 90 asserts in CI<br/>(30/102 full tree)<br/>No cloud credentials needed"]
     end
 
     subgraph CD_PIPELINE ["CD (merge to main - OIDC)"]
         TF_PLAN["terraform plan<br/>Part A + Part B<br/>Read-only"]
         APPROVE{"Approved?"}
-        TF_APPLY["terraform apply<br/>ECS rolling update<br/>Zero-downtime"]
+        TF_APPLY["terraform apply<br/>ECS rolling update"]
     end
 
     PR --> CHANGES
@@ -1354,48 +1365,48 @@ flowchart TD
 
 | Suite | Tests | Tools | CI Gate |
 | --- | --- | --- | --- |
-| Backend unit + integration | 1,267 base (1,311 expanded) | pytest (10 tiers), pytest-cov, mock Redis/Kafka | ✅ Required |
-| Frontend component | 495 | vitest 4, @testing-library/react 16 | ✅ Required |
-| Playwright E2E | 10 | Playwright Chromium | ✅ Required |
-| Terraform IaC | 30 runs (104 asserts) | terraform test (12 files) | ✅ On terraform/ changes |
-| Security | 26 | pytest (SQL injection, auth bypass, JWT tampering) | ✅ Required |
-| Load / stress | 8 | pytest + httpx + Kafka throughput benchmarks (excluded from CI) | ⏰ Nightly |
-| IaC compliance | 5 | checkov (inline skips, baseline clean) | ✅ In CI lint job |
+| Backend unit + integration | 1,823 collected (CI scope: unit 1,504 / integration 316 / eval 3; recounted 2026-12-10) | pytest (10 tiers), pytest-cov, mock Redis/Kafka | ✅ Required |
+| Frontend component | 479 passed / 54 files (run 2026-12-10) | vitest 5, @testing-library/react | ✅ Required |
+| Playwright E2E | 10 across 5 specs | Playwright Chromium | ✅ Required |
+| Terraform IaC | 27 runs / 90 asserts in CI (30 / 102 full tree) | terraform test | ✅ On terraform/ changes |
+| Security | (within backend count) | pytest (SQL injection, auth bypass, JWT tampering) | ✅ Required |
+| Load / stress | 8 (static count) | pytest + httpx + Kafka throughput benchmarks (excluded from CI; mocked) | ⏰ Nightly |
+| IaC compliance | - | checkov (soft-fail in the lint job) + Trivy + pip-audit | ✅ In CI lint job |
 
 ```bash
-make test              # Full test suite (1,846 tests, base 1,802)
-make test-backend      # Backend: 1,311 expanded (pytest: 1,267 base + 44 param)
-make test-frontend     # Frontend: 495 (vitest 4)
-make test-e2e          # Playwright E2E (10 tests)
-make test-terraform    # Terraform test (30 runs, 104 asserts)
+make test              # Full test suite (see recount above)
+make test-backend      # Backend: 1,823 collected in CI scope (recounted 2026-12-10)
+make test-frontend     # Frontend: 479 passed / 54 files (vitest 5, run 2026-12-10)
+make test-e2e          # Playwright E2E (10 tests across 5 specs)
+make test-terraform    # Terraform test (27 runs / 90 asserts in CI; 30/102 full tree)
 ```
 
 | Metric | Value |
 | --- | --- |
 | Test DB | Isolated (`atm_platform_test`, port 5433) |
 | Backend test tiers | 10 (unit, integration, stress, security, ML, RAG, Redis, Kafka, generators, parsers) |
-| Frontend test files | 55 suite files |
-| Terraform modules tested | 12 files (30 runs, 104 asserts) |
+| Frontend test files | 54 files (479 passed, run 2026-12-10) |
+| Terraform modules tested | 27 runs / 90 asserts in CI (30 / 102 full tree) |
 
-### Backend Test Suite - 1,311 tests expanded across 10 tiers (1,267 base + 44 param)
+### Backend Test Suite — Sep 2026 capture (superseded)
 
-![Backend test suite output showing 1,311 expanded tests passing with 95% coverage](docs/demos/pytest-output.png)
+<img src="demos/pytest-output.png" width="760" alt="Backend test suite output (Sep 2026 capture)"/>
 
-> **Backend Tests** - 1,311 expanded (1,267 base + 44 param), 0 warnings. 95% code coverage across 5,949 statements. 174 files total (102 pytest + 55 vitest + 5 e2e + 12 tf) across 10 tiers. Isolated PostgreSQL test database on port 5433.
+> **Backend Tests (Sep 2026 capture)** - This Sep 2026 screenshot shows 1,288 passed at the time (superseded by the Dec 2026 recount above: 1,823 collected in CI scope). 0 warnings. Isolated PostgreSQL test database on port 5433.
 
-![Stress test results showing all 8 concurrent and throughput tests passing](docs/demos/stress-tests.png)
+<img src="demos/stress-tests.png" width="760" alt="Stress test results showing all 8 concurrent and throughput tests passing"/>
 
-> **Stress tests** - 8 passed: concurrent health checks, login, anomalies listing, Kafka producer/consumer throughput (100 & 500 messages), write helper locking collision. Runs against the real `backend` service (not TestClient) after non-stress tests complete.
+> **Stress tests (Sep 2026 capture, Python 3.10)** - 8 passed: concurrent health checks, login, anomalies listing, Kafka producer/consumer throughput (100 & 500 messages), write helper locking collision. Runs against the real `backend` service (not TestClient) after non-stress tests complete.
 
-### Frontend Test Suite - 495 tests across 55 suites
+### Frontend Test Suite — Sep 2026 capture (superseded)
 
-![Frontend test suite output showing 495 vitest tests passing across 55 suite files](docs/demos/vitest-output.png)
+<img src="demos/vitest-output.png" width="760" alt="Frontend test suite output (479 passed, run 2026-12-10)"/>
 
-> **Frontend tests** - 495 vitest tests across 55 suite files covering all 9 pages, auth flows, API client, RAG chat, theme switching, admin settings, and 10 shadcn/ui components. jsdom environment, mocked localStorage. **No flakiness.**
+> **Frontend tests** - 479 vitest tests passed across 54 files (run 2026-12-10) covering all 9 pages, auth flows, API client, RAG chat, theme switching, admin settings, and 10 shadcn/ui components. jsdom environment, mocked localStorage.
 
 ### End-to-End Tests - 10 Playwright tests
 
-![E2E test suite output showing 10 Playwright tests passing with no deprecation warnings](docs/demos/e2e-output.png)
+<img src="demos/e2e-output.png" width="760" alt="E2E test suite output showing 10 Playwright tests passing with no deprecation warnings"/>
 
 > **E2E tests** - 10 Playwright tests across 5 spec files (authentication, anomaly detection, admin settings, diagnostic assistant, mobile responsiveness). Tests the full stack: Playwright browser → Vite proxy → FastAPI backend → PostgreSQL. 2 parallel workers, Chromium only.
 
@@ -1407,7 +1418,7 @@ make test-terraform    # Terraform test (30 runs, 104 asserts)
 
 - Python 3.14 (runtime only, all services run in Docker)
 - Docker + Docker Compose
-- Node.js v16+ and npm (for frontend dev)
+- Node.js (frontend builder image is `node:26-alpine` in `frontend/Dockerfile`) and npm (for frontend dev)
 
 ### Quick Start
 
@@ -1418,20 +1429,20 @@ cp .env.example .env
 make all                           # Start ALL services (frontend + backend)
 ```
 
-There is no default admin password. Set `ADMIN_BOOTSTRAP_PASSWORD` (12–72
+There is no default admin password. Set `ADMIN_BOOTSTRAP_PASSWORD` (12 to 72
 bytes) and optionally `ADMIN_BOOTSTRAP_USERNAME` in `.env` before the first
 start. The account is seeded only when it does not already exist; production
 startup fails closed if the variable is missing on a fresh database.
 
-> For a full reference of all configuration parameters (generator, Kafka, Redis, ML, RAG, Docker), see the [Configuration Reference](docs/configuration.md).
+> For a full reference of all configuration parameters (generator, Kafka, Redis, ML, RAG, Docker), see the [Configuration Reference](configuration.md).
 
 **Frontend deployment:** Multi-stage Docker build (Node.js builder → nginx alpine, no Node.js at runtime), all assets minified + hashed filenames, nginx reverse proxy replicates Vite's `/api/*` rewrite logic.
 
 Services run on:
 
 - Frontend UI: `http://localhost:5173` (nginx)
-- Backend API: `http://localhost:8000` (docs at `/docs`)
-- MLflow UI: `http://localhost:5001`
+- Backend API: `http://localhost:8000` (docs at `/docs`; ASGI app `backend.src.api.server:app`, e.g. `uvicorn backend.src.api.server:app`)
+- MLflow UI: `http://localhost:5001` (Compose service in the `ml` profile, start with `make ml`)
 - PostgreSQL: `localhost:5434`
 
 ---
@@ -1446,9 +1457,9 @@ Services run on:
 | Frontend UI | Sarah Kelly (lead), Sam Watts, Ahmed Ikram |
 | Scrum Master | Sam Watts |
 
-Built for **NCR Atleos** as part of CS32002 Industrial Team Project, University of Dundee. See the [Project Report](docs/Project-Report.pdf) for the complete academic submission.
+Built for **NCR Atleos** as part of CS32002 Industrial Team Project, University of Dundee. See the [Project Report](Project-Report.pdf) for the complete academic submission.
 
-> **Contribution note:** The original submitted version included only rule-based detection and a basic single-script generator that wrote directly to the database. The Kafka message bus (producer/consumer pipeline with deduplication), 3-layer ML detection engine (XGBoost + Isolation Forest + Z-score + Signal Correlator), MLOps integration (MLflow experiment tracking, model registry with champion alias), the RAG diagnostic assistant with 4-signal confidence fusion, the comprehensive test suite (1,311 backend expanded + 495 frontend + 10 E2E + 30 Terraform = 1,846 tests, base 1,802), the full API surface (30 endpoints, 6 routers), and the entire AWS infrastructure (Terraform IaC, ECS Fargate, SageMaker endpoint, CI/CD pipelines, IAM, Secrets Manager, CloudFront) were designed, implemented, and deployed by **Ahmed Ikram** as an independent post-submission extension.
+> **Contribution note:** The original submitted version included only rule-based detection and a basic single-script generator that wrote directly to the database. The Kafka message bus (producer/consumer pipeline with deduplication), 3-layer ML detection engine (XGBoost + Isolation Forest + Z-score + Signal Correlator), MLOps integration (MLflow experiment tracking, model registry with champion alias), the RAG diagnostic assistant with 4-signal confidence fusion, the test suite (as originally deployed; current recount Dec 2026: backend 1,823 collected in CI scope, vitest 479 passed, Playwright 10, Terraform 27 runs/90 asserts in CI), the full API surface (30 endpoints, 6 routers), and the entire AWS infrastructure (Terraform IaC, ECS Fargate, SageMaker endpoint, CI/CD pipelines, IAM, Secrets Manager, CloudFront) were designed, implemented, and deployed by **Ahmed Ikram** as an independent post-submission extension.
 
 ---
 

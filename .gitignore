@@ -35,6 +35,10 @@ test-results
 *.tfstate.backup
 terraform/tfplan
 
+# Terraform variable files (real values stay local; use the example)
+*.tfvars
+!*.tfvars.example
+
 # Terraform provider/plugin cache
 .terraform/
 
