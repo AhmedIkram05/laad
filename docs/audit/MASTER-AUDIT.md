@@ -6046,7 +6046,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-01** `Critical` — Training windows are 60s but production inference windows are 600s (3600s fallback)
 - [x] **ML-02** `Critical` — Corrupt model artifact raises out of the constructor and disables every detector, including the heuristic fallback
 - [x] **ML-03** `Critical` — A null/non-numeric Kafka `transaction_success_rate` aborts the entire detection cycle
-- [ ] **ML-04** `High` — `predict`/`predict_proba` errors are outside the per-entity try/except and abort the whole cycle
+- [x] **ML-04** `High` — `predict`/`predict_proba` errors are outside the per-entity try/except and abort the whole cycle
 - [ ] **ML-05** `High` — Stale-artifact guard validates only the scaler; stale artifacts are never re-downloaded
 - [x] **ML-06** `High` — Z-score layer runs on raw, unscaled features with an absolute std floor, so a single large-scale metric dominates
 - [ ] **ML-07** `High` — Legacy `AnomalyDetector.save_anomalies` suppresses every future anomaly of the same type/ATM forever
