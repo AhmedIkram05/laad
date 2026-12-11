@@ -98,7 +98,7 @@ class TestAnalyticsCounters:
         now = datetime.now(timezone.utc)
         current_hour = now.strftime("%Y-%m-%dT%H")
         old_hour = (now - timedelta(hours=48)).strftime("%Y-%m-%dT%H")
-        mock_client.keys.side_effect = lambda pattern: {
+        mock_client.scan_iter.side_effect = lambda pattern: {
             "stats:events:*": [
                 f"stats:events:ATM_APP:{current_hour}",
                 f"stats:events:HARDWARE:{old_hour}",
@@ -107,9 +107,9 @@ class TestAnalyticsCounters:
                 f"stats:anomaly:type:{current_hour}",
             ],
         }.get(pattern, [])
-        mock_client.get.side_effect = lambda key: (
-            "42" if key.endswith(current_hour) else "10"
-        )
+        mock_client.mget.side_effect = lambda keys: [
+            "42" if key.endswith(current_hour) else "10" for key in keys
+        ]
         mock_client.zrange.return_value = [("A1", 5.0)]
         mock_client.pfcount.return_value = 10
         mock_get_client.return_value = mock_client
