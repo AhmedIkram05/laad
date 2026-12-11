@@ -322,8 +322,8 @@ class TestAnalyticsEventsMetrics:
             patch.object(analytics_router, "get_conn", return_value=_failing_conn()),
             patch.object(analytics_router, "release_conn"),
         ):
-            body = client.get("/api/analytics/events").json()
-            assert body["time_series"] == [] and "error" in body
+            resp = client.get("/api/analytics/events")
+            assert resp.status_code == 500
 
     def test_metrics_timeline_with_none_avg(self):
         client = _analytics_client()
@@ -389,7 +389,7 @@ class TestAnalyticsEventsMetrics:
             patch.object(analytics_router, "get_conn", return_value=_failing_conn()),
             patch.object(analytics_router, "release_conn"),
         ):
-            assert "error" in client.get("/api/analytics/metrics").json()
+            assert client.get("/api/analytics/metrics").status_code == 500
 
     def test_available_metrics(self):
         client = _analytics_client()
@@ -405,7 +405,7 @@ class TestAnalyticsEventsMetrics:
             patch.object(analytics_router, "get_conn", return_value=_failing_conn()),
             patch.object(analytics_router, "release_conn"),
         ):
-            assert client.get("/api/analytics/metrics/list").json()["metrics"] == []
+            assert client.get("/api/analytics/metrics/list").status_code == 500
 
 
 class TestAnalyticsCounters:
@@ -454,11 +454,11 @@ class TestRealtimeStats:
         client = _analytics_client()
         hour = datetime.now(_tz.utc).strftime("%Y-%m-%dT%H")
         redis = MagicMock()
-        redis.keys.side_effect = [
+        redis.scan_iter.side_effect = [
             [f"stats:events:KAFKA:{hour}", "stats:events:OLD:nope"],
             [f"stats:anomaly:type:{hour}", "stats:anomaly:type:bogus"],
         ]
-        redis.get.side_effect = ["4", "1"]
+        redis.mget.return_value = ["4", "1"]
         redis.zrange.side_effect = [[("A1", 2.0)], []]
         atms_conn = self._db()
         with (
@@ -477,11 +477,11 @@ class TestRealtimeStats:
         client = _analytics_client()
         hour = datetime.now(_tz.utc).strftime("%Y-%m-%dT%H")
         redis = MagicMock()
-        redis.keys.side_effect = [
+        redis.scan_iter.side_effect = [
             ["stats:events:KAFKA:not-a-date", f"stats:events:KAFKA:{hour}"],
             [],
         ]
-        redis.get.side_effect = ["9", None]
+        redis.mget.return_value = ["9", None]
         atms_conn = self._db()
         with (
             patch.object(analytics_router, "get_redis_client", return_value=redis),
@@ -545,11 +545,11 @@ class TestRealtimeStats:
         client = _analytics_client()
         hour = datetime.now(_tz.utc).strftime("%Y-%m-%dT%H")
         redis = MagicMock()
-        redis.keys.side_effect = [
+        redis.scan_iter.side_effect = [
             [f"stats:events:KAFKA:{hour}", "stats:events:KAFKA:2020-01-01T00"],
             [f"stats:anomaly:type:{hour}", "stats:anomaly:type:2020-01-01T00"],
         ]
-        redis.get.side_effect = ["4", "99"]
+        redis.mget.return_value = ["4", "99"]
         redis.zrange.side_effect = [[("A1", 2.0)], [("A9", 9.0)]]
         atms_conn = self._db()
         with (
@@ -564,7 +564,7 @@ class TestRealtimeStats:
     def test_realtime_redis_failure_falls_back_to_db(self):
         client = _analytics_client()
         bad_redis = MagicMock()
-        bad_redis.keys.side_effect = RuntimeError("redis down")
+        bad_redis.scan_iter.side_effect = RuntimeError("redis down")
         conn = self._db(
             events=[{"source": "ATM_APP", "cnt": 5}],
             metrics=[],
@@ -587,15 +587,20 @@ class TestRealtimeStats:
         hour = datetime.now(_tz.utc).strftime("%Y-%m-%dT%H")
         redis = MagicMock()
         # Only event counters exist in Redis; anomaly counters are empty
-        redis.keys.side_effect = lambda pattern: (
+        redis.scan_iter.side_effect = lambda pattern: (
             [f"stats:events:KAFKA:{hour}"] if pattern == "stats:events:*" else []
         )
-        redis.get.return_value = "4"
-        conn = self._db(
-            events=[],  # Redis already supplied events, so DB events stay empty
-            metrics=[],
-            anomalies=[{"anomaly_type": "A1", "cnt": 7}],
-        )
+        redis.mget.return_value = ["4"]
+        # Redis supplies events, so only the anomalies DB query runs; its
+        # fetchall must therefore be the first (only) fetchall result.
+        cur = MagicMock()
+        cur.fetchall.side_effect = [[{"anomaly_type": "A1", "cnt": 7}]]
+        cur.fetchone.return_value = {"cnt": 3}
+        ctx = MagicMock()
+        ctx.__enter__.return_value = cur
+        ctx.__exit__.return_value = False
+        conn = MagicMock()
+        conn.cursor.return_value = ctx
         with (
             patch.object(analytics_router, "get_redis_client", return_value=redis),
             patch.object(analytics_router, "get_conn", return_value=conn),
