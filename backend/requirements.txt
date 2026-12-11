@@ -18,7 +18,7 @@ numpy>=2.5.5
 joblib>=1.3.0
 kafka-python>=3.0.13
 chromadb>=1.5.9
-orjson>=3.9.12,<3.10.6  # transitive via chromadb; pin avoids heap-overflow PYSEC-2026-4404 (3.12+) and PYSEC-2026-4406 (>=3.10.6), the two dumps() RCE-class advisories. No orjson version avoids all advisories: this range still has loads() PYSEC-2026-4403/4405 and dumps() recursion PYSEC-2026-107 (all ignored in CI pip-audit; loads only parses trusted Chroma responses, dumps only backend-generated payloads). Drop the pin once upstream ships a release fixing 4403-4406
+orjson>=3.11.5,<3.12  # transitive via chromadb; pin fixes dumps() heap-overflow PYSEC-2026-4404 (3.12+) and recursion PYSEC-2026-107 (<3.11.5), and is the lowest range shipping CPython 3.14 wheels (older releases fail to build on 3.14). No installable orjson version avoids all advisories: PYSEC-2026-4406 (nested-array heap overflow, >=3.10.6), 4403/4405 (loads; only trusted Chroma server responses/internal requests in this deployment) remain unpatched upstream and are ignored in CI pip-audit. Drop the pin once upstream fixes 4403-4406
 cryptography>=50.0.2,<51  # mlflow 3.x pins cryptography<50; PYSEC-2026-3552 (pkcs7 S/MIME oracle) ignored via --ignore-vuln
 langchain>=1.5.2
 langchain-core>=1.8.0
