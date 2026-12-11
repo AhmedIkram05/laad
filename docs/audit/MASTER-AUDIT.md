@@ -5933,7 +5933,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **RAG-01** `Critical` — Anomaly-type keyword map uses a different taxonomy than the platform
 - [ ] **RAG-02** `Critical` — MCP server exposes unauthenticated DB/vector tools with no tenant scoping
 - [x] **RAG-03** `Critical` — Agent/hybrid evidence drops vector distance, so retrieval confidence is always ~1.0
-- [ ] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
+- [x] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
 - [x] **RAG-05** `High` — Prompt sanitization only affects retrieval/cache; raw query and unsanitized retrieved text reach the LLM
 - [x] **RAG-06** `High` — `/agent` endpoint blocks the event loop on Redis and Postgres
 - [x] **RAG-07** `High` — Invalid `REDIS_CACHE_TTL` crashes config import
