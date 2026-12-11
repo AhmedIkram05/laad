@@ -5872,7 +5872,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 
 ### API — Backend API & Data Layer
 
-- [ ] **API-01** `Critical` — Default admin account is seeded with password "admin"
+- [x] **API-01** `Critical` — Default admin account is seeded with password "admin"
 - [ ] **API-02** `Critical` — Known default JWT secret passes the length check
 - [x] **API-03** `High` — Retention configuration is reset to 7 days on every startup
 - [x] **API-04** `High` — `/analysis/detailed` loads and ranks the entire anomalies table per request
