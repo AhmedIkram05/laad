@@ -6053,7 +6053,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-08** `High` — The ON CONFLICT dedupe constraint can never fire because `detected_at` is `now()`; dedupe is a TOCTOU SELECT
 - [x] **ML-09** `High` — Redis Pub/Sub reports success with zero subscribers, has no retry, and publishes duplicates
 - [x] **ML-10** `High` — SageMaker upload script hardcodes a single MLflow run id, verifies nothing, and overwrites silently
-- [ ] **ML-11** `High` — Isolation Forest contamination is grid-searched with a metric that ignores it; the `predict()` gate is therefore arbitrary
+- [x] **ML-11** `High` — Isolation Forest contamination is grid-searched with a metric that ignores it; the `predict()` gate is therefore arbitrary
 - [ ] **ML-12** `High` — Cross-validation uses shuffled folds over 50%-overlapping windows, inflating reported metrics
 - [ ] **ML-13** `High` — `if_precision` is actually accuracy computed on data the IF was fitted on
 - [ ] **ML-14** `High` — No finite-value validation at the inference boundary; `"inf"`/overflow poisons the vector
