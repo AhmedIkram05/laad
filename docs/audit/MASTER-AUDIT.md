@@ -5930,7 +5930,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 
 ### RAG — RAG / MCP / LLM
 
-- [ ] **RAG-01** `Critical` — Anomaly-type keyword map uses a different taxonomy than the platform
+- [x] **RAG-01** `Critical` — Anomaly-type keyword map uses a different taxonomy than the platform
 - [ ] **RAG-02** `Critical` — MCP server exposes unauthenticated DB/vector tools with no tenant scoping
 - [ ] **RAG-03** `Critical` — Agent/hybrid evidence drops vector distance, so retrieval confidence is always ~1.0
 - [ ] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
