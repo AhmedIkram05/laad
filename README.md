@@ -1,4 +1,4 @@
-# LAAD (TM Log Aggregation, Anomaly Detection & Diagnostics Platform)
+# LAAD (ATM Log Aggregation, Anomaly Detection & Diagnostics Platform)
 
 > I built LAAD to take ATM fleet events through Kafka KRaft, classify known anomaly types and drift with a three layer detector, and answer diagnostic questions over the same stored data with a hybrid retrieval assistant. In a prior run from September 2025, the classifier reached **99.0% accuracy** on a purged time-series holdout. I logged that run per run to MLflow and left the artefacts out of this repo. I recounted **2,312 tests** on 2026-12-10 across the backend, frontend and Playwright suites. Terraform runs are listed separately below.
 
