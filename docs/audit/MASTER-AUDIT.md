@@ -6152,7 +6152,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-05** `High` — All CloudWatch alarms publish to an SNS topic with no subscribers
 - [ ] **INF-06** `High` — Kafka runs PLAINTEXT on a public subnet with a public IP
 - [ ] **INF-07** `High` — ALB is public HTTP-only with no access logs, WAF, or deletion protection
-- [ ] **INF-08** `High` — ChromaDB is persisted on ephemeral Fargate storage
+- [x] **INF-08** `High` — ChromaDB is persisted on ephemeral Fargate storage
 - [ ] **INF-09** `High` — Makefile test targets swallow failures with `-` prefixes
 - [ ] **INF-10** `High` — Production CORS is hardcoded to localhost
 - [ ] **INF-11** `High` — CI deletes the Terraform state lock unconditionally before plan/apply
