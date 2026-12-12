@@ -6011,7 +6011,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **KAF-18** `Medium` — Dedup key namespace, type coercion, TTL and fallback weaknesses
 - [ ] **KAF-19** `Medium` — Detection lock TTL equals the trigger interval and can expire mid-sweep
 - [x] **KAF-20** `Medium` — `consumer.commit()` is unguarded; a rebalance raises and terminates the consumer
-- [ ] **KAF-21** `Medium` — Producer singleton creation is not thread-safe
+- [x] **KAF-21** `Medium` — Producer singleton creation is not thread-safe
 - [ ] **KAF-22** `Medium` — Live-loop shutdown never flushes/closes the producer
 - [ ] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
 - [ ] **KAF-24** `Medium` — The "exponential" backoff never grows
