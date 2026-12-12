@@ -6014,7 +6014,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-21** `Medium` — Producer singleton creation is not thread-safe
 - [ ] **KAF-22** `Medium` — Live-loop shutdown never flushes/closes the producer
 - [ ] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
-- [ ] **KAF-24** `Medium` — The "exponential" backoff never grows
+- [x] **KAF-24** `Medium` — The "exponential" backoff never grows
 - [ ] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
 - [ ] **KAF-26** `Medium` — `transaction_success_rate` uses inconsistent units
 - [ ] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
