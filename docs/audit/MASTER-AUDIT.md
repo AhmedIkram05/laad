@@ -6162,7 +6162,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-15** `High` — Backend dependencies are unpinned (`>=`) with no lockfile
 - [ ] **INF-16** `High` — RAG eval workflow executes PR code with live LLM secrets
 - [ ] **INF-17** `High` — ECS runs one task per service with no autoscaling or rollback
-- [ ] **INF-18** `Medium` — Terraform plan/apply jobs override `permissions` and lose `contents: read`
+- [x] **INF-18** `Medium` — Terraform plan/apply jobs override `permissions` and lose `contents: read`
 - [ ] **INF-19** `Medium` — Checkov is soft-fail everywhere while comments claim it is enforced
 - [ ] **INF-20** `Medium` — Environment defaults to "production" but prod controls are suppressed as "dev"
 - [ ] **INF-21** `Medium` — RDS has one-day backups, single-AZ and no performance/monitoring
