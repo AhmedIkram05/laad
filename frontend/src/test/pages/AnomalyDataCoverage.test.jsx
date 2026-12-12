@@ -11,6 +11,7 @@ const mockFetchAnomalies = vi.fn();
 const mockFetchAnomalyById = vi.fn();
 const mockFetchDetailedAnalysis = vi.fn();
 const mockToggleComplete = vi.fn();
+const mockToggleActivate = vi.fn();
 const mockToggleStar = vi.fn();
 
 vi.mock("../../api/api", () => ({
@@ -18,6 +19,7 @@ vi.mock("../../api/api", () => ({
   fetchAnomalyById: (...args) => mockFetchAnomalyById(...args),
   fetchDetailedAnalysis: (...args) => mockFetchDetailedAnalysis(...args),
   toggleComplete: (...args) => mockToggleComplete(...args),
+  toggleActivate: (...args) => mockToggleActivate(...args),
   toggleStar: (...args) => mockToggleStar(...args),
   getAuthHeaders: vi.fn().mockReturnValue({}),
 }));
@@ -64,6 +66,7 @@ async function renderComponent(
   mockFetchAnomalies.mockResolvedValue(anomaliesData);
   mockFetchAnomalyById.mockResolvedValue(anomaliesData.data?.[0] ?? null);
   mockToggleComplete.mockResolvedValue({});
+  mockToggleActivate.mockResolvedValue({});
   mockToggleStar.mockResolvedValue({});
 
   const { default: AnomalyData } = await import("../../pages/AnomalyData");
@@ -888,7 +891,8 @@ describe("AnomalyData Coverage", () => {
     fireEvent.click(screen.getByText("Completed"));
 
     await waitFor(() => {
-      expect(mockToggleComplete).toHaveBeenCalledWith(1);
+      expect(mockToggleActivate).toHaveBeenCalledWith(1);
+      expect(mockToggleComplete).not.toHaveBeenCalled();
       expect(toastMock.success).toHaveBeenCalledWith("Marked as active");
     });
   });

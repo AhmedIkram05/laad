@@ -146,9 +146,13 @@ export const fetchDetailedAnalysis = (anomaly_type) =>
 export const toggleStar = (id) =>
     request(`/api/anomalies/${id}/star`, {method: "PATCH",});
 
-// Toggles the "Completed" state of an anomaly
+// Marks an anomaly completed (idempotent resolve)
 export const toggleComplete = (id) =>
     request(`/api/anomalies/${id}/resolve`, {method: "PATCH",});
+
+// Re-opens a completed anomaly (idempotent)
+export const toggleActivate = (id) =>
+    request(`/api/anomalies/${id}/activate`, {method: "PATCH",});
 
 // Fetches anomaly metrics for dashboard analytics
 export const fetchMetrics = (hours = 24, bucket_minutes = 60) =>

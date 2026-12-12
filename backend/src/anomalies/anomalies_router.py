@@ -495,27 +495,51 @@ def resolveAnomaly(
     currentUser: dict = Depends(get_current_user),
     conn=Depends(get_db_connection),
 ):
-    """Marks an anomaly as resolved (is_active = 0) or unresolved."""
+    """Marks an anomaly as resolved (is_active = 0). Idempotent: resolving
+    an already-resolved anomaly leaves it resolved."""
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute("SELECT id, is_active FROM anomalies WHERE id = %s", (anomalyId,))
         row = cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Anomaly not found")
 
-    new_active = 0 if row["is_active"] else 1
     with conn.cursor() as cur:
-        cur.execute(
-            "UPDATE anomalies SET is_active = %s WHERE id = %s", (new_active, anomalyId)
-        )
+        cur.execute("UPDATE anomalies SET is_active = 0 WHERE id = %s", (anomalyId,))
+    conn.commit()
+    _invalidate_anomaly_cache()
+    logger.info(f"Anomaly {anomalyId} resolved (is_active=0) by '{currentUser['sub']}'")
+    return {
+        "id": anomalyId,
+        "is_active": 0,
+        "message": "Anomaly resolved",
+    }
+
+
+@router.patch("/{anomalyId}/activate")
+def activateAnomaly(
+    anomalyId: int,
+    currentUser: dict = Depends(get_current_user),
+    conn=Depends(get_db_connection),
+):
+    """Re-opens a resolved anomaly (is_active = 1). Idempotent counterpart
+    to /resolve, used when an operator un-completes an anomaly."""
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute("SELECT id, is_active FROM anomalies WHERE id = %s", (anomalyId,))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Anomaly not found")
+
+    with conn.cursor() as cur:
+        cur.execute("UPDATE anomalies SET is_active = 1 WHERE id = %s", (anomalyId,))
     conn.commit()
     _invalidate_anomaly_cache()
     logger.info(
-        f"Anomaly {anomalyId} active status toggled to {new_active} by '{currentUser['sub']}'"
+        f"Anomaly {anomalyId} re-activated (is_active=1) by '{currentUser['sub']}'"
     )
     return {
         "id": anomalyId,
-        "is_active": new_active,
-        "message": "Anomaly status toggled",
+        "is_active": 1,
+        "message": "Anomaly re-activated",
     }
 
 
