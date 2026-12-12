@@ -6066,7 +6066,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-21** `Medium` — Every successful training run is promoted to `champion` with no quality gate
 - [ ] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
 - [ ] **ML-23** `Medium` — `_query_window` has no upper time bound or `LIMIT`; fallback re-queries and discards the first result
-- [ ] **ML-24** `Medium` — `detected_at` is persistence time, not the incident/window time
+- [x] **ML-24** `Medium` — `detected_at` is persistence time, not the incident/window time
 - [ ] **ML-25** `Medium` — `eval_external` crashes on an unseen label and does not validate feature compatibility
 - [ ] **ML-26** `Medium` — `getattr(scaler, "n_features_in_", n_expected)` lets a scaler without the attribute bypass validation
 - [ ] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
