@@ -6,7 +6,7 @@ import logging
 import threading
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from pydantic import BaseModel
 import psycopg2
 
@@ -81,7 +81,9 @@ def update_retention(request: RetentionUpdateRequest, conn=Depends(get_db_connec
 
 @router.get("/ingestion-errors", dependencies=[Depends(require_admin)])
 def get_ingestion_errors(
-    limit: int = 100, offset: int = 0, conn=Depends(get_db_connection)
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    conn=Depends(get_db_connection),
 ):
     """Admin only. Returns ingestion error records for review."""
     with conn.cursor() as cur:
