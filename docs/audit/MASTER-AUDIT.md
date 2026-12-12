@@ -6025,7 +6025,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **KAF-32** `Medium` — Anomaly sync state does N+1 Redis calls and grows without bound
 - [ ] **KAF-33** `Medium` — Health endpoint reports healthy regardless of pipeline state
 - [ ] **KAF-34** `Medium` — Lenient/ambiguous dateutil timestamp parsing in the parsers
-- [ ] **KAF-35** `Medium` — `sync_once` reports buffered anomalies as synced
+- [x] **KAF-35** `Medium` — `sync_once` reports buffered anomalies as synced
 - [ ] **KAF-36** `Medium` — A non-string severity drops the whole Chroma window
 - [ ] **KAF-37** `Medium` — The offline parsers are not wired into any production path
 - [ ] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
