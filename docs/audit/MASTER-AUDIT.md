@@ -5882,7 +5882,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-08** `High` — All-time analytics (`hours=0`) builds an unbounded bucket list
 - [ ] **API-09** `Medium` — Group-by representative row ignores the active filters
 - [x] **API-10** `Medium` — MAJOR severity is omitted from the group severity ranking
-- [ ] **API-11** `Medium` — `PATCH /resolve` is a toggle, not an idempotent resolve
+- [x] **API-11** `Medium` — `PATCH /resolve` is a toggle, not an idempotent resolve
 - [x] **API-12** `Medium` — Anomalies list `limit` has no upper bound
 - [ ] **API-13** `Medium` — Admin ingestion-errors pagination is unvalidated
 - [x] **API-14** `Medium` — Analytics handlers return HTTP 200 with an error object

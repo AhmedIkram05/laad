@@ -4,6 +4,7 @@ import {
   fetchAnomalies,
   toggleStar,
   toggleComplete,
+  toggleActivate,
   fetchEntities,
 } from "../api/api";
 import { useGlobalSearch } from "../components/SearchContext";
@@ -153,13 +154,18 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
   };
 
   const handleCompleted = async (id) => {
+    const prior = allAnomalies.find((a) => a.id === id);
     setAllAnomalies((prev) =>
       prev.map((a) =>
         a.id === id ? { ...a, is_active: a.is_active === 0 ? 1 : 0 } : a
       )
     );
     try {
-      await toggleComplete(id);
+      if (prior && prior.is_active === 0) {
+        await toggleActivate(id);
+      } else {
+        await toggleComplete(id);
+      }
     } catch {
       setAllAnomalies((prev) =>
         prev.map((a) =>

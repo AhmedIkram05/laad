@@ -2,7 +2,7 @@ import { useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Star, CheckCircle, Circle } from "lucide-react";
 import { toast } from "sonner";
-import { fetchAnomalyById, fetchAnomalies, fetchDetailedAnalysis, toggleComplete, toggleStar } from "../api/api";
+import { fetchAnomalyById, fetchAnomalies, fetchDetailedAnalysis, toggleActivate, toggleComplete, toggleStar } from "../api/api";
 import BackButton from "../components/BackButton";
 import { Skeleton } from "../components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
@@ -28,7 +28,11 @@ function AnomalyData() {
   const handleComplete = async () => {
     if (!dbAnomaly) return;
     try {
-      await toggleComplete(dbAnomaly.id);
+      if (isCompleted) {
+        await toggleActivate(dbAnomaly.id);
+      } else {
+        await toggleComplete(dbAnomaly.id);
+      }
       setIsCompleted(prev => !prev);
       toast.success(isCompleted ? "Marked as active" : "Marked as completed");
     } catch (err) {
