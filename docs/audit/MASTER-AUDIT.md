@@ -6077,7 +6077,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
 - [ ] **ML-33** `Medium` — `a3_detection` treats any FATAL-defined event as an OOM event
 - [ ] **ML-34** `Medium` — A2 requires only one `CASSETTE_EMPTY` while the docstring says two; the test enforces the mismatch
-- [ ] **ML-35** `Medium` — `_temporal_split` yields an empty train mask when timestamps are tied/too close, then `clf.fit` gets an empty set
+- [x] **ML-35** `Medium` — `_temporal_split` yields an empty train mask when timestamps are tied/too close, then `clf.fit` gets an empty set
 - [ ] **ML-36** `Medium` — Upload script has no error handling, timeouts, or deterministic packaging
 - [ ] **ML-37** `Medium` — Model artifacts live in the source tree and are loaded from a possibly read-only package directory
 - [ ] **ML-38** `Low` — Dead code: `_attribution_for` and `RollingBaseline.compute_baseline_features` are unused in production
