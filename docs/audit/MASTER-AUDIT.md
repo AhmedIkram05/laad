@@ -6145,7 +6145,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 
 ### INF — Security / Infra / CI / Config
 
-- [ ] **INF-01** `Critical` — Backend image copies Python 3.14 site-packages into a Python 3.15 image
+- [x] **INF-01** `Critical` — Backend image copies Python 3.14 site-packages into a Python 3.15 image
 - [ ] **INF-02** `Critical` — "Read-only" CI IAM role grants secret exfiltration and privilege escalation
 - [x] **INF-03** `Critical` — Terraform auto-applies on merge even when a plan step failed
 - [x] **INF-04** `High` — RDS master secret is written by two modules with conflicting DB identity
