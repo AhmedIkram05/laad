@@ -6104,7 +6104,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-11** `High` — nginx's 60s proxy timeout is shorter than the 90s RAG client timeout
 - [ ] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
 - [ ] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app
-- [ ] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
+- [x] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
 - [ ] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
 - [ ] **FE-16** `Medium` — Analytics poll runs 4 requests every 5s (including static metric list) and has a stale-closure dependency
 - [x] **FE-17** `Medium` — Changing sort/entity/type/severity/detector does not reset pagination
