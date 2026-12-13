@@ -6119,7 +6119,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
 - [ ] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
 - [ ] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
-- [ ] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
+- [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
 - [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers
 - [ ] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports
 - [ ] **FE-32** `Medium` — Coverage has no thresholds, so the suite can regress silently
