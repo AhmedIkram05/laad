@@ -6175,7 +6175,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
 - [ ] **INF-29** `Medium` — MCP server is published on the host with no authentication
 - [ ] **INF-30** `Medium` — Production deploy has no environment approval gate
-- [ ] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
+- [x] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
 - [ ] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
 - [ ] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
 - [ ] **INF-34** `Medium` — CloudFront has no logging or WAF
