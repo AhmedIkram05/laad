@@ -6114,7 +6114,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-21** `Medium` — Global search input has no programmatic label
 - [ ] **FE-22** `Medium` — Diagnostic chat input is unlabelled and example prompts do not send
 - [ ] **FE-23** `Medium` — Two competing theme systems; stored theme is ignored and `lib/theme.ts` is dead code
-- [ ] **FE-24** `Medium` — API errors lose HTTP status; all 404s are reported with a RAG-specific message
+- [x] **FE-24** `Medium` — API errors lose HTTP status; all 404s are reported with a RAG-specific message
 - [ ] **FE-25** `Medium` — RAG query cannot be cancelled; state updates after navigation
 - [ ] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
 - [ ] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
