@@ -728,9 +728,12 @@ def _generate(
         retriever = get_retriever()
         try:
             if retriever is not None and retriever.collection is not None:
-                retriever._rerank_with_cross_encoder(query, chunks)
+                retriever._load_cross_encoder()
+                chunks = retriever._rerank_with_cross_encoder(query, chunks)
         except Exception:
-            pass  # cross-encoder optional; keep original order
+            pass  # cross-encoder optional; fall back to distance order below
+        if retriever is not None and getattr(retriever, "_cross_encoder", None) is None:
+            chunks = sorted(chunks, key=lambda c: c.distance)
     limit = top_k or config.hybrid_top_k
     chunks = chunks[:limit]
 
