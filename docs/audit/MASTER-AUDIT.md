@@ -6074,7 +6074,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
 - [ ] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
 - [x] **ML-31** `Medium` — Pub/Sub helper can fail on non-JSON-serialisable payloads and is not atomic
-- [ ] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
+- [x] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
 - [ ] **ML-33** `Medium` — `a3_detection` treats any FATAL-defined event as an OOM event
 - [ ] **ML-34** `Medium` — A2 requires only one `CASSETTE_EMPTY` while the docstring says two; the test enforces the mismatch
 - [x] **ML-35** `Medium` — `_temporal_split` yields an empty train mask when timestamps are tied/too close, then `clf.fit` gets an empty set

@@ -530,9 +530,18 @@ def a5_detection(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 or r.get("metric_value")
             )
             sr = _as_float(
-                _payload_get(r, "transaction_success_rate")
-                or _payload_get(r, "success_rate")
-                or r.get("success_rate")
+                next(
+                    (
+                        v
+                        for v in (
+                            _payload_get(r, "transaction_success_rate"),
+                            _payload_get(r, "success_rate"),
+                            r.get("success_rate"),
+                        )
+                        if v is not None
+                    ),
+                    None,
+                )
             )
             fc = _as_float(_payload_get(r, "failure_count"))
             if rt is not None and rt >= 3000:
