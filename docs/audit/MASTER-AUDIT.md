@@ -6059,7 +6059,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-14** `High` — No finite-value validation at the inference boundary; `"inf"`/overflow poisons the vector
 - [x] **ML-15** `High` — A7 out-of-order detection is silently disabled for datetime timestamps (the production type)
 - [ ] **ML-16** `High` — SageMaker cross-check sends the wrong feature semantics, blocks the poll loop, and its prediction is discarded
-- [ ] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
+- [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
 - [ ] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
 - [ ] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
 - [ ] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
