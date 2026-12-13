@@ -12,6 +12,7 @@ on every inference cycle with the current 300-second window.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List
 
@@ -19,6 +20,8 @@ from psycopg2.extras import Json
 
 from backend.src.database.connection import get_conn, release_conn
 from backend.src.analytics.analytics_router import increment_anomaly_counter
+
+logger = logging.getLogger(__name__)
 
 # Don't suppress the same anomaly type/ATM forever: only treat a very recent
 # identical anomaly as a duplicate. Older recurrences are still saved.
@@ -112,7 +115,7 @@ def _ingestion_errors_in_window(
                 }
             )
     except Exception:
-        pass
+        logger.warning("Failed to fetch ingestion_errors", exc_info=True)
     finally:
         if cur is not None:
             try:
@@ -309,7 +312,6 @@ def a3_detection(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         src = (r.get("source") or "").upper()
         if src == "TERMINAL_HANDLER" and (
             r.get("event_type") in ("OOM_ERROR", "OutOfMemoryError")
-            or r.get("severity") == "FATAL"
         ):
             pod = _payload_get(r, "pod_name") or r.get("component") or "unknown"
             atm_id = r.get("atm_id") or _payload_get(r, "atm_id")
@@ -530,9 +532,18 @@ def a5_detection(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 or r.get("metric_value")
             )
             sr = _as_float(
-                _payload_get(r, "transaction_success_rate")
-                or _payload_get(r, "success_rate")
-                or r.get("success_rate")
+                next(
+                    (
+                        v
+                        for v in (
+                            _payload_get(r, "transaction_success_rate"),
+                            _payload_get(r, "success_rate"),
+                            r.get("success_rate"),
+                        )
+                        if v is not None
+                    ),
+                    None,
+                )
             )
             fc = _as_float(_payload_get(r, "failure_count"))
             if rt is not None and rt >= 3000:
