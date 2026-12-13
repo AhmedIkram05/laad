@@ -312,7 +312,6 @@ def a3_detection(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         src = (r.get("source") or "").upper()
         if src == "TERMINAL_HANDLER" and (
             r.get("event_type") in ("OOM_ERROR", "OutOfMemoryError")
-            or r.get("severity") == "FATAL"
         ):
             pod = _payload_get(r, "pod_name") or r.get("component") or "unknown"
             atm_id = r.get("atm_id") or _payload_get(r, "atm_id")
