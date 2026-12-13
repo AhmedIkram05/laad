@@ -77,6 +77,7 @@ export function Sidebar({ collapsed, onToggle, isMobile }) {
                   : "text-muted-foreground hover:bg-secondary hover:text-foreground"
               )}
               aria-current={isActive ? "page" : undefined}
+              aria-label={item.label}
             >
               <item.icon className="w-5 h-5 shrink-0" />
               {!collapsed && (
@@ -93,6 +94,7 @@ export function Sidebar({ collapsed, onToggle, isMobile }) {
         {user?.role === "admin" && (
           <button
             onClick={() => handleNav("/admin/settings")}
+            aria-label="Admin Settings"
             className={cn(
               "w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",
               location.pathname === "/admin/settings"
@@ -110,6 +112,7 @@ export function Sidebar({ collapsed, onToggle, isMobile }) {
         )}
         <button
           onClick={handleLogout}
+          aria-label="Log Out"
           className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
         >
           <LogOut className="w-5 h-5 shrink-0" />

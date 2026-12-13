@@ -253,6 +253,7 @@ function DiagnosticAssistant() {
 
   useEffect(() => {
     if (activeTab === "history") {
+      setHistoryPage(1);
       queueMicrotask(() => fetchHistory(1));
     }
   }, [activeTab, fetchHistory]);

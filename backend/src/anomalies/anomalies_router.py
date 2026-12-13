@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -89,8 +90,8 @@ def listAnomalies(
     severity: Optional[str] = Query(None),
     is_active: Optional[int] = Query(None),
     anomaly_type: Optional[str] = Query(None),
-    from_date: Optional[str] = Query(None),
-    to_date: Optional[str] = Query(None),
+    from_date: Optional[datetime] = Query(None),
+    to_date: Optional[datetime] = Query(None),
     group_by: Optional[str] = Query(None),
     detection_source: Optional[str] = Query(
         None, description="Filter by detection source: ML_ENSEMBLE, ZSCORE, HEURISTIC"
@@ -156,6 +157,8 @@ def listAnomalies(
         filter_specs.append(("{a}is_active = %s", [is_active]))
     if anomaly_type:
         filter_specs.append(("{a}anomaly_type = %s", [anomaly_type.upper()]))
+    if from_date is not None and to_date is not None and from_date > to_date:
+        raise HTTPException(status_code=422, detail="from_date must be <= to_date")
     if from_date:
         filter_specs.append(("{a}detected_at >= %s", [from_date]))
     if to_date:

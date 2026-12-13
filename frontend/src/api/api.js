@@ -70,7 +70,9 @@ const request = async (endpoint, options = {}) => {
 
     if (!res.ok) {
         if (res.status === 404) {
-            throw new Error("No relevant logs found. Try rephrasing your query.");
+            const err = new Error("Resource not found (404).");
+            err.status = res.status;
+            throw err;
         }
         if (res.status === 401) {
             notifyAuthExpired(requestEpoch);
@@ -79,7 +81,9 @@ const request = async (endpoint, options = {}) => {
         if (res.status === 429) {
             throw new Error("Too many requests. Please wait and try again.");
         }
-        throw new Error(`Request failed: ${res.status}`);
+        const err = new Error(`Request failed: ${res.status}`);
+        err.status = res.status;
+        throw err;
     }
 
     return res.json();
