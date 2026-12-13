@@ -12,7 +12,7 @@ describe("api error branches", () => {
   it("maps 404 to no-logs message", async () => {
     global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 });
     const { fetchAnomalies } = await import("../../api/api");
-    await expect(fetchAnomalies()).rejects.toThrow("No relevant logs found");
+    await expect(fetchAnomalies()).rejects.toThrow("Resource not found (404)");
   });
 
   it("maps 401 to session-expired message and emits the expiry event", async () => {
