@@ -6111,7 +6111,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **FE-18** `Medium` — Severity filter cannot select `LOW`
 - [ ] **FE-19** `Medium` — Analytics filter/remove controls are non-semantic clickable `<div>`s
 - [ ] **FE-20** `Medium` — Collapsed sidebar nav buttons have no accessible name
-- [ ] **FE-21** `Medium` — Global search input has no programmatic label
+- [x] **FE-21** `Medium` — Global search input has no programmatic label
 - [ ] **FE-22** `Medium` — Diagnostic chat input is unlabelled and example prompts do not send
 - [ ] **FE-23** `Medium` — Two competing theme systems; stored theme is ignored and `lib/theme.ts` is dead code
 - [ ] **FE-24** `Medium` — API errors lose HTTP status; all 404s are reported with a RAG-specific message
