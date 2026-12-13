@@ -489,6 +489,10 @@ function Analytics() {
                     key={source}
                     variant={selectedEventSources.includes(source) ? "default" : "outline"}
                     className="cursor-pointer text-xs"
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selectedEventSources.includes(source)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                     onClick={() => {
                       setSelectedEventSources((prev) =>
                         prev.includes(source)
@@ -567,6 +571,10 @@ function Analytics() {
               key={m}
               variant="secondary"
               className="text-xs cursor-pointer"
+              role="button"
+              tabIndex={0}
+              aria-label={`Remove ${normaliseMetricName(m)}`}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
               onClick={() =>
                 setSelectedMetrics((prev) => prev.filter((x) => x !== m))
               }
