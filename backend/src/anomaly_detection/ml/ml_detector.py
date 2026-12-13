@@ -317,7 +317,12 @@ class MLAnomalyDetector:
             # Stale-artifact guard: artifacts trained with a different feature
             # count fail confusingly at inference — reject them here instead.
             n_expected = FEATURE_COUNT
-            n_actual = getattr(self._scaler, "n_features_in_", n_expected)
+            if not hasattr(self._scaler, "n_features_in_"):
+                log.error(
+                    "Scaler artifact has no n_features_in_; treating artifacts as missing (retrain required)"
+                )
+                return False
+            n_actual = self._scaler.n_features_in_
             if n_actual != n_expected:
                 log.error(
                     "Stale model artifacts: scaler expects %d features, code has %d — "
