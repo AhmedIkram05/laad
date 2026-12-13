@@ -12,6 +12,7 @@ on every inference cycle with the current 300-second window.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List
 
@@ -19,6 +20,8 @@ from psycopg2.extras import Json
 
 from backend.src.database.connection import get_conn, release_conn
 from backend.src.analytics.analytics_router import increment_anomaly_counter
+
+logger = logging.getLogger(__name__)
 
 # Don't suppress the same anomaly type/ATM forever: only treat a very recent
 # identical anomaly as a duplicate. Older recurrences are still saved.
@@ -112,7 +115,7 @@ def _ingestion_errors_in_window(
                 }
             )
     except Exception:
-        pass
+        logger.warning("Failed to fetch ingestion_errors", exc_info=True)
     finally:
         if cur is not None:
             try:
