@@ -6109,7 +6109,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-16** `Medium` — Analytics poll runs 4 requests every 5s (including static metric list) and has a stale-closure dependency
 - [x] **FE-17** `Medium` — Changing sort/entity/type/severity/detector does not reset pagination
 - [x] **FE-18** `Medium` — Severity filter cannot select `LOW`
-- [ ] **FE-19** `Medium` — Analytics filter/remove controls are non-semantic clickable `<div>`s
+- [x] **FE-19** `Medium` — Analytics filter/remove controls are non-semantic clickable `<div>`s
 - [x] **FE-20** `Medium` — Collapsed sidebar nav buttons have no accessible name
 - [x] **FE-21** `Medium` — Global search input has no programmatic label
 - [ ] **FE-22** `Medium` — Diagnostic chat input is unlabelled and example prompts do not send
