@@ -100,6 +100,7 @@ function AnomalyListFilters({
             <SelectItem value="CRITICAL">CRITICAL</SelectItem>
             <SelectItem value="HIGH">HIGH</SelectItem>
             <SelectItem value="MAJOR">MAJOR</SelectItem>
+            <SelectItem value="LOW">LOW</SelectItem>
           </SelectContent>
         </Select>
       </div>

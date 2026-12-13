@@ -5889,7 +5889,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-15** `Medium` — Realtime stats skips the DB fallback when Redis has partial data
 - [ ] **API-16** `Medium` — Realtime stats uses blocking `KEYS` and N+1 Redis calls
 - [ ] **API-17** `Medium` — `/analysis/metrics` summary ignores the requested filters
-- [ ] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
+- [x] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
 - [ ] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
 - [x] **API-20** `Medium` — Password length is unbounded; bcrypt silently truncates at 72 bytes
 - [ ] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
@@ -5944,7 +5944,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **RAG-12** `High` — Decision calibration/benchmark uses positive reference answers as a proxy, so ECE/accuracy and the SWAP-1 choice are biased
 - [x] **RAG-13** `High` — Hybrid planner calls `get_machine_history` with `atm_id=None`, which fails validation
 - [x] **RAG-14** `High` — `_render_row` whitelist drops the most important fields of structured evidence
-- [ ] **RAG-15** `High` — Post-loop evidence is truncated in insertion order when the cross-encoder is not loaded
+- [x] **RAG-15** `High` — Post-loop evidence is truncated in insertion order when the cross-encoder is not loaded
 - [x] **RAG-16** `High` — No end-to-end or per-call deadline; LLM uses a new connection per call
 - [x] **RAG-17** `High` — Agent post-loop generation never passes `query_type`, so every answer uses the diagnostic prompt
 - [ ] **RAG-18** `High` — Telemetry silently drops token, cost and provider accounting
@@ -6059,7 +6059,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-14** `High` — No finite-value validation at the inference boundary; `"inf"`/overflow poisons the vector
 - [x] **ML-15** `High` — A7 out-of-order detection is silently disabled for datetime timestamps (the production type)
 - [ ] **ML-16** `High` — SageMaker cross-check sends the wrong feature semantics, blocks the poll loop, and its prediction is discarded
-- [ ] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
+- [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
 - [ ] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
 - [ ] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
 - [ ] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
@@ -6068,14 +6068,14 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **ML-23** `Medium` — `_query_window` has no upper time bound or `LIMIT`; fallback re-queries and discards the first result
 - [x] **ML-24** `Medium` — `detected_at` is persistence time, not the incident/window time
 - [ ] **ML-25** `Medium` — `eval_external` crashes on an unseen label and does not validate feature compatibility
-- [ ] **ML-26** `Medium` — `getattr(scaler, "n_features_in_", n_expected)` lets a scaler without the attribute bypass validation
+- [x] **ML-26** `Medium` — `getattr(scaler, "n_features_in_", n_expected)` lets a scaler without the attribute bypass validation
 - [ ] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
 - [ ] **ML-28** `Medium` — Per-cycle INFO logs from the SageMaker path; no inference latency/score metrics
 - [ ] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
 - [ ] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
 - [x] **ML-31** `Medium` — Pub/Sub helper can fail on non-JSON-serialisable payloads and is not atomic
 - [x] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
-- [ ] **ML-33** `Medium` — `a3_detection` treats any FATAL-defined event as an OOM event
+- [x] **ML-33** `Medium` — `a3_detection` treats any FATAL-defined event as an OOM event
 - [ ] **ML-34** `Medium` — A2 requires only one `CASSETTE_EMPTY` while the docstring says two; the test enforces the mismatch
 - [x] **ML-35** `Medium` — `_temporal_split` yields an empty train mask when timestamps are tied/too close, then `clf.fit` gets an empty set
 - [ ] **ML-36** `Medium` — Upload script has no error handling, timeouts, or deterministic packaging
@@ -6104,22 +6104,22 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-11** `High` — nginx's 60s proxy timeout is shorter than the 90s RAG client timeout
 - [ ] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
 - [ ] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app
-- [ ] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
+- [x] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
 - [ ] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
 - [ ] **FE-16** `Medium` — Analytics poll runs 4 requests every 5s (including static metric list) and has a stale-closure dependency
 - [x] **FE-17** `Medium` — Changing sort/entity/type/severity/detector does not reset pagination
-- [ ] **FE-18** `Medium` — Severity filter cannot select `LOW`
+- [x] **FE-18** `Medium` — Severity filter cannot select `LOW`
 - [ ] **FE-19** `Medium` — Analytics filter/remove controls are non-semantic clickable `<div>`s
-- [ ] **FE-20** `Medium` — Collapsed sidebar nav buttons have no accessible name
-- [ ] **FE-21** `Medium` — Global search input has no programmatic label
+- [x] **FE-20** `Medium` — Collapsed sidebar nav buttons have no accessible name
+- [x] **FE-21** `Medium` — Global search input has no programmatic label
 - [ ] **FE-22** `Medium` — Diagnostic chat input is unlabelled and example prompts do not send
 - [ ] **FE-23** `Medium` — Two competing theme systems; stored theme is ignored and `lib/theme.ts` is dead code
-- [ ] **FE-24** `Medium` — API errors lose HTTP status; all 404s are reported with a RAG-specific message
+- [x] **FE-24** `Medium` — API errors lose HTTP status; all 404s are reported with a RAG-specific message
 - [ ] **FE-25** `Medium` — RAG query cannot be cancelled; state updates after navigation
 - [ ] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
 - [ ] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
 - [ ] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
-- [ ] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
+- [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
 - [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers
 - [ ] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports
 - [ ] **FE-32** `Medium` — Coverage has no thresholds, so the suite can regress silently
@@ -6175,7 +6175,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
 - [ ] **INF-29** `Medium` — MCP server is published on the host with no authentication
 - [ ] **INF-30** `Medium` — Production deploy has no environment approval gate
-- [ ] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
+- [x] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
 - [ ] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
 - [ ] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
 - [ ] **INF-34** `Medium` — CloudFront has no logging or WAF
