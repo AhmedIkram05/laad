@@ -2,6 +2,7 @@
 persistence paths, ml_detector remaining branches, and ml/train helpers."""
 
 from datetime import datetime
+import pathlib
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -693,6 +694,93 @@ class TestMLDetectorLeftovers:
 
             os.environ.pop("S3_MODEL_ARTIFACTS_PATH", None)
             det._download_models_from_s3()
+
+    def test_download_replaces_artifacts_only_after_all_succeed(self, tmp_path):
+        """ML-18: live artifacts are swapped in only after every S3
+        download succeeds; no .tmp files remain afterwards."""
+        import sys
+
+        import backend.src.anomaly_detection.ml.ml_detector as md
+
+        det = self._det()
+        for name in ("xgb_classifier.joblib", "scaler.joblib"):
+            (tmp_path / name).write_text("old")
+
+        def fake_download(bucket, key, dest):
+            pathlib.Path(dest).write_text(f"new:{key}")
+
+        fake_s3 = MagicMock()
+        fake_s3.download_file.side_effect = fake_download
+        fake_boto3 = MagicMock()
+        fake_boto3.client.return_value = fake_s3
+
+        with (
+            patch.dict(
+                "os.environ",
+                {"S3_MODEL_ARTIFACTS_PATH": "s3://bkt/prefix/"},
+                clear=False,
+            ),
+            patch.object(md, "ARTIFACT_DIR", tmp_path),
+            patch.dict(sys.modules, {"boto3": fake_boto3}),
+        ):
+            det._download_models_from_s3()
+
+        assert (tmp_path / "xgb_classifier.joblib").read_text().startswith("new:")
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_download_failure_keeps_existing_artifacts(self, tmp_path):
+        """ML-18: a mid-refresh failure leaves live artifacts untouched
+        and cleans up partial .tmp downloads."""
+        import sys
+
+        import backend.src.anomaly_detection.ml.ml_detector as md
+
+        det = self._det()
+        (tmp_path / "xgb_classifier.joblib").write_text("old")
+
+        def flaky_download(bucket, key, dest):
+            if "isolation_forest" in key:
+                raise RuntimeError("s3 down")
+            pathlib.Path(dest).write_text("new")
+
+        fake_s3 = MagicMock()
+        fake_s3.download_file.side_effect = flaky_download
+        fake_boto3 = MagicMock()
+        fake_boto3.client.return_value = fake_s3
+
+        with (
+            patch.dict(
+                "os.environ",
+                {"S3_MODEL_ARTIFACTS_PATH": "s3://bkt/prefix/"},
+                clear=False,
+            ),
+            patch.object(md, "ARTIFACT_DIR", tmp_path),
+            patch.dict(sys.modules, {"boto3": fake_boto3}),
+        ):
+            det._download_models_from_s3()
+
+        assert (tmp_path / "xgb_classifier.joblib").read_text() == "old"
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_log_inference_cycle_inside_run_with_latency(self):
+        """ML-27/28: rows_processed etc. are logged inside start_run, and
+        the SageMaker cross-check latency is recorded as a metric."""
+        import backend.src.anomaly_detection.ml.ml_detector as md
+
+        det = self._det()
+        det._mlflow_available = True
+        det._loaded = True
+        det.sm_crosscheck = {"ok": True, "latency_ms": 12.5}
+
+        with patch.object(md, "mlflow") as mock_mlflow:
+            det._log_inference_cycle([{}] * 3, set(), [], 2)
+
+        seq = [str(c) for c in mock_mlflow.mock_calls]
+        start_idx = next(i for i, c in enumerate(seq) if "start_run" in c)
+        rows_idx = next(i for i, c in enumerate(seq) if "rows_processed" in c)
+        assert rows_idx > start_idx
+        mock_mlflow.log_metric.assert_any_call("sm_crosscheck_latency_ms", 12.5)
+        mock_mlflow.log_metric.assert_any_call("rows_processed", 3)
 
     def test_attribution_branches(self):
         det = self._det()

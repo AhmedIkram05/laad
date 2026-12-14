@@ -293,7 +293,10 @@ class TestLoadModels:
         ):
             MLAnomalyDetector()
 
-        assert METADATA_FILENAME in downloaded
+        # ML-18: downloads land in .tmp siblings, then replace finals.
+        assert METADATA_FILENAME + ".tmp" in downloaded
+        assert (tmp_path / METADATA_FILENAME).exists()
+        assert not (tmp_path / (METADATA_FILENAME + ".tmp")).exists()
 
     def test_s3_download_refreshes_existing_files(self, tmp_path, monkeypatch):
         import sys
@@ -334,7 +337,12 @@ class TestLoadModels:
         ):
             MLAnomalyDetector()
 
-        assert sorted(downloaded) == sorted(required)
+        # ML-18: every required file downloads to <name>.tmp and is then
+        # atomically replaced over the live artifact.
+        assert sorted(downloaded) == sorted(name + ".tmp" for name in required)
+        for name in required:
+            assert (tmp_path / name).exists()
+            assert not (tmp_path / (name + ".tmp")).exists()
 
     def test_missing_feature_count_returns_false(self, tmp_path):
         import json
@@ -469,6 +477,14 @@ class TestQueryWindow:
 
         assert len(rows) == 1
         assert rows[0]["source"] == "ATM_APP"
+        # ML-23: query is upper-bounded and capped
+        sql, params = (
+            mock_cur.execute.call_args.args[0],
+            mock_cur.execute.call_args.args[1],
+        )
+        assert "timestamp <= %s" in sql
+        assert "LIMIT 10000" in sql
+        assert params == (window_start, window_end)
         assert isinstance(window_start, datetime)
         assert isinstance(window_end, datetime)
 

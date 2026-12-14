@@ -6060,17 +6060,17 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-15** `High` — A7 out-of-order detection is silently disabled for datetime timestamps (the production type)
 - [ ] **ML-16** `High` — SageMaker cross-check sends the wrong feature semantics, blocks the poll loop, and its prediction is discarded
 - [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
-- [ ] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
+- [x] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
 - [ ] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
 - [ ] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
 - [ ] **ML-21** `Medium` — Every successful training run is promoted to `champion` with no quality gate
 - [ ] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
-- [ ] **ML-23** `Medium` — `_query_window` has no upper time bound or `LIMIT`; fallback re-queries and discards the first result
+- [x] **ML-23** `Medium` — `_query_window` has no upper time bound or `LIMIT`; fallback re-queries and discards the first result
 - [x] **ML-24** `Medium` — `detected_at` is persistence time, not the incident/window time
 - [ ] **ML-25** `Medium` — `eval_external` crashes on an unseen label and does not validate feature compatibility
 - [x] **ML-26** `Medium` — `getattr(scaler, "n_features_in_", n_expected)` lets a scaler without the attribute bypass validation
-- [ ] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
-- [ ] **ML-28** `Medium` — Per-cycle INFO logs from the SageMaker path; no inference latency/score metrics
+- [x] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
+- [x] **ML-28** `Medium` — Per-cycle INFO logs from the SageMaker path; no inference latency/score metrics
 - [ ] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
 - [ ] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
 - [x] **ML-31** `Medium` — Pub/Sub helper can fail on non-JSON-serialisable payloads and is not atomic
