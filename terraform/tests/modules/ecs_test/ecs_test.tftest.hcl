@@ -205,14 +205,10 @@ run "test_ecs_variable_overrides" {
     error_message = "environment must be overridable"
   }
   assert {
-    condition     = var.allow_open_registration == true
-    error_message = "allow_open_registration must default to true (FE-10: public /signup route must work)"
-  }
-  assert {
     condition = contains(
-      [for e in jsondecode(aws_ecs_task_definition.api.container_definitions)[0].environment : e if e.name == "ALLOW_OPEN_REGISTRATION"],
+      [for e in jsondecode(module.ecs.aws_ecs_task_definition.api.container_definitions)[0].environment : e if e.name == "ALLOW_OPEN_REGISTRATION"],
       { name = "ALLOW_OPEN_REGISTRATION", value = "true" }
     )
-    error_message = "api container must receive ALLOW_OPEN_REGISTRATION=true by default"
+    error_message = "api container must receive ALLOW_OPEN_REGISTRATION=true by default (FE-10)"
   }
 }
