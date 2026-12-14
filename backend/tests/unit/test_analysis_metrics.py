@@ -125,3 +125,39 @@ class TestGetAnomalySummary:
         assert result["resolved"] == 40
         assert result["critical"] == 20
         assert "by_type" in result
+
+    def test_filters_threaded_into_all_summary_queries(self):
+        """API-17: anomaly_type/severity/is_active must reach every
+        summary query (counts, by_type, trend) via params."""
+        from unittest.mock import MagicMock, patch
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.return_value = {
+            "total": 1,
+            "active": 1,
+            "resolved": 0,
+            "critical": 0,
+            "major": 0,
+            "high": 0,
+            "warning": 0,
+        }
+        mock_cursor.fetchall.side_effect = [[], []]
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+
+        with (
+            patch("backend.src.analysis.metrics.get_conn", return_value=mock_conn),
+            patch("backend.src.analysis.metrics.release_conn"),
+        ):
+            from backend.src.analysis.metrics import get_anomaly_summary
+
+            get_anomaly_summary(anomaly_type="A1", severity="critical", is_active=1)
+
+        calls = mock_cursor.execute.call_args_list
+        assert len(calls) == 3
+        for call in calls:
+            sql, params = call.args[0], call.args[1]
+            assert params == ["A1", "CRITICAL", 1]
+            assert "anomaly_type = %s" in sql
+            assert "UPPER(severity) = %s" in sql
+            assert "is_active = %s" in sql
