@@ -82,6 +82,8 @@ def _from_trace(trace: dict) -> TraceRecord:
         retries=trace.get("retries", 0),
         retry_trigger=trace.get("retry_trigger"),
         model_calls_truncated=trace.get("model_calls_truncated", False),
+        tokens_in=trace.get("tokens_in", 0) or 0,
+        tokens_out=trace.get("tokens_out", 0) or 0,
         provider=trace.get("provider"),
         cost_usd=trace.get("cost_usd"),
     )
