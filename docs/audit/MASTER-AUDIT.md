@@ -6105,7 +6105,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
 - [ ] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app
 - [x] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
-- [ ] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
+- [x] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
 - [ ] **FE-16** `Medium` — Analytics poll runs 4 requests every 5s (including static metric list) and has a stale-closure dependency
 - [x] **FE-17** `Medium` — Changing sort/entity/type/severity/detector does not reset pagination
 - [x] **FE-18** `Medium` — Severity filter cannot select `LOW`
@@ -6118,7 +6118,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-25** `Medium` — RAG query cannot be cancelled; state updates after navigation
 - [ ] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
 - [ ] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
-- [ ] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
+- [x] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
 - [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
 - [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers
 - [ ] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports

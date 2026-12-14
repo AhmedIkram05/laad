@@ -65,6 +65,25 @@ describe("AuthProvider actions", () => {
     );
   });
 
+  it("logout clears persisted RAG chat state (FE-15)", async () => {
+    window.localStorage.setItem("rag_messages", JSON.stringify([{ role: "user", content: "secret" }]));
+    window.localStorage.setItem("rag_input", JSON.stringify("draft"));
+    window.localStorage.setItem("rag_active_tab", JSON.stringify("history"));
+    let captured;
+    render(
+      <AuthProvider>
+        <Consumer onAuth={(a) => { captured = a; }} />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("admin"));
+
+    await act(async () => { await captured.logout(); });
+
+    expect(window.localStorage.getItem("rag_messages")).toBeNull();
+    expect(window.localStorage.getItem("rag_input")).toBeNull();
+    expect(window.localStorage.getItem("rag_active_tab")).toBeNull();
+  });
+
   it("logout does not clear session when the server call fails", async () => {
     global.fetch = vi.fn().mockImplementation((url) => {
       if (String(url).includes("/auth/me")) {
