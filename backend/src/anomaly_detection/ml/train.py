@@ -60,7 +60,9 @@ from backend.src.anomaly_detection.ml.feature_engineering import (
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 log = logging.getLogger(__name__)
 
-ARTIFACT_DIR = Path(__file__).parent / "artifacts"
+ARTIFACT_DIR = Path(
+    os.getenv("MODEL_ARTIFACT_DIR") or Path(__file__).parent / "artifacts"
+)
 TRAINING_DATA = Path(os.getenv("TRAINING_DATA_PATH", "/app/data/training_data.json"))
 # Window/step come from the same config inference uses (window_config.py).
 from backend.src.anomaly_detection.ml.window_config import (  # noqa: E402
@@ -838,12 +840,37 @@ def _register_champion_models(
     from mlflow.tracking import MlflowClient
 
     client = MlflowClient()
-    client.set_registered_model_alias(
-        XGB_MODEL_NAME, "champion", version=str(xgb_reg.version)
-    )
-    client.set_registered_model_alias(
-        IF_MODEL_NAME, "champion", version=str(if_reg.version)
-    )
+
+    def _champion_metric(model_name: str, metric: str) -> float | None:
+        """Comparable metric of the current champion alias, or None when
+        there is no champion / no recorded metric (ML-21)."""
+        try:
+            champ = client.get_model_version_by_alias(model_name, "champion")
+            run = client.get_run(champ.run_id)
+            val = run.data.metrics.get(metric)
+            return float(val) if val is not None else None
+        except Exception as exc:  # no alias yet, registry unavailable, ...
+            log.info("No comparable champion metric for %s (%s)", model_name, exc)
+            return None
+
+    def _promote(model_name: str, version, new_val, metric: str) -> None:
+        """Move the champion alias only when the new model is at least as
+        good as the incumbent on the comparable metric (ML-21). A missing
+        incumbent metric (first champion) always promotes."""
+        champ_val = _champion_metric(model_name, metric)
+        if new_val is not None and champ_val is not None and new_val <= champ_val:
+            log.warning(
+                "Keeping %s champion: new %s=%s does not beat incumbent %s",
+                model_name,
+                metric,
+                new_val,
+                champ_val,
+            )
+            return
+        client.set_registered_model_alias(model_name, "champion", version=str(version))
+
+    _promote(XGB_MODEL_NAME, xgb_reg.version, temporal_f1, "xgb_temporal_macro_f1")
+    _promote(IF_MODEL_NAME, if_reg.version, if_precision, "if_anomaly_precision")
 
     temporal_txt = (
         f", temporal macro-F1={temporal_f1:.3f}" if temporal_f1 is not None else ""

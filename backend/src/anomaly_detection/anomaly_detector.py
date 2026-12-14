@@ -268,7 +268,7 @@ def a2_detection(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 pass
 
     for atm_id, st in checklist.items():
-        if st["empty"] >= 1 and (
+        if st["empty"] >= 2 and (
             st["kafka_oos"] or (st["kafka_dispense_error"] and st["kafka_trtps_zero"])
         ):
             anomalies.append(

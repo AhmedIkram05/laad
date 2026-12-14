@@ -58,7 +58,9 @@ from backend.src.analytics.analytics_router import increment_anomaly_counter
 
 log = logging.getLogger(__name__)
 
-ARTIFACT_DIR = Path(__file__).parent / "artifacts"
+ARTIFACT_DIR = Path(
+    os.getenv("MODEL_ARTIFACT_DIR") or Path(__file__).parent / "artifacts"
+)
 CONFIDENCE_THRESHOLD = 0.70
 UNKNOWN_ANOMALY_THRESHOLD = float(os.getenv("ML_UNKNOWN_THRESHOLD", "-0.75"))
 WARMUP_SKIP_CYCLES = int(os.getenv("ML_WARMUP_CYCLES", "20"))

@@ -175,7 +175,10 @@ class TestA2Detection:
         assert anomalies[0]["atm_id"] == "ATM-A2"
         assert anomalies[0]["sources_involved"] == ["HARDWARE", "KAFKA"]
 
-    def test_requires_at_least_one_empty_cassette(self):
+    def test_requires_at_least_two_empty_cassettes(self):
+        # ML-34: guide + docstring require >=2 CASSETTE_EMPTY (both
+        # cassettes); a single empty plus transient Kafka OOS must not
+        # dispatch a replenishment crew.
         data = [
             {
                 "source": "HARDWARE",
@@ -191,7 +194,7 @@ class TestA2Detection:
             },
         ]
         anomalies = a2_detection(data)
-        assert len(anomalies) == 1
+        assert len(anomalies) == 0
 
 
 class TestA3Detection:
