@@ -120,15 +120,16 @@ describe("Analytics interval refresh (FE-16)", () => {
 
   it("does not refetch the static metrics list on interval refresh", async () => {
     vi.useFakeTimers();
-    globalThis.fetch = vi.fn().mockImplementation((url) =>
-      Promise.resolve(
-        okJson(
-          String(url).includes("/api/insights/metrics/list")
-            ? { metrics: [] }
-            : { time_series: [], events_by_source: {}, anomaly_types: {} }
-        )
-      )
-    );
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/api/insights/metrics/list")) {
+        return Promise.resolve(okJson({ metrics: [] }));
+      }
+      if (u.includes("/api/insights/stats/realtime")) {
+        return Promise.resolve({ ok: false, status: 500 });
+      }
+      return Promise.resolve(okJson({ time_series: [] }));
+    });
 
     await renderAnalytics();
     await act(async () => {

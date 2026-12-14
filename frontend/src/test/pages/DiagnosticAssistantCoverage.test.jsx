@@ -315,37 +315,41 @@ describe("DiagnosticAssistant - extended coverage", () => {
 
   // ─── example query buttons ────────────────────────────
 
-  it("clicking example query button sets input text", async () => {
+  it("clicking example query button submits the query (FE-22)", async () => {
     const setInput = vi.fn();
+    const submitQuery = vi.fn();
 
     mockFetch(() =>
       Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
     );
 
-    await renderComponent({ setInput });
+    await renderComponent({ setInput, submitQuery });
 
     const button = screen.getByText("What does anomaly type A1 mean?");
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(setInput).toHaveBeenCalledWith("What does anomaly type A1 mean?");
+      expect(submitQuery).toHaveBeenCalledWith("What does anomaly type A1 mean?");
     });
+    expect(setInput).not.toHaveBeenCalledWith("What does anomaly type A1 mean?");
   });
 
-  it("clicking second example query button sets input text", async () => {
+  it("clicking second example query button submits the query (FE-22)", async () => {
     const setInput = vi.fn();
+    const submitQuery = vi.fn();
 
     mockFetch(() =>
       Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
     );
 
-    await renderComponent({ setInput });
+    await renderComponent({ setInput, submitQuery });
 
     fireEvent.click(screen.getByText("How do I fix a cash cassette empty error?"));
 
     await waitFor(() => {
-      expect(setInput).toHaveBeenCalledWith("How do I fix a cash cassette empty error?");
+      expect(submitQuery).toHaveBeenCalledWith("How do I fix a cash cassette empty error?");
     });
+    expect(setInput).not.toHaveBeenCalledWith("How do I fix a cash cassette empty error?");
   });
 
   // ─── ConfidenceBadge variants ─────────────────────────
