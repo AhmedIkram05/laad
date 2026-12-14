@@ -183,7 +183,7 @@ LOCK_KEY = "lock:anomaly_detection"
 # TTL must never go non-positive (Redis raises on ex<=0) and must not expire
 # mid-sweep, which previously let a second consumer start while the first
 # still ran. Ownership-checked release (below) makes a longer TTL safe.
-LOCK_TIMEOUT_S = max(ANOMALY_INTERVAL_S, 5)
+LOCK_TIMEOUT_S = max(ANOMALY_INTERVAL_S * 4, 20)
 
 _RELEASE_LOCK_LUA = """
 if redis.call('get', KEYS[1]) == ARGV[1] then

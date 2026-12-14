@@ -6009,10 +6009,10 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
 - [ ] **KAF-17** `Medium` — A crash between flush and commit duplicates the batch; the sink has no idempotency key
 - [ ] **KAF-18** `Medium` — Dedup key namespace, type coercion, TTL and fallback weaknesses
-- [ ] **KAF-19** `Medium` — Detection lock TTL equals the trigger interval and can expire mid-sweep
+- [x] **KAF-19** `Medium` — Detection lock TTL equals the trigger interval and can expire mid-sweep
 - [x] **KAF-20** `Medium` — `consumer.commit()` is unguarded; a rebalance raises and terminates the consumer
 - [x] **KAF-21** `Medium` — Producer singleton creation is not thread-safe
-- [ ] **KAF-22** `Medium` — Live-loop shutdown never flushes/closes the producer
+- [x] **KAF-22** `Medium` — Live-loop shutdown never flushes/closes the producer
 - [ ] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
 - [x] **KAF-24** `Medium` — The "exponential" backoff never grows
 - [ ] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
@@ -6020,7 +6020,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
 - [ ] **KAF-28** `Medium` — CSV parsers silently shift columns on unquoted commas
 - [ ] **KAF-29** `Medium` — NaN/inf accepted as metric values
-- [ ] **KAF-30** `Medium` — `ingestion_errors.raw_input` is unbounded
+- [x] **KAF-30** `Medium` — `ingestion_errors.raw_input` is unbounded
 - [ ] **KAF-31** `Medium` — Unbounded payload text is embedded into Chroma/RAG context
 - [ ] **KAF-32** `Medium` — Anomaly sync state does N+1 Redis calls and grows without bound
 - [ ] **KAF-33** `Medium` — Health endpoint reports healthy regardless of pipeline state

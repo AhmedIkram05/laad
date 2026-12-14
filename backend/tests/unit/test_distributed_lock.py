@@ -115,5 +115,5 @@ class TestDistributedLock:
 
         call_args = mock_client.set.call_args
         assert call_args[1]["ex"] == LOCK_TIMEOUT_S
-        assert LOCK_TIMEOUT_S >= ANOMALY_INTERVAL_S
+        assert LOCK_TIMEOUT_S >= ANOMALY_INTERVAL_S * 4
         assert LOCK_TIMEOUT_S > 0
