@@ -233,17 +233,20 @@ function Analytics() {
             `/api/insights/metrics?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${selectedMetricSources.join(",")}`,
             { credentials: "include", signal: controller.signal }
           ),
-          fetch("/api/insights/metrics/list", { credentials: "include", signal: controller.signal }),
+          // Static list: only needed on the initial load, not every 5s tick (FE-16).
+          isIntervalRefresh
+            ? Promise.resolve(null)
+            : fetch("/api/insights/metrics/list", { credentials: "include", signal: controller.signal }),
         ]);
 
         if (ignore) return;
 
-        if ([realtimeRes, eventsRes, metricsRes, metricsListRes].some((res) => res.status === 401)) {
+        if ([realtimeRes, eventsRes, metricsRes, metricsListRes].some((res) => res?.status === 401)) {
           notifyAuthExpired();
         }
 
         // Reset the once-per-outage toast gate only on a fully clean cycle.
-        if (realtimeRes.ok && eventsRes.ok && metricsRes.ok && metricsListRes.ok) {
+        if (realtimeRes.ok && eventsRes.ok && metricsRes.ok && (!metricsListRes || metricsListRes.ok)) {
           errorToasted = false;
         }
 
@@ -269,7 +272,7 @@ function Analytics() {
         setLoadingEvents(false);
         setLoadingMetrics(false);
 
-        if (metricsListRes.ok) {
+        if (metricsListRes?.ok) {
           const data = await metricsListRes.json();
           setAvailableMetrics(data.metrics || []);
           if (data.metrics?.length > 0 && selectedMetrics.length === 0) {

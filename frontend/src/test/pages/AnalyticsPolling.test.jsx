@@ -6,6 +6,35 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
+// Stub Chart.js: jsdom has no canvas; real chart creation crashes under
+// fake-timer advances in the FE-16 interval test (same mocks as
+// AnalyticsCoverage.test.jsx).
+vi.mock("chart.js", () => ({
+  Chart: { register: vi.fn() },
+  CategoryScale: {},
+  LinearScale: {},
+  PointElement: {},
+  LineElement: {},
+  BarElement: {},
+  ArcElement: {},
+  Title: {},
+  Tooltip: {},
+  Legend: {},
+  Filler: {},
+}));
+
+vi.mock("react-chartjs-2", () => {
+  const React = require("react");
+  return {
+    Bar: ({ data }) =>
+      React.createElement("div", { "data-testid": "bar-chart" }, JSON.stringify(data)),
+    Line: ({ data }) =>
+      React.createElement("div", { "data-testid": "line-chart" }, JSON.stringify(data)),
+    Doughnut: ({ data }) =>
+      React.createElement("div", { "data-testid": "doughnut-chart" }, JSON.stringify(data)),
+  };
+});
+
 const ENDPOINTS = [
   "/api/insights/stats/realtime",
   "/api/insights/events",
@@ -110,5 +139,45 @@ describe("Analytics polling hardening (#16)", () => {
     await waitFor(() => {
       expect(screen.getByText("No anomalies detected in this period")).toBeDefined();
     });
+  });
+});
+
+describe("Analytics interval refresh (FE-16)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does not refetch the static metrics list on interval refresh", async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/api/insights/metrics/list")) {
+        return Promise.resolve(okJson({ metrics: [] }));
+      }
+      if (u.includes("/api/insights/stats/realtime")) {
+        return Promise.resolve({ ok: false, status: 500 });
+      }
+      return Promise.resolve(okJson({ time_series: [] }));
+    });
+
+    await renderAnalytics();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const listCalls = () =>
+      globalThis.fetch.mock.calls.filter((c) =>
+        String(c[0]).includes("/api/insights/metrics/list")
+      ).length;
+    expect(listCalls()).toBe(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    // Tick refetches realtime/events/metrics only — not the static list.
+    expect(listCalls()).toBe(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(7);
   });
 });

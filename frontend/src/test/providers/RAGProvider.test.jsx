@@ -110,3 +110,37 @@ describe("RAGProvider", () => {
     });
   });
 });
+
+describe("RAGProvider query cancellation (FE-25)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it("aborts the in-flight request signal on unmount", async () => {
+    const signals = [];
+    global.fetch = vi.fn((_url, opts) => {
+      signals.push(opts?.signal);
+      return new Promise(() => {});
+    });
+
+    const { RAGProvider } = await import("../../providers/RAGProvider");
+    const { unmount } = render(
+      <RAGProvider>
+        <TestConsumer />
+      </RAGProvider>
+    );
+
+    await act(async () => {
+      screen.getByTestId("submitQuery").click();
+    });
+
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals[0]).toBeDefined();
+    expect(signals[0].aborted).toBe(false);
+
+    unmount();
+
+    expect(signals[0].aborted).toBe(true);
+  });
+});
