@@ -134,6 +134,12 @@ variable "cors_origins" {
   default     = "http://localhost:5173,https://d123.cloudfront.net"
 }
 
+variable "allow_open_registration" {
+  description = "Public self-service signup (FE-10): true = POST /auth/register is open (matches the frontend /signup route); false = admin-session required."
+  type        = bool
+  default     = true
+}
+
 variable "alb_certificate_arn" {
   description = "ARN of an ACM certificate for the ALB HTTPS:443 listener. When empty, no HTTPS listener is created (ALB remains HTTP-only)."
   type        = string

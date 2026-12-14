@@ -207,6 +207,10 @@ services:
       # Required: compose refuses to start without a real secret. Generate
       # one with: python -c "import secrets; print(secrets.token_hex(32))"
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set (see .env.example)}
+      # Public self-service signup (FE-10): the frontend ships a /signup
+      # route, so registration is open by default; set false to make
+      # POST /auth/register admin-only.
+      - ALLOW_OPEN_REGISTRATION=${ALLOW_OPEN_REGISTRATION:-true}
       # Bootstrap admin password; required on a fresh database (>=12 bytes).
       - ADMIN_BOOTSTRAP_USERNAME=${ADMIN_BOOTSTRAP_USERNAME:-admin}
       - ADMIN_BOOTSTRAP_PASSWORD=${ADMIN_BOOTSTRAP_PASSWORD:-}

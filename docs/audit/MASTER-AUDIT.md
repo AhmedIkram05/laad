@@ -6100,7 +6100,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **FE-07** `High` — Anomaly detail cannot resolve completed anomalies (fetches with `is_active=1`)
 - [x] **FE-08** `High` — Mobile layout is unusable: fixed 240px sidebar plus `ml-60` on a 390px viewport
 - [x] **FE-09** `High` — No error boundary; corrupt sidebar preference crashes the whole app
-- [ ] **FE-10** `High` — Public Signup page is non-functional in the default deployment
+- [x] **FE-10** `High` — Public Signup page is non-functional in the default deployment
 - [x] **FE-11** `High` — nginx's 60s proxy timeout is shorter than the 90s RAG client timeout
 - [x] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
 - [x] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app

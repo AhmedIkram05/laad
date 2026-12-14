@@ -15,3 +15,8 @@ sagemaker_model_data_url = "s3://laad-mlflow-artifacts/sagemaker-models/1/model.
 # CORS origins for the backend (INF-10): comma-separated frontend
 # origin(s); the CloudFront domain is known only after first apply.
 # cors_origins = "https://<dist-id>.cloudfront.net"
+
+# Public self-service signup (FE-10): true (default) keeps POST
+# /auth/register open to match the frontend /signup page; set false
+# to require an admin session for creating accounts.
+# allow_open_registration = false

@@ -178,6 +178,7 @@ resource "aws_ecs_task_definition" "api" {
         { name = "POSTGRES_DB", value = var.rds_db_name },
         { name = "POSTGRES_USER", value = "laad_admin" },
         { name = "CORS_ORIGINS", value = var.cors_origins },
+        { name = "ALLOW_OPEN_REGISTRATION", value = tostring(var.allow_open_registration) },
         { name = "AWS_REGION", value = var.aws_region },
         { name = "REDIS_HOST", value = "redis.laad.internal" },
         { name = "REDIS_PORT", value = "6379" },
@@ -403,7 +404,7 @@ resource "aws_ecs_task_definition" "chromadb" {
 
       mountPoints = [
         {
-          source_volume = "chromadb-data"
+          source_volume  = "chromadb-data"
           container_path = "/chroma/chroma-data"
           read_only      = false
         }
@@ -422,8 +423,8 @@ resource "aws_ecs_task_definition" "chromadb" {
   volume {
     name = "chromadb-data"
     efs_volume_configuration {
-      file_system_id      = aws_efs_file_system.chromadb.id
-      transit_encryption  = "ENABLED"
+      file_system_id     = aws_efs_file_system.chromadb.id
+      transit_encryption = "ENABLED"
       authorization_config {
         access_point_id = aws_efs_access_point.chromadb.id
       }
@@ -445,7 +446,7 @@ resource "aws_ecs_task_definition" "chromadb" {
 # ---------------------------------------------------------------------------
 
 resource "aws_efs_file_system" "chromadb" {
-  creation_token = "laad-chromadb"
+  creation_token   = "laad-chromadb"
   performance_mode = "generalPurpose"
   throughput_mode  = "elastic"
   encrypted        = true
@@ -572,12 +573,12 @@ resource "aws_lb_listener" "main" {
 # ---------------------------------------------------------------------------
 
 resource "aws_lb_listener" "https" {
-  count               = local.https_enabled ? 1 : 0
-  load_balancer_arn   = aws_lb.main.arn
-  port                = 443
-  protocol            = "HTTPS"
-  ssl_policy          = "ELBSecurityPolicy-2016-08"
-  certificate_arn     = var.alb_certificate_arn
+  count             = local.https_enabled ? 1 : 0
+  load_balancer_arn = aws_lb.main.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-2016-08"
+  certificate_arn   = var.alb_certificate_arn
 
   default_action {
     type             = "forward"

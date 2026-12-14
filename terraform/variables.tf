@@ -71,3 +71,9 @@ variable "cors_origins" {
   type        = string
   default     = ""
 }
+
+variable "allow_open_registration" {
+  description = "Public self-service signup (FE-10): true = POST /auth/register open (matches frontend /signup); false = admin-only. Wired to the ecs module; set false in tfvars to lock registration down."
+  type        = bool
+  default     = true
+}
