@@ -29,3 +29,8 @@ output "target_group_arn" {
   description = "ARN of the API target group"
   value       = aws_lb_target_group.api.arn
 }
+
+output "api_container_definitions" {
+  description = "Container definitions JSON of the api task (asserted in ecs_test)"
+  value       = aws_ecs_task_definition.api.container_definitions
+}

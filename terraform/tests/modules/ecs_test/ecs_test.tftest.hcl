@@ -76,8 +76,8 @@ mock_provider "aws" {
   }
   mock_resource "aws_efs_file_system" {
     defaults = {
-      id   = "fs-12345678"
-      arn  = "arn:aws:elasticfilesystem:eu-west-2:123456789012:file-system/fs-12345678"
+      id  = "fs-12345678"
+      arn = "arn:aws:elasticfilesystem:eu-west-2:123456789012:file-system/fs-12345678"
     }
   }
   mock_resource "aws_efs_mount_target" {
@@ -87,8 +87,8 @@ mock_provider "aws" {
   }
   mock_resource "aws_efs_access_point" {
     defaults = {
-      id   = "fsap-12345678"
-      arn  = "arn:aws:elasticfilesystem:eu-west-2:123456789012:access-point/fsap-12345678"
+      id  = "fsap-12345678"
+      arn = "arn:aws:elasticfilesystem:eu-west-2:123456789012:access-point/fsap-12345678"
     }
   }
 }
@@ -203,5 +203,12 @@ run "test_ecs_variable_overrides" {
   assert {
     condition     = var.environment == "staging"
     error_message = "environment must be overridable"
+  }
+  assert {
+    condition = contains(
+      [for e in jsondecode(module.ecs.api_container_definitions)[0].environment : e if e.name == "ALLOW_OPEN_REGISTRATION"],
+      { name = "ALLOW_OPEN_REGISTRATION", value = "true" }
+    )
+    error_message = "api container must receive ALLOW_OPEN_REGISTRATION=true by default (FE-10)"
   }
 }

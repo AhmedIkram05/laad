@@ -91,6 +91,7 @@ module "ecs" {
   redis_password_secret_arn  = module.secrets.redis_secret_arn
   aws_region                 = var.aws_region
   cors_origins               = var.cors_origins
+  allow_open_registration    = var.allow_open_registration
 }
 
 # Batch 2a: Frontend infra module (S3 + CloudFront)
