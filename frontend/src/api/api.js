@@ -35,7 +35,7 @@ const DEFAULT_TIMEOUT_MS = 15000;
 // CloudFront caps origin reads at 60s, so abort before the infrastructure does.
 const RAG_TIMEOUT_MS = 55000;
 
-const request = async (endpoint, options = {}) => {
+export const request = async (endpoint, options = {}) => {
     const requestEpoch = authEpoch;
     const { headers: optionHeaders, timeoutMs, signal: externalSignal, ...restOptions } = options;
     const controller = new AbortController();
@@ -139,12 +139,12 @@ export const fetchEntities = () =>
     request("/api/analytics/entities");
 
 // Fetches one anomaly by id (detail page must resolve the exact record)
-export const fetchAnomalyById = (id) =>
-    request(`/api/anomalies/${id}`);
+export const fetchAnomalyById = (id, signal = null) =>
+    request(`/api/anomalies/${id}`, signal ? { signal } : undefined);
 
 // Fetches analysis data for a specific anomaly
-export const fetchDetailedAnalysis = (anomaly_type) =>
-    request(`/api/analysis/detailed?Anomaly=${anomaly_type}`);
+export const fetchDetailedAnalysis = (anomaly_type, signal = null) =>
+    request(`/api/analysis/detailed?Anomaly=${anomaly_type}`, signal ? { signal } : undefined);
 
 // Toggles the "Starred" state of an anomaly
 export const toggleStar = (id) =>
