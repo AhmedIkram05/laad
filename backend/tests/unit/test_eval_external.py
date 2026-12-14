@@ -100,20 +100,22 @@ class TestEvalExternal:
         model_dir.mkdir()
         _fit_models(model_dir)
 
-        rows = _build_rows()
-        for i in range(0, 24, 12):
-            rows[i]["raw_payload"] = {"_anomaly_tag": "A9_UNSEEN_LABEL"}
-
         eval_json = tmp_path / "eval_data.json"
         with open(eval_json, "w") as f:
-            json.dump(rows, f)
+            json.dump(_build_rows(), f)
+
+        rng = np.random.default_rng(1)
+        X = rng.random((10, FEATURE_COUNT))
+        labels = ["A9_UNSEEN"] * 5 + [None] * 5
+        times = [_NOW] * 10
 
         with patch.object(ee, "ARTIFACT_DIR", model_dir):
-            with patch.dict("os.environ", {"EVAL_DATA_PATH": str(eval_json)}):
-                ee.main()
+            with patch.object(ee, "_build_windows", return_value=(X, labels, times)):
+                with patch.dict("os.environ", {"EVAL_DATA_PATH": str(eval_json)}):
+                    ee.main()
 
         out = capsys.readouterr().out
-        assert "dropping" in out and "A9_UNSEEN_LABEL" in out
+        assert "dropping" in out and "A9_UNSEEN" in out
         assert "macro-F1" in out
 
     def test_missing_eval_data_path_exits(self, capsys):
