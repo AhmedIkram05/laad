@@ -459,7 +459,8 @@ class TestRealtimeStats:
             [f"stats:anomaly:type:{hour}", "stats:anomaly:type:bogus"],
         ]
         redis.mget.return_value = ["4", "1"]
-        redis.zrange.side_effect = [[("A1", 2.0)], []]
+        # Bogus bucket filtered before the pipeline; one fresh key queued.
+        redis.pipeline.return_value.execute.return_value = [[("A1", 2.0)]]
         atms_conn = self._db()
         with (
             patch.object(analytics_router, "get_redis_client", return_value=redis),
@@ -550,7 +551,8 @@ class TestRealtimeStats:
             [f"stats:anomaly:type:{hour}", "stats:anomaly:type:2020-01-01T00"],
         ]
         redis.mget.return_value = ["4", "99"]
-        redis.zrange.side_effect = [[("A1", 2.0)], [("A9", 9.0)]]
+        # Stale bucket filtered before the pipeline; one fresh key queued.
+        redis.pipeline.return_value.execute.return_value = [[("A1", 2.0)]]
         atms_conn = self._db()
         with (
             patch.object(analytics_router, "get_redis_client", return_value=redis),
