@@ -62,6 +62,10 @@ run "test_iam_outputs_apply" {
     error_message = "IAM module: github_actions_role_arn output must be present"
   }
   assert {
+    condition     = can(module.iam.github_actions_deploy_role_arn)
+    error_message = "IAM module: github_actions_deploy_role_arn output must be present (INF-02 apply/plan role split)"
+  }
+  assert {
     condition     = can(module.iam.ecs_execution_role_arn)
     error_message = "IAM module: ecs_execution_role_arn output must be present"
   }

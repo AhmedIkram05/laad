@@ -79,7 +79,7 @@ data "aws_iam_policy_document" "github_actions_ecr" {
 
 resource "aws_iam_role_policy" "github_actions_ecr" {
   name   = "${var.project_name}-github-ecr"
-  role   = aws_iam_role.github_actions.id
+  role   = aws_iam_role.github_actions_deploy.id
   policy = data.aws_iam_policy_document.github_actions_ecr.json
 }
 
@@ -119,7 +119,7 @@ data "aws_iam_policy_document" "github_actions_ecs" {
 
 resource "aws_iam_role_policy" "github_actions_ecs" {
   name   = "${var.project_name}-github-ecs"
-  role   = aws_iam_role.github_actions.id
+  role   = aws_iam_role.github_actions_deploy.id
   policy = data.aws_iam_policy_document.github_actions_ecs.json
 }
 
@@ -152,7 +152,7 @@ data "aws_iam_policy_document" "github_actions_s3" {
 
 resource "aws_iam_role_policy" "github_actions_s3" {
   name   = "${var.project_name}-github-s3"
-  role   = aws_iam_role.github_actions.id
+  role   = aws_iam_role.github_actions_deploy.id
   policy = data.aws_iam_policy_document.github_actions_s3.json
 }
 
@@ -174,7 +174,7 @@ data "aws_iam_policy_document" "github_actions_cloudfront" {
 
 resource "aws_iam_role_policy" "github_actions_cloudfront" {
   name   = "${var.project_name}-github-cloudfront"
-  role   = aws_iam_role.github_actions.id
+  role   = aws_iam_role.github_actions_deploy.id
   policy = data.aws_iam_policy_document.github_actions_cloudfront.json
 }
 
@@ -191,12 +191,9 @@ data "aws_iam_policy_document" "github_actions_terraform_readonly" {
     actions = [
       # EC2 — wildcard: Terraform reads many instance/bucket/network attributes
       "ec2:Describe*",
-      # StopInstances/StartInstances/ModifyInstanceAttribute needed for Terraform
-      # to update user_data on existing EC2 instances (e.g. Kafka) by stopping,
-      # modifying user data attribute, then starting.
-      "ec2:ModifyInstanceAttribute",
-      "ec2:StartInstances",
-      "ec2:StopInstances",
+      # NOTE (INF-02): no EC2 write actions here. Stop/Start/ModifyInstanceAttribute
+      # (needed by apply to rewrite Kafka user_data) live in
+      # github_actions_deploy_ec2 on the separate deploy role below.
       # ECR
       "ecr:BatchGetImage",
       "ecr:DescribeRepositories",
@@ -565,8 +562,57 @@ data "aws_iam_policy_document" "github_actions_tfstate" {
 
 resource "aws_iam_role_policy" "github_actions_tfstate" {
   name   = "${var.project_name}-github-tfstate"
+  role   = aws_iam_role.github_actions_deploy.id
+  policy = data.aws_iam_policy_document.github_actions_tfstate.json
+}
+
+# The plan (read-only) role also needs state read + lock access to run
+# `terraform plan`; it gets the same tfstate doc, nothing writable beyond
+# the lock/state objects themselves.
+resource "aws_iam_role_policy" "github_actions_tfstate_readonly" {
+  name   = "${var.project_name}-github-tfstate-plan"
   role   = aws_iam_role.github_actions.id
   policy = data.aws_iam_policy_document.github_actions_tfstate.json
+}
+
+# ---------------------------------------------------------------------------
+# Role 1b: GitHub Actions deploy (apply) subclass. Split from the plan role
+# (INF-02) so PR/plan credentials can never mutate infrastructure: this
+# role carries every write policy the old single role had, plus EC2
+# instance lifecycle for user_data updates. The apply job assumes it via
+# the AWS_DEPLOY_ROLE_ARN secret; the plan job keeps AWS_ROLE_ARN.
+# ---------------------------------------------------------------------------
+
+resource "aws_iam_role" "github_actions_deploy" {
+  name               = "${var.project_name}-github-actions-deploy-role"
+  description        = "IAM role assumed by the Terraform apply job only (INF-02 split from the read-only plan role)"
+  assume_role_policy = data.aws_iam_policy_document.github_actions_assume.json
+
+  tags = {
+    Name        = "${var.project_name}-github-actions-deploy-role"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+data "aws_iam_policy_document" "github_actions_deploy_ec2" {
+  statement {
+    effect = "Allow"
+    actions = [
+      # Required by apply to update user_data on existing EC2 instances
+      # (e.g. Kafka): stop, modify instance attribute, start.
+      "ec2:ModifyInstanceAttribute",
+      "ec2:StartInstances",
+      "ec2:StopInstances",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_deploy_ec2" {
+  name   = "${var.project_name}-github-deploy-ec2"
+  role   = aws_iam_role.github_actions_deploy.id
+  policy = data.aws_iam_policy_document.github_actions_deploy_ec2.json
 }
 
 # ---------------------------------------------------------------------------

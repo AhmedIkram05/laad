@@ -7,3 +7,7 @@ sagemaker_model_data_url = "s3://laad-mlflow-artifacts/sagemaker-models/1/model.
 # MLflow database provisioned outside this stack (empty = unset; fill post-deploy):
 # mlflow_db_host       = "<mlflow-rds-endpoint>"
 # mlflow_tracking_uri  = "http://<mlflow-host>:5000"
+
+# Budget/CloudWatch alarm notifications (INF-05): without this the
+# SNS topic has no subscribers and alarms deliver nowhere.
+# alert_email = "you@example.com"
