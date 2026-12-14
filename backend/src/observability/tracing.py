@@ -14,6 +14,7 @@ lives in docker-compose.
 
 from __future__ import annotations
 
+import atexit
 import logging
 import os
 
@@ -31,6 +32,18 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 _EXCLUDED_URLS = "health,readiness"
 
 _configured = False
+_provider: "TracerProvider | None" = None
+
+
+def _flush_tracing() -> None:
+    """Flush buffered spans at exit so the BatchSpanProcessor queue drains."""
+    if _provider is None:
+        return
+    try:
+        _provider.force_flush()
+        _provider.shutdown()
+    except Exception:
+        logging.getLogger(__name__).debug("tracing flush failed", exc_info=True)
 
 
 class TraceContextLogFilter(logging.Filter):
@@ -71,18 +84,19 @@ def setup_tracing(service_name: str, log_filter: bool = True) -> None:
     :func:`instrument_fastapi`, plus Redis, psycopg2, requests, and the
     GenAI/LLM hop.
     """
-    global _configured
+    global _configured, _provider
     if _configured:
         return
-    _configured = True
 
     resource = Resource.create(
         {"service.name": os.getenv("OTEL_SERVICE_NAME", service_name)}
     )
     provider = TracerProvider(resource=resource)
+    _provider = provider
     if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT"):
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     trace.set_tracer_provider(provider)
+    atexit.register(_flush_tracing)
 
     RedisInstrumentor().instrument()
     Psycopg2Instrumentor().instrument()
@@ -120,6 +134,10 @@ def setup_tracing(service_name: str, log_filter: bool = True) -> None:
 
     if log_filter:
         _install_log_filter()
+
+    # Set only after setup succeeded: a failed bootstrap must stay retryable
+    # on the next setup_tracing call instead of silently disabling tracing.
+    _configured = True
 
 
 def _install_log_filter() -> None:
