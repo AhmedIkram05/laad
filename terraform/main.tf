@@ -108,6 +108,7 @@ module "monitoring" {
 
   project_name = var.project_name
   environment  = var.environment
+  alert_email  = var.alert_email
 }
 
 # Batch 3: SageMaker module (gated by sagemaker_enabled — requires model upload first)

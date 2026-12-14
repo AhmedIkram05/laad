@@ -59,3 +59,9 @@ variable "mlflow_tracking_uri" {
   type        = string
   default     = ""
 }
+
+variable "alert_email" {
+  description = "Email subscribed to the budget-alerts SNS topic (INF-05). Empty = no subscription, alarms cannot deliver. Set in terraform.tfvars to enable alert delivery."
+  type        = string
+  default     = ""
+}
