@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { LogIn, CheckCircle } from "lucide-react";
@@ -14,7 +14,15 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { login } = useAuth();
+  const { login, user } = useAuth();
+
+  // Already signed in (e.g. navigated back to /login): go to the dashboard
+  // instead of showing a redundant login form (FE-28).
+  useEffect(() => {
+    if (user) {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [user, navigate]);
 
   const registered = searchParams.get("registered");
 
@@ -31,15 +39,25 @@ export default function Login() {
       });
 
       if (!res.ok) {
-        throw new Error("Invalid credentials");
+        const err = new Error("Invalid credentials");
+        err.status = res.status;
+        throw err;
       }
 
       const data = await res.json();
       login(data.access_token);
       toast.success("Welcome back!");
       navigate("/dashboard", { replace: true });
-    } catch {
-      toast.error("Login failed. Please check your credentials.");
+    } catch (err) {
+      if (err?.status === 429) {
+        toast.error("Too many attempts. Please wait a moment and try again.");
+      } else if (err?.status >= 500) {
+        toast.error("Server error. Please try again shortly.");
+      } else if (err?.status) {
+        toast.error("Invalid username or password.");
+      } else {
+        toast.error("Login failed. Please check your credentials.");
+      }
     } finally {
       setLoading(false);
     }
