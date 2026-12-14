@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
@@ -236,8 +237,33 @@ def test_get_current_user_requires_core_claims(claims):
     assert exc_info.value.detail == "Invalid token"
 
 
-def test_get_current_user_accepts_complete_token():
+@patch("backend.src.auth.auth_router._user_exists", return_value=True)
+def test_get_current_user_accepts_complete_token(mock_exists):
     token = auth_router.create_access_token("admin", "admin")
     payload = auth_router.get_current_user(token=token)
     assert payload["sub"] == "admin"
     assert payload["role"] == "admin"
+
+
+@patch("backend.src.auth.auth_router._user_exists", return_value=False)
+@patch("backend.src.auth.auth_router.get_redis_client", return_value=None)
+def test_get_current_user_rejects_deleted_user(mock_client, mock_exists):
+    """API-19: a valid JWT for a deleted account must be rejected."""
+    token = auth_router.create_access_token("ghost", "user")
+    with pytest.raises(HTTPException) as exc_info:
+        auth_router.get_current_user(token=token)
+    assert exc_info.value.status_code == 401
+    assert "no longer exists" in exc_info.value.detail
+
+
+@patch(
+    "backend.src.auth.auth_router._user_exists",
+    side_effect=RuntimeError("db down"),
+)
+@patch("backend.src.auth.auth_router.get_redis_client", return_value=None)
+def test_get_current_user_fails_closed_when_db_unavailable(mock_client, mock_exists):
+    """API-19: if the existence check cannot run, fail closed (503)."""
+    token = auth_router.create_access_token("admin", "admin")
+    with pytest.raises(HTTPException) as exc_info:
+        auth_router.get_current_user(token=token)
+    assert exc_info.value.status_code == 503

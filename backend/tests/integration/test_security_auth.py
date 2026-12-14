@@ -57,7 +57,10 @@ class TestJWTTampering:
     """Token manipulation attacks should all return 401."""
 
     def test_tampered_username(self, client):
-        """Token with modified 'sub' claim is validly signed — app trusts JWT."""
+        """Token with modified 'sub' claim for a nonexistent user is rejected.
+
+        API-19: get_current_user verifies the user exists in the DB on
+        each request, so a forged sub for a missing account is 401."""
         token = jwt.encode(
             {
                 "sub": "hacker",
@@ -71,10 +74,7 @@ class TestJWTTampering:
             algorithm=auth_router.ALGORITHM,
         )
         resp = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
-        # Current design: JWT is trusted; token is validly signed, so passes.
-        # A more secure design would verify the user exists in the DB on each request.
-        assert resp.status_code == 200
-        assert resp.json()["username"] == "hacker"
+        assert resp.status_code == 401
 
     def test_tampered_role(self, client):
         """Token with role escalated to admin may still decode, but /admin

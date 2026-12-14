@@ -325,6 +325,17 @@ def _check_login_rate_limit_in_memory(client_key: str) -> None:
 
 
 # Route dependency injectors
+def _user_exists(username: str) -> bool:
+    """True iff a users row exists for username (one indexed PK lookup)."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM users WHERE username = %s", (username,))
+            return cur.fetchone() is not None
+    finally:
+        release_conn(conn)
+
+
 def get_current_user(
     token: str | None = Depends(_optional_oauth2_scheme),
     request: Request = None,  # type: ignore[assignment]
@@ -366,6 +377,25 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has been revoked, please log in again",
+        )
+
+    # Deleted-user check (API-19): the JWT role/sub claims are a login-time
+    # snapshot valid for ACCESS_TOKEN_EXPIRE_HOURS. One indexed lookup per
+    # authenticated request (same pattern as require_admin) ensures a
+    # deleted account's token stops working immediately, not just on
+    # admin routes. Fail closed if the DB cannot answer.
+    try:
+        exists = _user_exists(payload["sub"])
+    except Exception:
+        logger.error("User existence check failed", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service unavailable",
+        )
+    if not exists:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account no longer exists, please log in again",
         )
 
     return payload
