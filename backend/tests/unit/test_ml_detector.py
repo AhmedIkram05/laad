@@ -469,6 +469,14 @@ class TestQueryWindow:
 
         assert len(rows) == 1
         assert rows[0]["source"] == "ATM_APP"
+        # ML-23: query is upper-bounded and capped
+        sql, params = (
+            mock_cur.execute.call_args.args[0],
+            mock_cur.execute.call_args.args[1],
+        )
+        assert "timestamp <= %s" in sql
+        assert "LIMIT 10000" in sql
+        assert params == (window_start, window_end)
         assert isinstance(window_start, datetime)
         assert isinstance(window_end, datetime)
 

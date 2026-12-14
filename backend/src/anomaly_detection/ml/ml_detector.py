@@ -492,11 +492,26 @@ class MLAnomalyDetector:
 
             log.info("Refreshing model artifacts from s3://%s/%s", bucket, prefix)
             s3 = boto3.client("s3")
-            for filename in required_files:
-                key = f"{prefix}{filename}"
-                local_path = ARTIFACT_DIR / filename
-                s3.download_file(bucket, key, str(local_path))
-                log.info("Downloaded %s from s3://%s/%s", filename, bucket, key)
+            tmp_paths: list[Path] = []
+            try:
+                for filename in required_files:
+                    key = f"{prefix}{filename}"
+                    tmp_path = ARTIFACT_DIR / (filename + ".tmp")
+                    tmp_paths.append(tmp_path)
+                    s3.download_file(bucket, key, str(tmp_path))
+                    log.info("Downloaded %s from s3://%s/%s", filename, bucket, key)
+                # Atomic set swap: only replace live artifacts once every
+                # download succeeded, so a partial refresh cannot leave a
+                # torn mix of old/new files (ML-18).
+                for filename, tmp_path in zip(required_files, tmp_paths, strict=True):
+                    os.replace(tmp_path, ARTIFACT_DIR / filename)
+            except Exception:
+                for tmp_path in tmp_paths:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                raise
 
             log.info(
                 "S3 model download complete — all %d files downloaded",
@@ -526,7 +541,7 @@ class MLAnomalyDetector:
         if not endpoint:
             return None
 
-        log.info("SageMaker endpoint configured: %s", endpoint)
+        log.debug("SageMaker endpoint configured: %s", endpoint)
         started = time.monotonic()
         try:
             import boto3
@@ -555,7 +570,7 @@ class MLAnomalyDetector:
                 Body=csv_payload,
             )
             result = response["Body"].read().decode("utf-8")
-            log.info("SageMaker inference complete for endpoint %s", endpoint)
+            log.debug("SageMaker inference complete for endpoint %s", endpoint)
             self.sm_crosscheck = {
                 "ok": True,
                 "endpoint": endpoint,
@@ -623,10 +638,11 @@ class MLAnomalyDetector:
                        event_type, severity, raw_payload, correlation_id,
                        transaction_id, atm_status, component
                 FROM v_unified_analysis
-                WHERE timestamp >= %s
+                WHERE timestamp >= %s AND timestamp <= %s
                 ORDER BY timestamp ASC
+                LIMIT 10000
                 """,
-                (window_start,),
+                (window_start, window_end),
             )
             rows = [dict(r) for r in cur.fetchall()]
 
@@ -640,10 +656,11 @@ class MLAnomalyDetector:
                            event_type, severity, raw_payload, correlation_id,
                            transaction_id, atm_status, component
                     FROM v_unified_analysis
-                    WHERE timestamp >= %s
+                    WHERE timestamp >= %s AND timestamp <= %s
                     ORDER BY timestamp ASC
+                    LIMIT 10000
                     """,
-                    (fallback_start,),
+                    (fallback_start, fallback_end),
                 )
                 rows = [dict(r) for r in cur.fetchall()]
                 window_start = fallback_start
@@ -1030,16 +1047,21 @@ class MLAnomalyDetector:
         try:
             if not self._mlflow_available:
                 return
-            mlflow.log_metric("rows_processed", len(rows))
-            mlflow.log_param("window_seconds", WINDOW_SECONDS)
-            mlflow.log_param("models_loaded", self._loaded)
             with mlflow.start_run(
                 run_name=f"inference_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
                 nested=True,
             ):
+                mlflow.log_metric("rows_processed", len(rows))
+                mlflow.log_param("window_seconds", WINDOW_SECONDS)
+                mlflow.log_param("models_loaded", self._loaded)
                 mlflow.log_metric("ml_ensemble_anomalies", len(ml_ensemble_detections))
                 mlflow.log_metric("heuristic_anomalies", len(heur_anomalies))
                 mlflow.log_metric("anomalies_saved", saved)
+                crosscheck = getattr(self, "sm_crosscheck", None)
+                if crosscheck and crosscheck.get("latency_ms") is not None:
+                    mlflow.log_metric(
+                        "sm_crosscheck_latency_ms", crosscheck["latency_ms"]
+                    )
         except Exception as e:
             log.debug("MLflow logging skipped (not critical): %s", e)
 
