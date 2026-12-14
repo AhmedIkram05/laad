@@ -6007,8 +6007,8 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-14** `High` — Chroma embedding/upsert runs inline in the poll loop with no timeout
 - [x] **KAF-15** `High` — Producer sends without a message key, so per-ATM ordering is not preserved
 - [ ] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
-- [ ] **KAF-17** `Medium` — A crash between flush and commit duplicates the batch; the sink has no idempotency key
-- [ ] **KAF-18** `Medium` — Dedup key namespace, type coercion, TTL and fallback weaknesses
+- [x] **KAF-17** `Medium` — A crash between flush and commit duplicates the batch; the sink has no idempotency key
+- [x] **KAF-18** `Medium` — Dedup key namespace, type coercion, TTL and fallback weaknesses
 - [x] **KAF-19** `Medium` — Detection lock TTL equals the trigger interval and can expire mid-sweep
 - [x] **KAF-20** `Medium` — `consumer.commit()` is unguarded; a rebalance raises and terminates the consumer
 - [x] **KAF-21** `Medium` — Producer singleton creation is not thread-safe

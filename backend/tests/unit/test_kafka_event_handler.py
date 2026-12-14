@@ -48,6 +48,40 @@ class TestHandleEvent:
             call_args = mock_cur.execute.call_args[0][1]
             assert call_args[1] == "ATM_APP"
 
+    def test_message_id_stored_as_last_column_and_batch_sql_dedupes(self):
+        """KAF-17: redelivered events carry message_id so ON CONFLICT can dedupe."""
+        from backend.kafka.handlers.event_handler import EVENT_BATCH_INSERT_SQL
+
+        msg = {
+            "message_id": "msg-dup-1",
+            "timestamp": "2026-05-12T10:00:00+00:00",
+            "source": "ATM_APP",
+            "severity": "INFO",
+        }
+
+        assert "message_id" in EVENT_BATCH_INSERT_SQL
+        assert "ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING" in (
+            EVENT_BATCH_INSERT_SQL
+        )
+
+        with patch("backend.kafka.handlers.event_handler.get_cursor") as mock_gc:
+            mock_cur = MagicMock()
+            mock_gc.return_value.__enter__ = MagicMock(return_value=mock_cur)
+            mock_gc.return_value.__exit__ = MagicMock(return_value=False)
+
+            buffer = MockChromaBuffer()
+            result = handle_event(msg, buffer)
+
+            assert result is True
+            sql = mock_cur.execute.call_args[0][0]
+            call_args = mock_cur.execute.call_args[0][1]
+            assert (
+                "ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING"
+                in sql
+            )
+            assert len(call_args) == 10
+            assert call_args[-1] == "msg-dup-1"
+
     def test_valid_event_with_all_fields_writes_complete_record(self):
         msg = {
             "message_id": "msg-456",

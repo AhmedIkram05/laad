@@ -77,6 +77,10 @@ class Deduplicator:
         self._use_redis = False
         self._probe_after = time.monotonic() + _REDIS_RETRY_PROBE_S
 
+    def _key(self, message_id: str, topic: str | None) -> str:
+        ns = topic or "id"
+        return f"kafka:dedup:{ns}:{message_id}"
+
     def _check_and_mark_memory(self, message_id: str) -> bool:
         duplicate = message_id in self._seen
         if duplicate:
@@ -87,21 +91,26 @@ class Deduplicator:
                 self._seen.popitem(last=False)
         return duplicate
 
-    def check_and_mark(self, message_id: str) -> bool:
+    def check_and_mark(self, message_id, topic: str | None = None) -> bool:
         """Mark message_id as seen and report whether it was already seen.
 
         Returns True when message_id was seen before (duplicate). One Redis
         round-trip on the happy path (SET NX EX returns None when the key
         already existed).
+
+        KAF-18: ids are normalised with str() so int 123 and "123" share one
+        mark, and keys are namespaced by topic when given so an id reused
+        across topics does not silently skip the second message.
         """
         if not message_id:
             return False
+        message_id = str(message_id)
         if self._is_redis_available():
             try:
                 client = get_redis_client()
                 if client is not None:
                     created = client.set(
-                        f"{self._key_prefix}:{message_id}",
+                        self._key(message_id, topic),
                         1,
                         nx=True,
                         ex=self._ttl_seconds,
@@ -112,33 +121,39 @@ class Deduplicator:
                     f"Redis dedup check failed, falling back to in-memory: {e}"
                 )
                 self._mark_redis_unavailable()
-        return self._check_and_mark_memory(message_id)
+        ns = topic or "id"
+        return self._check_and_mark_memory(f"{ns}:{message_id}")
 
-    def is_duplicate(self, message_id: str) -> bool:
+    def is_duplicate(self, message_id, topic: str | None = None) -> bool:
         """Check if a message_id has been seen before (without marking it)."""
         if not message_id:
             return False
+        message_id = str(message_id)
         if self._is_redis_available():
             try:
                 client = get_redis_client()
                 if client is not None:
-                    return bool(client.exists(f"{self._key_prefix}:{message_id}"))
+                    return bool(client.exists(self._key(message_id, topic)))
             except Exception as e:
                 logger.warning(
                     f"Redis dedup check failed, falling back to in-memory: {e}"
                 )
                 self._mark_redis_unavailable()
 
-        return message_id in self._seen
+        ns = topic or "id"
+        return f"{ns}:{message_id}" in self._seen
 
-    def mark_seen(self, message_id: str) -> None:
+    def mark_seen(self, message_id, topic: str | None = None) -> None:
         """Mark a message_id as seen (idempotent)."""
+        if not message_id:
+            return
+        message_id = str(message_id)
         if self._is_redis_available():
             try:
                 client = get_redis_client()
                 if client is not None:
                     client.set(
-                        f"{self._key_prefix}:{message_id}",
+                        self._key(message_id, topic),
                         1,
                         ex=self._ttl_seconds,
                     )
@@ -148,21 +163,23 @@ class Deduplicator:
                 )
                 self._mark_redis_unavailable()
 
-        if message_id in self._seen:
-            self._seen.move_to_end(message_id)
+        ns = topic or "id"
+        mem_key = f"{ns}:{message_id}"
+        if mem_key in self._seen:
+            self._seen.move_to_end(mem_key)
         else:
-            self._seen[message_id] = None
+            self._seen[mem_key] = None
             if len(self._seen) > self._max_size:
                 self._seen.popitem(last=False)
 
-    def mark_batch(self, message_ids: Iterable[str]) -> None:
+    def mark_batch(self, message_ids: Iterable, topic: str | None = None) -> None:
         """Mark many message_ids as seen (idempotent, one Redis round-trip).
 
         Used after a poll batch has been flushed to Postgres: marks must not
         land before the data is durable, or redelivered messages would be
         wrongly skipped as duplicates.
         """
-        ids = [mid for mid in message_ids if mid]
+        ids = [str(mid) for mid in message_ids if mid]
         if not ids:
             return
         if self._is_redis_available():
@@ -171,7 +188,7 @@ class Deduplicator:
                 if client is not None:
                     pipe = client.pipeline(transaction=False)
                     for mid in ids:
-                        pipe.set(f"{self._key_prefix}:{mid}", 1, ex=self._ttl_seconds)
+                        pipe.set(self._key(mid, topic), 1, ex=self._ttl_seconds)
                     pipe.execute()
                     return
             except Exception as e:
@@ -179,5 +196,6 @@ class Deduplicator:
                     f"Redis dedup mark_batch failed, falling back to in-memory: {e}"
                 )
                 self._mark_redis_unavailable()
+        ns = topic or "id"
         for mid in ids:
-            self._check_and_mark_memory(mid)
+            self._check_and_mark_memory(f"{ns}:{mid}")

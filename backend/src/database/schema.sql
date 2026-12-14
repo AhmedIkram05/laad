@@ -18,8 +18,15 @@ CREATE TABLE IF NOT EXISTS events (
     event_type TEXT,
     severity TEXT,
     message TEXT,
-    payload JSONB
+    payload JSONB,
+    -- Kafka idempotency key (KAF-17): populated by the consumer path;
+    -- NULL for offline parser inserts. Partial unique index below makes
+    -- redelivery after a crash between flush and commit a no-op.
+    message_id TEXT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id
+    ON events (message_id) WHERE message_id IS NOT NULL;
 
 -- 3. metrics
 CREATE TABLE IF NOT EXISTS metrics (
@@ -29,8 +36,13 @@ CREATE TABLE IF NOT EXISTS metrics (
     entity_id TEXT NOT NULL,
     metric_name TEXT NOT NULL,
     metric_value DOUBLE PRECISION NOT NULL,
-    payload JSONB
+    payload JSONB,
+    -- Kafka idempotency key (KAF-17); see events above.
+    message_id TEXT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id
+    ON metrics (message_id) WHERE message_id IS NOT NULL;
 
 -- 4. anomalies
 CREATE TABLE IF NOT EXISTS anomalies (
