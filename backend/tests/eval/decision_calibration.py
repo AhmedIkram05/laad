@@ -192,11 +192,13 @@ def score_semantics(items: list[dict]) -> Optional[dict]:
     """
     tops, interps, labels = [], [], []
     for item in items:
-        if item.get("label") != 1:
-            continue  # negatives: none exist in the current golden set
+        # RAG-12: include negative-labelled items when they exist so ECE
+        # can be decisive; with positives only it stays non_decisive below.
+        if item.get("label") not in (0, 1):
+            continue
         if item.get("score_probability") is not None:
             tops.append(float(item["score_probability"]))
-            labels.append(1)
+            labels.append(int(item["label"]))
             interp = _score_interpolated(item.get("score_raw") or {})
             interps.append(interp if interp is not None else 0.0)
     if not tops:
@@ -215,10 +217,23 @@ def score_semantics(items: list[dict]) -> Optional[dict]:
             "mean_conf": round(sum(confs) / len(confs), 4),
             "min_conf": round(min(confs), 4),
             "max_conf": round(max(confs), 4),
-            "accuracy_at_0.5": round(
-                sum(1 for c in confs if c >= POSITIVE_THRESHOLD) / len(confs), 4
+            # RAG-12: single-class labels cannot measure calibration or
+            # accuracy (accuracy collapses to recall, ECE ~ 1 - mean_conf);
+            # report them as null/not decisive instead of biased numbers.
+            "accuracy_at_0.5": (
+                None
+                if non_decisive
+                else round(
+                    sum(
+                        1
+                        for c, y in zip(confs, labels)
+                        if (c >= POSITIVE_THRESHOLD) == (y == 1)
+                    )
+                    / len(confs),
+                    4,
+                )
             ),
-            "ece_10bin": round(ece, 4),
+            "ece_10bin": None if non_decisive else round(ece, 4),
             "non_decisive": non_decisive,
         }
 
@@ -461,9 +476,16 @@ def run() -> int:
     accuracy = (tp + tn) / total if total else None
     precision = tp / (tp + fp) if (tp + fp) else None
     recall = tp / (tp + fn) if (tp + fn) else None
+    # RAG-12: single-class evaluated set (current golden set) cannot
+    # support ECE/accuracy — report them as non-decisive nulls.
+    single_class = total > 0 and len(set(labels)) < 2
     ece, bins = (
-        expected_calibration_error(probabilities, labels) if total else (None, [])
+        expected_calibration_error(probabilities, labels)
+        if total and not single_class
+        else (None, [])
     )
+    if single_class:
+        accuracy = None
 
     verdict_distribution: dict[str, int] = {}
     for item in items:
@@ -496,6 +518,7 @@ def run() -> int:
         "precision": round(precision, 4) if precision is not None else None,
         "recall": round(recall, 4) if recall is not None else None,
         "ece_10bin": round(ece, 4) if ece is not None else None,
+        "non_decisive": single_class,
         "ece_bins": bins,
         "cost_usd_total": round(cost_usd_total, 6),
         "cost_usd_per_call_mean": (

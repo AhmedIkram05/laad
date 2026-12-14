@@ -5940,8 +5940,8 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **RAG-08** `High` — OpenRouter-only deployments cannot run the agentic path
 - [x] **RAG-09** `High` — `/agent` cache key omits `top_k`/`include_trace`; a trace-less result poisons the entry
 - [x] **RAG-10** `High` — `classify_query_type` matches the substring `"sum"`, so “summary” becomes a stats query
-- [ ] **RAG-11** `High` — Golden `query_type`/`expected_tools` disagree with the real planner for 22/50 items
-- [ ] **RAG-12** `High` — Decision calibration/benchmark uses positive reference answers as a proxy, so ECE/accuracy and the SWAP-1 choice are biased
+- [x] **RAG-11** `High` — Golden `query_type`/`expected_tools` disagree with the real planner for 22/50 items
+- [x] **RAG-12** `High` — Decision calibration/benchmark uses positive reference answers as a proxy, so ECE/accuracy and the SWAP-1 choice are biased
 - [x] **RAG-13** `High` — Hybrid planner calls `get_machine_history` with `atm_id=None`, which fails validation
 - [x] **RAG-14** `High` — `_render_row` whitelist drops the most important fields of structured evidence
 - [x] **RAG-15** `High` — Post-loop evidence is truncated in insertion order when the cross-encoder is not loaded
