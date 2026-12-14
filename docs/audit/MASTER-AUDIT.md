@@ -6061,7 +6061,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-16** `High` — SageMaker cross-check sends the wrong feature semantics, blocks the poll loop, and its prediction is discarded
 - [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
 - [x] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
-- [ ] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
+- [x] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
 - [ ] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
 - [x] **ML-21** `Medium` — Every successful training run is promoted to `champion` with no quality gate
 - [ ] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
@@ -6071,7 +6071,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-26** `Medium` — `getattr(scaler, "n_features_in_", n_expected)` lets a scaler without the attribute bypass validation
 - [x] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
 - [x] **ML-28** `Medium` — Per-cycle INFO logs from the SageMaker path; no inference latency/score metrics
-- [ ] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
+- [x] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
 - [ ] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
 - [x] **ML-31** `Medium` — Pub/Sub helper can fail on non-JSON-serialisable payloads and is not atomic
 - [x] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
