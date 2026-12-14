@@ -90,7 +90,7 @@ module "ecs" {
   rag_ollama_secret_arn      = module.secrets.rag_ollama_secret_arn
   redis_password_secret_arn  = module.secrets.redis_secret_arn
   aws_region                 = var.aws_region
-  cors_origins               = "http://localhost:5173"
+  cors_origins               = var.cors_origins
 }
 
 # Batch 2a: Frontend infra module (S3 + CloudFront)

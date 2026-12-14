@@ -6153,11 +6153,11 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-06** `High` — Kafka runs PLAINTEXT on a public subnet with a public IP
 - [ ] **INF-07** `High` — ALB is public HTTP-only with no access logs, WAF, or deletion protection
 - [x] **INF-08** `High` — ChromaDB is persisted on ephemeral Fargate storage
-- [ ] **INF-09** `High` — Makefile test targets swallow failures with `-` prefixes
-- [ ] **INF-10** `High` — Production CORS is hardcoded to localhost
-- [ ] **INF-11** `High` — CI deletes the Terraform state lock unconditionally before plan/apply
-- [ ] **INF-12** `High` — Compose ships insecure defaults and exposes every datastore on all interfaces
-- [ ] **INF-13** `High` — Redis has no authentication and is published to the host
+- [x] **INF-09** `High` — Makefile test targets swallow failures with `-` prefixes
+- [x] **INF-10** `High` — Production CORS is hardcoded to localhost
+- [x] **INF-11** `High` — CI deletes the Terraform state lock unconditionally before plan/apply
+- [x] **INF-12** `High` — Compose ships insecure defaults and exposes every datastore on all interfaces
+- [x] **INF-13** `High` — Redis has no authentication and is published to the host
 - [ ] **INF-14** `High` — GitHub Actions are pinned to mutable tags, not commit SHAs
 - [ ] **INF-15** `High` — Backend dependencies are unpinned (`>=`) with no lockfile
 - [ ] **INF-16** `High` — RAG eval workflow executes PR code with live LLM secrets
@@ -6174,7 +6174,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-27** `Medium` — nginx has no security headers, proxy timeouts, or gzip
 - [ ] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
 - [ ] **INF-29** `Medium` — MCP server is published on the host with no authentication
-- [ ] **INF-30** `Medium` — Production deploy has no environment approval gate
+- [x] **INF-30** `Medium` — Production deploy has no environment approval gate
 - [x] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
 - [ ] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
 - [ ] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
@@ -6187,7 +6187,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **INF-40** `Low` — Root `package.json` is dead configuration
 - [ ] **INF-41** `Low` — Compose has a single implicit network — no service segmentation
 - [ ] **INF-42** `Low` — `ALLOWED_HOSTS`/CORS trust wildcards spanning all AWS hosts
-- [ ] **INF-43** `Low` — No `timeout-minutes` on most CI jobs
+- [x] **INF-43** `Low` — No `timeout-minutes` on most CI jobs
 - [ ] **INF-44** `Nit` — Dependabot does not cover `terraform/bootstrap` or the root npm manifest
 - [ ] **INF-45** `Nit` — Terraform provider versions drift across directories
 - [ ] **INF-46** `Nit` — Pre-commit checkov rev is stale and its comment contradicts CI

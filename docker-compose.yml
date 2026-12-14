@@ -5,9 +5,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-atm_platform}
       POSTGRES_USER: ${POSTGRES_USER:-atm_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-your_password_here}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/src/database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
@@ -72,15 +72,17 @@ services:
     image: chromadb/chroma:latest
     restart: unless-stopped
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     volumes:
       - chroma_data:/chroma/chroma
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Required: clients authenticate with REDIS_PASSWORD (see .env.example).
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set (see .env.example)}"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
 
@@ -158,13 +160,14 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
       - DB_POOL_MIN=${DB_POOL_MIN:-2}
       - DB_POOL_MAX=${DB_POOL_MAX:-10}
       - MLFLOW_TRACKING_URI=http://mlflow:5000
       - GIT_COMMIT_SHA=${GIT_COMMIT_SHA:-}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set (see .env.example)}
       - REDIS_CACHE_TTL=${REDIS_CACHE_TTL:-300}
       - OTEL_SERVICE_NAME=atm-consumer
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
@@ -198,7 +201,7 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
       - DB_POOL_MIN=${DB_POOL_MIN:-2}
       - DB_POOL_MAX=${DB_POOL_MAX:-10}
       # Required: compose refuses to start without a real secret. Generate
@@ -235,6 +238,7 @@ services:
       - RAG_JEV_GROUNDING_CHECK=${RAG_JEV_GROUNDING_CHECK:-false}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set (see .env.example)}
       - REDIS_CACHE_TTL=${REDIS_CACHE_TTL:-300}
       - TEST_POSTGRES_HOST=postgres_test
       - TEST_POSTGRES_PORT=5432
@@ -284,11 +288,12 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
       - DB_POOL_MIN=${DB_POOL_MIN:-2}
       - DB_POOL_MAX=${DB_POOL_MAX:-10}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set (see .env.example)}
       - OTEL_SERVICE_NAME=atm-mcp
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
@@ -326,7 +331,7 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-atm_platform}
       - POSTGRES_USER=${POSTGRES_USER:-atm_user}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-your_password_here}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
       - DB_POOL_MIN=${DB_POOL_MIN:-2}
       - DB_POOL_MAX=${DB_POOL_MAX:-10}
       - OTEL_SERVICE_NAME=atm-generator
