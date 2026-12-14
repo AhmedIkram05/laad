@@ -5887,7 +5887,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-13** `Medium` — Admin ingestion-errors pagination is unvalidated
 - [x] **API-14** `Medium` — Analytics handlers return HTTP 200 with an error object
 - [x] **API-15** `Medium` — Realtime stats skips the DB fallback when Redis has partial data
-- [ ] **API-16** `Medium` — Realtime stats uses blocking `KEYS` and N+1 Redis calls
+- [x] **API-16** `Medium` — Realtime stats uses blocking `KEYS` and N+1 Redis calls
 - [x] **API-17** `Medium` — `/analysis/metrics` summary ignores the requested filters
 - [x] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
 - [x] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
