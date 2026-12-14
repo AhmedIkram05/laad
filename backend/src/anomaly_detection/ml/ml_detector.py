@@ -65,8 +65,15 @@ WARMUP_SKIP_CYCLES = int(os.getenv("ML_WARMUP_CYCLES", "20"))
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 # Explicit SageMaker client timeouts — without them boto3's read timeout
 # defaults apply inconsistently and a hung endpoint stalls the sweep.
-SAGEMAKER_CONNECT_TIMEOUT_S = 10
-SAGEMAKER_READ_TIMEOUT_S = 60
+# The cross-check runs synchronously inside the detection sweep, which
+# holds a distributed lock with a TTL equal to the anomaly interval
+# (30s by default, backend/kafka/consumer.py LOCK_TIMEOUT_S). Connect +
+# read must therefore stay well under that TTL, and boto3 retries are
+# disabled (max_attempts=1) so worst case is a single attempt:
+# 5s connect + 10s read. If ANOMALY_TRIGGER_INTERVAL_S is lowered below
+# ~20s, lower these env overrides to match.
+SAGEMAKER_CONNECT_TIMEOUT_S = float(os.getenv("SAGEMAKER_CONNECT_TIMEOUT_S", "5"))
+SAGEMAKER_READ_TIMEOUT_S = float(os.getenv("SAGEMAKER_READ_TIMEOUT_S", "10"))
 MLFLOW_EXPERIMENT = "atm-anomaly-detection"
 ZSCORE_WINDOW_SIZE = 20
 ZSCORE_THRESHOLD = 3.0
@@ -556,6 +563,7 @@ class MLAnomalyDetector:
                     config=Config(
                         connect_timeout=SAGEMAKER_CONNECT_TIMEOUT_S,
                         read_timeout=SAGEMAKER_READ_TIMEOUT_S,
+                        retries={"max_attempts": 1, "mode": "standard"},
                     ),
                 )
                 self._sm_runtime = runtime

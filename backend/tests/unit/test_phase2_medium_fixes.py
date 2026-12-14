@@ -402,6 +402,10 @@ class TestSageMakerTimeout:
         assert result == {"raw_prediction": "1.0"}
         assert captured["connect_timeout"] == ml.SAGEMAKER_CONNECT_TIMEOUT_S
         assert captured["read_timeout"] == ml.SAGEMAKER_READ_TIMEOUT_S
+        # ML-16: retries disabled and worst-case single-attempt latency
+        # stays under the 30s detection-lock TTL (ANOMALY interval).
+        assert captured["retries"] == {"max_attempts": 1, "mode": "standard"}
+        assert ml.SAGEMAKER_CONNECT_TIMEOUT_S + ml.SAGEMAKER_READ_TIMEOUT_S < 30
 
 
 # ---------------------------------------------------------------------------
