@@ -39,11 +39,15 @@ def test_golden_query_type_matches_classifier():
     """RAG-11: golden query_type/expected_tools must equal what the real
     classifier + planner mapping produce, for every item."""
     import importlib.util
+    import sys
 
     spec = importlib.util.spec_from_file_location(
         "rag_utils", Path(__file__).parents[2] / "src" / "rag" / "utils.py"
     )
     mod = importlib.util.module_from_spec(spec)
+    # dataclass processing during exec resolves the owning module via
+    # sys.modules[name]; register before exec or it is None in-suite.
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
 
     def expected_tools(qt, atm_id):
