@@ -195,8 +195,33 @@ def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) 
                     ) THEN
                         ALTER TABLE metrics ADD COLUMN correlation_id TEXT;
                     END IF;
+                    -- KAF-17: idempotency keys for existing databases whose
+                    -- schema.sql CREATE TABLE IF NOT EXISTS already ran.
+                    IF NOT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'events' AND column_name = 'message_id'
+                    ) THEN
+                        ALTER TABLE events ADD COLUMN message_id TEXT;
+                    END IF;
+                    IF NOT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'metrics' AND column_name = 'message_id'
+                    ) THEN
+                        ALTER TABLE metrics ADD COLUMN message_id TEXT;
+                    END IF;
                 END $$;
             """)
+            if not force:
+                # Partial unique indexes (KAF-17) for pre-existing tables;
+                # schema.sql already declares them for fresh databases.
+                cur.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id "
+                    "ON events (message_id) WHERE message_id IS NOT NULL"
+                )
+                cur.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id "
+                    "ON metrics (message_id) WHERE message_id IS NOT NULL"
+                )
         conn.commit()
         seed_atms(conn)
         seed_default_admin(conn)

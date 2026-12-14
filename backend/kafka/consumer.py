@@ -420,13 +420,21 @@ def run_consumer() -> None:
                         continue
 
                     message_id = msg.get("message_id", "")
+                    if message_id:
+                        # KAF-18: ids are normalised and topic-namespaced so an
+                        # id reused across topics (or as int vs str) cannot
+                        # silently skip the second message.
+                        message_id = str(message_id)
+                        batch_key = f"{topic}:{message_id}"
+                    else:
+                        batch_key = ""
                     if message_id and (
-                        message_id in batch_ids or dedup.is_duplicate(message_id)
+                        batch_key in batch_ids or dedup.is_duplicate(message_id, topic)
                     ):
                         log.debug("Duplicate message_id=%s — skipping.", message_id)
                         continue
                     if message_id:
-                        batch_ids.add(message_id)
+                        batch_ids.add(batch_key)
                         if topic == TOPIC_EVENTS:
                             event_ids.append(message_id)
                         elif topic == TOPIC_METRICS:
@@ -477,7 +485,7 @@ def run_consumer() -> None:
                     event_rows.clear()
                     # Mark only after a successful flush: a failed flush must
                     # leave ids unmarked so redelivery reprocesses the batch.
-                    dedup.mark_batch(event_ids)
+                    dedup.mark_batch(event_ids, TOPIC_EVENTS)
                 else:
                     processed = max(0, processed - len(event_rows))
                     errors += len(event_rows)
@@ -486,7 +494,7 @@ def run_consumer() -> None:
             if metric_rows:
                 if flush_rows(metric_rows, METRIC_BATCH_INSERT_SQL, TOPIC_METRICS):
                     metric_rows.clear()
-                    dedup.mark_batch(metric_ids)
+                    dedup.mark_batch(metric_ids, TOPIC_METRICS)
                 else:
                     processed = max(0, processed - len(metric_rows))
                     errors += len(metric_rows)

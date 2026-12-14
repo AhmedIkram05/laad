@@ -36,6 +36,42 @@ class TestHandleMetric:
             assert call_args[3] == "cpu_usage"
             assert call_args[4] == 0.75
 
+    def test_message_id_stored_as_last_column_and_batch_sql_dedupes(self):
+        """KAF-17: redelivered metrics carry message_id so ON CONFLICT can dedupe."""
+        from backend.kafka.handlers.metric_handler import METRIC_BATCH_INSERT_SQL
+
+        msg = {
+            "message_id": "m-dup-1",
+            "timestamp": "2026-05-12T10:00:00+00:00",
+            "source": "PROMETHEUS",
+            "entity_id": "pod-0",
+            "metric_name": "cpu_usage",
+            "metric_value": 0.75,
+            "payload": {},
+        }
+
+        assert "message_id" in METRIC_BATCH_INSERT_SQL
+        assert "ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING" in (
+            METRIC_BATCH_INSERT_SQL
+        )
+
+        with patch("backend.kafka.handlers.metric_handler.get_cursor") as mock_gc:
+            mock_cur = MagicMock()
+            mock_gc.return_value.__enter__ = MagicMock(return_value=mock_cur)
+            mock_gc.return_value.__exit__ = MagicMock(return_value=False)
+
+            result = handle_metric(msg)
+
+            assert result is True
+            sql = mock_cur.execute.call_args[0][0]
+            call_args = mock_cur.execute.call_args[0][1]
+            assert (
+                "ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING"
+                in sql
+            )
+            assert len(call_args) == 7
+            assert call_args[-1] == "m-dup-1"
+
     def test_valid_metric_with_all_fields(self):
         msg = {
             "message_id": "m-456",

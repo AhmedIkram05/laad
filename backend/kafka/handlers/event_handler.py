@@ -40,8 +40,9 @@ MAX_RAW_INPUT_CHARS = 2000
 EVENT_BATCH_INSERT_SQL = """
 INSERT INTO events
     (timestamp, source, atm_id, correlation_id, transaction_id,
-     event_type, severity, message, payload)
+     event_type, severity, message, payload, message_id)
 VALUES %s
+ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING
 """
 
 
@@ -67,7 +68,7 @@ def handle_event(
     try:
         source = require_str(msg, "source")
         severity = require_str(msg, "severity")
-        require_str(msg, "message_id")
+        message_id = require_str(msg, "message_id")
         atm_id = optional_str(msg, "atm_id")
         correlation_id = optional_str(msg, "correlation_id")
         transaction_id = optional_str(msg, "transaction_id")
@@ -93,6 +94,7 @@ def handle_event(
         severity,
         message,
         psycopg2.extras.Json(payload),
+        message_id,
     )
     if row_buffer is not None:
         row_buffer.append(row)
@@ -103,8 +105,9 @@ def handle_event(
                     """
                     INSERT INTO events
                         (timestamp, source, atm_id, correlation_id, transaction_id,
-                         event_type, severity, message, payload)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         event_type, severity, message, payload, message_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING
                     """,
                     row,
                 )

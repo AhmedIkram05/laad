@@ -46,8 +46,9 @@ MAX_RAW_INPUT_CHARS = 2000
 # the consumer to flush a whole poll batch in one INSERT + COMMIT.
 METRIC_BATCH_INSERT_SQL = """
 INSERT INTO metrics
-    (timestamp, source, entity_id, metric_name, metric_value, payload)
+    (timestamp, source, entity_id, metric_name, metric_value, payload, message_id)
 VALUES %s
+ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING
 """
 
 
@@ -71,7 +72,7 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
         source = require_str(msg, "source")
         entity_id = require_str(msg, "entity_id")
         metric_name = require_str(msg, "metric_name")
-        require_str(msg, "message_id")
+        message_id = require_str(msg, "message_id")
         metric_value = require_finite_number(msg, "metric_value")
         ts = parse_timestamp(msg["timestamp"])
     except InvalidMessage as exc:
@@ -89,6 +90,7 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
         metric_name,
         metric_value,
         psycopg2.extras.Json(msg.get("payload") or {}),
+        message_id,
     )
     if row_buffer is not None:
         row_buffer.append(row)
@@ -98,8 +100,9 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
                 cur.execute(
                     """
                     INSERT INTO metrics
-                        (timestamp, source, entity_id, metric_name, metric_value, payload)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                        (timestamp, source, entity_id, metric_name, metric_value, payload, message_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING
                     """,
                     row,
                 )

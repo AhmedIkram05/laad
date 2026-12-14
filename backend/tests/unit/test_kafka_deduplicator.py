@@ -87,3 +87,27 @@ class TestDeduplicator:
         assert dedup.is_duplicate("a") is False
         assert dedup.is_duplicate("b") is True
         assert dedup.is_duplicate("c") is True
+
+    def test_topic_namespaced_marks_do_not_collide(self):
+        """KAF-18: same id on two topics must not skip the second message."""
+        dedup = Deduplicator(max_size=10)
+        dedup._use_redis = False
+        dedup.mark_seen("msg-1", topic="atm-events")
+        assert dedup.is_duplicate("msg-1", topic="atm-events") is True
+        assert dedup.is_duplicate("msg-1", topic="atm-metrics") is False
+        assert dedup.is_duplicate("msg-1") is False
+
+    def test_non_string_id_normalised_to_str(self):
+        """KAF-18: int 123 and '123' are the same id, not a silent miss."""
+        dedup = Deduplicator(max_size=10)
+        dedup._use_redis = False
+        dedup.mark_seen(123)
+        assert dedup.is_duplicate("123") is True
+        assert dedup.check_and_mark(123) is True
+
+    def test_mark_batch_topic_isolation(self):
+        dedup = Deduplicator(max_size=10)
+        dedup._use_redis = False
+        dedup.mark_batch(["x1"], topic="atm-events")
+        assert dedup.is_duplicate("x1", topic="atm-events") is True
+        assert dedup.is_duplicate("x1", topic="atm-metrics") is False

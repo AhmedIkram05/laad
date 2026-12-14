@@ -287,7 +287,7 @@ class TestRunConsumerRouting:
                 pass
 
         handle_event.assert_not_called()
-        mock_dedup.is_duplicate.assert_called_once_with("dup-1")
+        mock_dedup.is_duplicate.assert_called_once_with("dup-1", TOPIC_EVENTS)
         mock_dedup.mark_batch.assert_not_called()
 
     def test_manual_commit_after_batch(self):
@@ -600,4 +600,4 @@ class TestRunConsumerRouting:
                 pass
 
         mock_flush.assert_called_once()
-        mock_dedup.mark_batch.assert_called_once_with(["f1"])
+        mock_dedup.mark_batch.assert_called_once_with(["f1"], TOPIC_EVENTS)
