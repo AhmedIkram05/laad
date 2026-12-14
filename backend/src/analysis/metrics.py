@@ -127,18 +127,39 @@ def get_time_bucketed_anomalies(
         release_conn(conn)
 
 
-def get_anomaly_summary() -> Dict[str, Any]:
+def get_anomaly_summary(
+    anomaly_type: Optional[str] = None,
+    severity: Optional[str] = None,
+    is_active: Optional[int] = None,
+) -> Dict[str, Any]:
     """
     Get summary statistics for anomaly dashboard.
+
+    The optional anomaly_type/severity/is_active filters mirror
+    GET /analysis/metrics so the summary describes the same filtered
+    set as the time series it ships with (API-17).
 
     Returns:
         Dictionary with total counts, active/resolved, severity breakdown, etc.
     """
+    clauses = []
+    params: list = []
+    if anomaly_type:
+        clauses.append("anomaly_type = %s")
+        params.append(anomaly_type)
+    if severity:
+        clauses.append("UPPER(severity) = %s")
+        params.append(severity.upper())
+    if is_active is not None:
+        clauses.append("is_active = %s")
+        params.append(is_active)
+    where_sql = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     conn = get_conn()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             # Get overall counts
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT
                     COUNT(*) as total,
                     COUNT(*) FILTER (WHERE is_active = 1) as active,
@@ -148,19 +169,28 @@ def get_anomaly_summary() -> Dict[str, Any]:
                     COUNT(*) FILTER (WHERE severity = 'HIGH') as high,
                     COUNT(*) FILTER (WHERE severity = 'WARNING') as warning
                 FROM anomalies
-            """)
+            """
+                + where_sql,
+                params,
+            )
             summary = dict(cur.fetchone())
 
             # Get breakdown by type
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT
                     anomaly_type,
                     COUNT(*) as count,
                     COUNT(*) FILTER (WHERE is_active = 1) as active
                 FROM anomalies
+            """
+                + where_sql
+                + """
                 GROUP BY anomaly_type
                 ORDER BY anomaly_type
-            """)
+            """,
+                params,
+            )
             type_breakdown = {}
             for row in cur.fetchall():
                 type_breakdown[row["anomaly_type"]] = {
@@ -171,16 +201,22 @@ def get_anomaly_summary() -> Dict[str, Any]:
             summary["by_type"] = type_breakdown
 
             # Get recent trend (last 24 hours hourly)
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT
                     date_trunc('hour', detected_at) as hour,
                     COUNT(*) as count,
                     COUNT(*) FILTER (WHERE is_active = 1) as active
                 FROM anomalies
                 WHERE detected_at >= NOW() - INTERVAL '24 hours'
+            """
+                + ((" AND " + " AND ".join(clauses)) if clauses else "")
+                + """
                 GROUP BY date_trunc('hour', detected_at)
                 ORDER BY hour
-            """)
+            """,
+                params,
+            )
 
             hourly_trend = []
             for row in cur.fetchall():

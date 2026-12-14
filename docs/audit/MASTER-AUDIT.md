@@ -5880,7 +5880,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-06** `High` — Login rate limit uses the proxy IP in production
 - [x] **API-07** `High` — Redis outage adds up to 2 seconds to every authenticated request
 - [x] **API-08** `High` — All-time analytics (`hours=0`) builds an unbounded bucket list
-- [ ] **API-09** `Medium` — Group-by representative row ignores the active filters
+- [x] **API-09** `Medium` — Group-by representative row ignores the active filters
 - [x] **API-10** `Medium` — MAJOR severity is omitted from the group severity ranking
 - [x] **API-11** `Medium` — `PATCH /resolve` is a toggle, not an idempotent resolve
 - [x] **API-12** `Medium` — Anomalies list `limit` has no upper bound
@@ -5888,9 +5888,9 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-14** `Medium` — Analytics handlers return HTTP 200 with an error object
 - [x] **API-15** `Medium` — Realtime stats skips the DB fallback when Redis has partial data
 - [ ] **API-16** `Medium` — Realtime stats uses blocking `KEYS` and N+1 Redis calls
-- [ ] **API-17** `Medium` — `/analysis/metrics` summary ignores the requested filters
+- [x] **API-17** `Medium` — `/analysis/metrics` summary ignores the requested filters
 - [x] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
-- [ ] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
+- [x] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
 - [x] **API-20** `Medium` — Password length is unbounded; bcrypt silently truncates at 72 bytes
 - [ ] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
 - [ ] **API-22** `Medium` — Migrations are never applied automatically
@@ -6105,7 +6105,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
 - [ ] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app
 - [x] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
-- [ ] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
+- [x] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
 - [x] **FE-16** `Medium` — Analytics poll runs 4 requests every 5s (including static metric list) and has a stale-closure dependency
 - [x] **FE-17** `Medium` — Changing sort/entity/type/severity/detector does not reset pagination
 - [x] **FE-18** `Medium` — Severity filter cannot select `LOW`
@@ -6118,7 +6118,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **FE-25** `Medium` — RAG query cannot be cancelled; state updates after navigation
 - [ ] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
 - [ ] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
-- [ ] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
+- [x] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
 - [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
 - [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers
 - [ ] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports

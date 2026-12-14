@@ -282,7 +282,10 @@ def test_admin_access_revoked_after_role_demotion():
 
 
 def test_forged_admin_jwt_rejected_for_unknown_user():
-    """A validly-signed JWT claiming admin for a nonexistent user is 403."""
+    """A validly-signed JWT claiming admin for a nonexistent user is 401.
+
+    API-19: get_current_user verifies the user exists in the DB, so the
+    forged token is rejected as unauthenticated before require_admin."""
     reset_test_db()
     conn = get_conn()
 
@@ -308,7 +311,7 @@ def test_forged_admin_jwt_rejected_for_unknown_user():
             r = client.get(
                 "/admin/retention", headers={"Authorization": f"Bearer {token}"}
             )
-            assert r.status_code == 403
+            assert r.status_code == 401
     finally:
         app.dependency_overrides.clear()
         release_conn(conn)

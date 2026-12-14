@@ -62,7 +62,11 @@ def get_anomaly_metrics(
             severity=severity,
             is_active=is_active,
         )
-        summary = get_anomaly_summary()
+        summary = get_anomaly_summary(
+            anomaly_type=anomaly_type,
+            severity=severity,
+            is_active=is_active,
+        )
         return {
             "time_series": time_series,
             "summary": summary,

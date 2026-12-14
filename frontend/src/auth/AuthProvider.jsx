@@ -99,6 +99,12 @@ export function AuthProvider({ children }) {
         // in (audit FE-05).
         if (loggedOut) {
             setUser(null);
+            // RAG chat state is persisted globally; clear it so the next
+            // user on this browser does not inherit the previous user's
+            // diagnostic conversation (FE-15).
+            for (const key of ["rag_messages", "rag_input", "rag_active_tab"]) {
+                window.localStorage.removeItem(key);
+            }
         }
         setLoading(false);
     };

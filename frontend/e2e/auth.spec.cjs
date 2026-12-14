@@ -32,6 +32,6 @@ test.describe("Authentication", () => {
     await page.click("button[type=submit]");
 
     // Should show error toast
-    await expect(page.locator("text=Login failed")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("text=Invalid username or password.")).toBeVisible({ timeout: 10_000 });
   });
 });

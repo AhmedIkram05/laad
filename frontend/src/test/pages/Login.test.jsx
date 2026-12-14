@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { toast } from "sonner";
+
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}));
 
 describe("Login", () => {
   beforeEach(() => {
@@ -59,6 +64,65 @@ describe("Login", () => {
         "/auth/login",
         expect.objectContaining({ method: "POST" })
       );
+    });
+  });
+});
+
+describe("Login status-specific errors and signed-in redirect (FE-28)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoginRoutes(authValue) {
+    const { AuthContext } = await import("../../auth/useAuth");
+    const { default: Login } = await import("../../pages/Login");
+    return render(
+      <AuthContext.Provider value={authValue}>
+        <MemoryRouter initialEntries={["/login"]}>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/dashboard" element={<div>DASHBOARD_HOME</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+  }
+
+  it("shows a rate-limit message on 429 instead of invalid credentials", async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 });
+    await renderLoginRoutes({ login: vi.fn(), user: null });
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "admin123" } });
+    const buttons = screen.getAllByText("Sign In");
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "Too many attempts. Please wait a moment and try again."
+      );
+    });
+  });
+
+  it("shows invalid-credentials message on 401", async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    await renderLoginRoutes({ login: vi.fn(), user: null });
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    const buttons = screen.getAllByText("Sign In");
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("Invalid username or password.");
+    });
+  });
+
+  it("redirects to dashboard when already signed in", async () => {
+    await renderLoginRoutes({ login: vi.fn(), user: { username: "admin" } });
+    await waitFor(() => {
+      expect(screen.getByText("DASHBOARD_HOME")).toBeDefined();
     });
   });
 });

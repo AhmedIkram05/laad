@@ -39,7 +39,7 @@ describe("auth UI finish-offs", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "p" } });
     fireEvent.click(screen.getAllByText("Sign In").pop());
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Login failed. Please check your credentials.");
+      expect(toast.error).toHaveBeenCalledWith("Invalid username or password.");
     });
   });
 

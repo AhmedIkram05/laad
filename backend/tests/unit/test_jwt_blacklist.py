@@ -28,8 +28,9 @@ class TestJWTBlacklist:
         assert exc_info.value.status_code == 401
         assert "revoked" in exc_info.value.detail
 
+    @patch("backend.src.auth.auth_router._user_exists", return_value=True)
     @patch("backend.src.auth.auth_router.get_redis_client")
-    def test_non_blacklisted_token_accepted(self, mock_get_client):
+    def test_non_blacklisted_token_accepted(self, mock_get_client, mock_exists):
         """Test that a non-blacklisted token is accepted."""
         from backend.src.auth.auth_router import get_current_user
 
@@ -46,8 +47,9 @@ class TestJWTBlacklist:
         assert result["sub"] == "testuser"
         assert result["role"] == "user"
 
+    @patch("backend.src.auth.auth_router._user_exists", return_value=True)
     @patch("backend.src.auth.auth_router.get_redis_client")
-    def test_blacklist_ignored_when_redis_down(self, mock_get_client):
+    def test_blacklist_ignored_when_redis_down(self, mock_get_client, mock_exists):
         """Test that blacklist check is bypassed when Redis is unavailable."""
         from backend.src.auth.auth_router import get_current_user
 
