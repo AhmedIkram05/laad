@@ -6,6 +6,35 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
+// Stub Chart.js: jsdom has no canvas; real chart creation crashes under
+// fake-timer advances in the FE-16 interval test (same mocks as
+// AnalyticsCoverage.test.jsx).
+vi.mock("chart.js", () => ({
+  Chart: { register: vi.fn() },
+  CategoryScale: {},
+  LinearScale: {},
+  PointElement: {},
+  LineElement: {},
+  BarElement: {},
+  ArcElement: {},
+  Title: {},
+  Tooltip: {},
+  Legend: {},
+  Filler: {},
+}));
+
+vi.mock("react-chartjs-2", () => {
+  const React = require("react");
+  return {
+    Bar: ({ data }) =>
+      React.createElement("div", { "data-testid": "bar-chart" }, JSON.stringify(data)),
+    Line: ({ data }) =>
+      React.createElement("div", { "data-testid": "line-chart" }, JSON.stringify(data)),
+    Doughnut: ({ data }) =>
+      React.createElement("div", { "data-testid": "doughnut-chart" }, JSON.stringify(data)),
+  };
+});
+
 const ENDPOINTS = [
   "/api/insights/stats/realtime",
   "/api/insights/events",
