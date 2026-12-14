@@ -63,11 +63,27 @@ function AnomalyData() {
         ]);
 
         // Never fall back to another type's analysis: showing the wrong root
-        // cause is worse than showing "no analysis available".
-        const analysis =
-          (analysisRes?.data || []).find(
-            (item) => item.Anomaly === anomaly_type
-          ) || null;
+        // cause is worse than showing "no analysis available". When the
+        // route carries an anomaly id, match the analysis row by id first
+        // (backend detailed rows emit `id`) so a same-type anomaly for a
+        // different ATM cannot win; fall back to the type match only when
+        // rows carry no id at all.
+        const analysisRows = analysisRes?.data || [];
+        let analysis = null;
+        if (id) {
+          analysis =
+            analysisRows.find((item) => String(item.id) === String(id)) ||
+            // Legacy rows without ids: fall back to the type match. If
+            // rows do carry ids but none match, show no analysis rather
+            // than another ATM's.
+            (analysisRows.some((item) => item.id != null)
+              ? null
+              : analysisRows.find((item) => item.Anomaly === anomaly_type)) ||
+            null;
+        } else {
+          analysis =
+            analysisRows.find((item) => item.Anomaly === anomaly_type) || null;
+        }
 
         const matchedAnomaly = id
           ? anomaliesRes

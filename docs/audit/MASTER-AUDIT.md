@@ -6091,7 +6091,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 
 ### FE — Frontend
 
-- [ ] **FE-01** `Critical` — Anomaly detail can silently display a different anomaly's analysis
+- [x] **FE-01** `Critical` — Anomaly detail can silently display a different anomaly's analysis
 - [x] **FE-02** `Critical` — Anomaly list is silently truncated at 200 rows while the UI presents a complete count and pagination
 - [x] **FE-03** `High` — JWT persisted in `localStorage` (XSS credential theft)
 - [x] **FE-04** `High` — Expired/invalid sessions are never handled globally; 401s only surface as strings
