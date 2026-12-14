@@ -75,6 +75,23 @@ class TestHandleMetric:
 
             assert result is False
 
+    def test_raw_input_truncated_in_ingestion_errors(self):
+        """KAF-30: oversized malformed payloads are capped before storage."""
+        from backend.kafka.handlers.metric_handler import (
+            MAX_RAW_INPUT_CHARS,
+            _route_to_ingestion_errors,
+        )
+
+        with patch("backend.kafka.handlers.metric_handler.get_cursor") as mock_gc:
+            mock_cur = MagicMock()
+            mock_gc.return_value.__enter__ = MagicMock(return_value=mock_cur)
+            mock_gc.return_value.__exit__ = MagicMock(return_value=False)
+
+            _route_to_ingestion_errors("PROMETHEUS", "detail", "x" * 10000)
+
+            stored = mock_cur.execute.call_args[0][1][2]
+            assert len(stored) == MAX_RAW_INPUT_CHARS
+
     def test_invalid_timestamp_routes_to_ingestion_errors(self):
         msg = {
             "message_id": "m-bad-ts",

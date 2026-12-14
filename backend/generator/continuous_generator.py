@@ -179,6 +179,8 @@ def main() -> None:
             backoff = min(60, backoff * 2)
         time.sleep(backoff)
 
+    producer.close()
+
 
 if __name__ == "__main__":
     main()

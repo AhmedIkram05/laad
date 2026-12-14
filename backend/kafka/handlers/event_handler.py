@@ -31,6 +31,10 @@ log = logging.getLogger(__name__)
 
 REQUIRED_FIELDS = {"message_id", "timestamp", "source", "severity"}
 
+# Cap stored malformed payloads: consumer accepts up to 10 MB messages, and
+# truncating here bounds ingestion_errors growth per bad message.
+MAX_RAW_INPUT_CHARS = 2000
+
 # execute_values template (single %s replaced with the value rows) — used by
 # the consumer to flush a whole poll batch in one INSERT + COMMIT.
 EVENT_BATCH_INSERT_SQL = """
@@ -134,6 +138,7 @@ def handle_event(
 
 
 def _route_to_ingestion_errors(source: str, error_detail: str, raw_input: str) -> None:
+    raw_input = raw_input[:MAX_RAW_INPUT_CHARS]
     try:
         with get_cursor(commit=True) as cur:
             cur.execute(

@@ -163,3 +163,32 @@ class TestBackfill:
         import backend.generator.continuous_generator as cg
 
         assert cg._in_backfill is False
+
+
+class TestMainShutdownClosesProducer:
+    def test_producer_closed_after_live_loop_exits(self):
+        """KAF-22: live-loop shutdown must flush/close the producer."""
+        import backend.generator.continuous_generator as cg
+
+        producer = MagicMock()
+        mock_cur = MagicMock()
+        mock_cur.fetchone.return_value = {"count": 1}
+
+        def first_tick(*_a, **_k):
+            cg._shutdown_requested = True
+
+        with (
+            patch("backend.kafka.producer.get_producer", return_value=producer),
+            patch("backend.src.database.connection.get_cursor") as mock_gc,
+            patch("backend.generator.continuous_generator.backfill"),
+            patch(
+                "backend.generator.continuous_generator.emit_tick",
+                side_effect=first_tick,
+            ),
+            patch("backend.generator.continuous_generator.time.sleep"),
+        ):
+            mock_gc.return_value.__enter__ = MagicMock(return_value=mock_cur)
+            mock_gc.return_value.__exit__ = MagicMock(return_value=False)
+            cg.main()
+
+        producer.close.assert_called_once()
