@@ -60,7 +60,8 @@ const defaultAnomaliesData = {
 async function renderComponent(
   anomalyType = "network",
   analysisData = defaultAnalysisData,
-  anomaliesData = defaultAnomaliesData
+  anomaliesData = defaultAnomaliesData,
+  routeId = "1"
 ) {
   mockFetchDetailedAnalysis.mockResolvedValue(analysisData);
   mockFetchAnomalies.mockResolvedValue(anomaliesData);
@@ -71,7 +72,7 @@ async function renderComponent(
 
   const { default: AnomalyData } = await import("../../pages/AnomalyData");
   return render(
-    <MemoryRouter initialEntries={[`/data/${anomalyType}/1`]}>
+    <MemoryRouter initialEntries={[`/data/${anomalyType}/${routeId}`]}>
       <Routes>
         <Route path="/data/:anomaly_type/:id" element={<AnomalyData />} />
       </Routes>
@@ -92,6 +93,32 @@ describe("AnomalyData Coverage", () => {
     await waitFor(() => {
       expect(screen.getByText("Network Timeout Cascade")).toBeDefined();
     });
+  });
+
+  it("shows the analysis row matching the route id, not the first same-type row (FE-01)", async () => {
+    const row = (id, title) => ({
+      ...defaultAnalysisData.data[0],
+      id,
+      Title: title,
+    });
+    await renderComponent(
+      "network",
+      { data: [row(1, "Wrong ATM Analysis"), row(2, "Right ATM Analysis")] },
+      {
+        data: [
+          {
+            ...defaultAnomaliesData.data[0],
+            id: 2,
+          },
+        ],
+      },
+      "2"
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Right ATM Analysis")).toBeDefined();
+    });
+    expect(screen.queryByText("Wrong ATM Analysis")).toBeNull();
   });
 
   it("shows loading skeleton while fetching", async () => {
