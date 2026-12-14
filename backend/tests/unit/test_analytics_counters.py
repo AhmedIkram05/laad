@@ -110,7 +110,7 @@ class TestAnalyticsCounters:
         mock_client.mget.side_effect = lambda keys: [
             "42" if key.endswith(current_hour) else "10" for key in keys
         ]
-        mock_client.zrange.return_value = [("A1", 5.0)]
+        mock_client.pipeline.return_value.execute.return_value = [[("A1", 5.0)]]
         mock_client.pfcount.return_value = 10
         mock_get_client.return_value = mock_client
 
@@ -124,6 +124,38 @@ class TestAnalyticsCounters:
         # Only current_hour events should be included (old_hour filtered out)
         assert result["events_by_source"] == {"ATM_APP": 42}
         assert result["anomaly_types"] == {"A1": 5}
+
+    @patch("backend.src.analytics.analytics_router.get_redis_client")
+    def test_realtime_stats_pipelines_anomaly_zranges(self, mock_get_client):
+        """API-16: anomaly counters across hour keys are fetched in one pipeline."""
+        from backend.src.analytics.analytics_router import get_realtime_stats
+
+        mock_client = MagicMock()
+        now = datetime.now(timezone.utc)
+        hour1 = now.strftime("%Y-%m-%dT%H")
+        hour2 = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H")
+        mock_client.scan_iter.side_effect = lambda pattern: {
+            "stats:events:*": [],
+            "stats:anomaly:type:*": [
+                f"stats:anomaly:type:{hour1}",
+                f"stats:anomaly:type:{hour2}",
+            ],
+        }.get(pattern, [])
+        mock_client.pipeline.return_value.execute.return_value = [
+            [("A1", 5.0), ("A2", 2.0)],
+            [("A1", 3.0)],
+        ]
+        mock_client.pfcount.return_value = 0
+        mock_get_client.return_value = mock_client
+
+        result = get_realtime_stats(
+            hours=24, current_user={"sub": "admin", "role": "admin"}
+        )
+
+        assert result["anomaly_types"] == {"A1": 8, "A2": 2}
+        # Pipeline used exactly once; no per-key zrange round-trips.
+        mock_client.pipeline.assert_called_once()
+        mock_client.zrange.assert_not_called()
 
     @patch("backend.src.analytics.analytics_router.get_redis_client")
     def test_realtime_stats_all_time_uses_db(self, mock_get_client):

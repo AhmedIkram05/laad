@@ -418,8 +418,9 @@ def get_realtime_stats(
                     )
 
             anomaly_keys = list(client.scan_iter(f"{ANOMALY_COUNTER_PREFIX}type:*"))
+            # Filter by hour bucket from key: stats:anomaly:type:{hour}
+            fresh_keys = []
             for key in anomaly_keys:
-                # Filter by hour bucket from key: stats:anomaly:type:{hour}
                 hour_str = key.replace(f"{ANOMALY_COUNTER_PREFIX}type:", "")
                 try:
                     key_hour = datetime.strptime(hour_str, "%Y-%m-%dT%H").replace(
@@ -429,9 +430,15 @@ def get_realtime_stats(
                         continue
                 except ValueError:
                     continue
-                entries = client.zrange(key, 0, -1, withscores=True)
-                for atype, score in entries:
-                    anomaly_types[atype] = anomaly_types.get(atype, 0) + int(score)
+                fresh_keys.append(key)
+            if fresh_keys:
+                # One pipelined round-trip instead of a zrange per key.
+                pipe = client.pipeline()
+                for key in fresh_keys:
+                    pipe.zrange(key, 0, -1, withscores=True)
+                for entries in pipe.execute():
+                    for atype, score in entries:
+                        anomaly_types[atype] = anomaly_types.get(atype, 0) + int(score)
         except Exception as e:
             logger.warning(f"Redis stats failed, falling back to DB: {e}")
 
