@@ -5880,7 +5880,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-06** `High` — Login rate limit uses the proxy IP in production
 - [x] **API-07** `High` — Redis outage adds up to 2 seconds to every authenticated request
 - [x] **API-08** `High` — All-time analytics (`hours=0`) builds an unbounded bucket list
-- [ ] **API-09** `Medium` — Group-by representative row ignores the active filters
+- [x] **API-09** `Medium` — Group-by representative row ignores the active filters
 - [x] **API-10** `Medium` — MAJOR severity is omitted from the group severity ranking
 - [x] **API-11** `Medium` — `PATCH /resolve` is a toggle, not an idempotent resolve
 - [x] **API-12** `Medium` — Anomalies list `limit` has no upper bound
