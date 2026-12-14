@@ -5890,7 +5890,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **API-16** `Medium` — Realtime stats uses blocking `KEYS` and N+1 Redis calls
 - [ ] **API-17** `Medium` — `/analysis/metrics` summary ignores the requested filters
 - [x] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
-- [ ] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
+- [x] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
 - [x] **API-20** `Medium` — Password length is unbounded; bcrypt silently truncates at 72 bytes
 - [ ] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
 - [ ] **API-22** `Medium` — Migrations are never applied automatically
