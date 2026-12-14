@@ -462,6 +462,37 @@ class TestListGroupingModes:
             app.dependency_overrides.clear()
             release_conn(conn)
 
+    def test_group_by_representative_respects_severity_filter(self):
+        """API-09: with severity=LOW, representative fields must come from
+        the LOW row, not the higher-severity row a hardcoded
+        representative query would pick."""
+        conn = _setup()
+        try:
+            with TestClient(app) as client:
+                _seed_anomaly(
+                    conn, anomaly_type="A1", atm_id="ATM-GB-0001", severity="CRITICAL"
+                )
+                low_id = _seed_anomaly(
+                    conn, anomaly_type="A1", atm_id="ATM-GB-0001", severity="LOW"
+                )
+                headers = _login(client)
+
+                resp = client.get(
+                    "/anomalies",
+                    params={"group_by": "atm_anomaly", "severity": "LOW"},
+                    headers=headers,
+                )
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["total"] == 1
+                row = body["data"][0]
+                assert row["count"] == 1
+                assert row["representative_id"] == low_id
+                assert row["representative_severity"] == "LOW"
+        finally:
+            app.dependency_overrides.clear()
+            release_conn(conn)
+
     def test_group_by_title_atm(self):
         conn = _setup()
         try:
