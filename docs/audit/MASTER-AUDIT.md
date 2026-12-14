@@ -6116,8 +6116,8 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **FE-23** `Medium` — Two competing theme systems; stored theme is ignored and `lib/theme.ts` is dead code
 - [x] **FE-24** `Medium` — API errors lose HTTP status; all 404s are reported with a RAG-specific message
 - [x] **FE-25** `Medium` — RAG query cannot be cancelled; state updates after navigation
-- [ ] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
-- [ ] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
+- [x] **FE-26** `Medium` — Anomaly detail couples the two fetches with `Promise.all` and never cancels on unmount
+- [x] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
 - [x] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
 - [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
 - [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers

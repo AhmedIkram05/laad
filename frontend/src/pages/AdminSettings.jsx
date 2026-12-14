@@ -9,7 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Trash2, Save, UserPlus, RefreshCw, AlertCircle, Eye, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import { formatUKDateTime } from "../lib/utils";
-import { notifyAuthExpired } from "../api/api";
+import { request } from "../api/api";
 
 const RETENTION_OPTIONS = [1, 7, 30, 60, 90, 365];
 
@@ -39,52 +39,45 @@ function AdminSettings() {
   const INGESTION_PER_PAGE = 10;
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     async function loadRetention() {
       try {
-        const res = await fetch("/api/admin/retention", { credentials: "include" });
-        if (res.status === 401) { notifyAuthExpired(); return; }
-        const data = await res.json();
-        if (!cancelled && res.ok) {
+        const data = await request("/api/admin/retention", { signal: controller.signal });
+        if (!controller.signal.aborted) {
           setRetentionDays(data.retention_days);
           setRetentionUpdatedAt(data.updated_at);
         }
       } catch {
-        if (!cancelled) console.error("Failed to load retention");
+        if (!controller.signal.aborted) console.error("Failed to load retention");
       }
     }
     async function loadErrors() {
       try {
-        const res = await fetch(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=0`, {
-          credentials: "include",
-        });
-        if (res.status === 401) { notifyAuthExpired(); return; }
-        const data = await res.json();
-        if (!cancelled && res.ok) {
+        const data = await request(
+          `/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=0`,
+          { signal: controller.signal }
+        );
+        if (!controller.signal.aborted) {
           setIngestionErrors(data.data || []);
           setIngestionTotal(data.total || 0);
           setIngestionPage(1);
         }
       } catch {
-        if (!cancelled) console.error("Failed to load ingestion errors");
+        if (!controller.signal.aborted) console.error("Failed to load ingestion errors");
       } finally {
-        if (!cancelled) setIngestionLoading(false);
+        if (!controller.signal.aborted) setIngestionLoading(false);
       }
     }
     loadRetention();
     loadErrors();
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, []);
 
   const loadRetention = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/retention", { credentials: "include" });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      const data = await res.json();
-      if (res.ok) {
-        setRetentionDays(data.retention_days);
-        setRetentionUpdatedAt(data.updated_at);
-      }
+      const data = await request("/api/admin/retention");
+      setRetentionDays(data.retention_days);
+      setRetentionUpdatedAt(data.updated_at);
     } catch {
       console.error("Failed to load retention");
     }
@@ -94,16 +87,10 @@ function AdminSettings() {
     setIngestionLoading(true);
     const offset = (page - 1) * INGESTION_PER_PAGE;
     try {
-      const res = await fetch(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=${offset}`, {
-        credentials: "include",
-      });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      const data = await res.json();
-      if (res.ok) {
-        setIngestionErrors(data.data || []);
-        setIngestionTotal(data.total || 0);
-        setIngestionPage(page);
-      }
+      const data = await request(`/api/admin/ingestion-errors?limit=${INGESTION_PER_PAGE}&offset=${offset}`);
+      setIngestionErrors(data.data || []);
+      setIngestionTotal(data.total || 0);
+      setIngestionPage(page);
     } catch {
       console.error("Failed to load ingestion errors");
     } finally {
@@ -114,41 +101,26 @@ function AdminSettings() {
   const clearIngestionErrors = async () => {
     if (!confirm("Delete all ingestion error records?")) return;
     try {
-      const res = await fetch("/api/admin/ingestion-errors", {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(`Cleared ${data.deleted} ingestion errors`);
-        loadIngestionErrors(1);
-      } else {
-        toast.error(data.detail || "Failed to clear errors");
-      }
-    } catch {
-      toast.error("Could not reach server");
+      const data = await request("/api/admin/ingestion-errors", { method: "DELETE" });
+      toast.success(`Cleared ${data.deleted} ingestion errors`);
+      loadIngestionErrors(1);
+    } catch (err) {
+      toast.error(err.status ? err.message : "Could not reach server");
     }
   };
 
   const saveRetention = async () => {
     setSavingRetention(true);
     try {
-      const res = await fetch("/api/admin/retention", {
+      await request("/api/admin/retention", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" }, credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ days: retentionDays }),
       });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      if (res.ok) {
-        toast.success("Retention settings saved");
-        await loadRetention();
-      } else {
-        const err = await res.json();
-        toast.error(err.detail || "Failed to save retention");
-      }
-    } catch {
-      toast.error("Could not reach server");
+      toast.success("Retention settings saved");
+      await loadRetention();
+    } catch (err) {
+      toast.error(err.status ? err.message : "Could not reach server");
     } finally {
       setSavingRetention(false);
     }
@@ -159,20 +131,11 @@ function AdminSettings() {
     setRetentionCleanupRunning(true);
     setRetentionCleanupResult(null);
     try {
-      const res = await fetch("/api/admin/cleanup/run", {
-        method: "POST",
-        credentials: "include",
-      });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      const data = await res.json();
-      if (res.ok) {
-        setRetentionCleanupResult(data);
-        toast.success(`Retention cleanup complete: ${Object.values(data.deleted || {}).reduce((a, b) => a + b, 0)} rows deleted`);
-      } else {
-        toast.error(data.detail || "Cleanup failed");
-      }
-    } catch {
-      toast.error("Could not reach server");
+      const data = await request("/api/admin/cleanup/run", { method: "POST" });
+      setRetentionCleanupResult(data);
+      toast.success(`Retention cleanup complete: ${Object.values(data.deleted || {}).reduce((a, b) => a + b, 0)} rows deleted`);
+    } catch (err) {
+      toast.error(err.status ? err.message : "Could not reach server");
     } finally {
       setRetentionCleanupRunning(false);
     }
@@ -183,21 +146,12 @@ function AdminSettings() {
     setCleanupRunning(true);
     setCleanupResult(null);
     try {
-      const res = await fetch("/api/admin/cleanup/wipe", {
-        method: "POST",
-        credentials: "include",
-      });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      const data = await res.json();
-      if (res.ok) {
-        setCleanupResult(data);
-        toast.success("Data wipe complete");
-        loadIngestionErrors(1);
-      } else {
-        toast.error(data.detail || "Wipe failed");
-      }
-    } catch {
-      toast.error("Could not reach server");
+      const data = await request("/api/admin/cleanup/wipe", { method: "POST" });
+      setCleanupResult(data);
+      toast.success("Data wipe complete");
+      loadIngestionErrors(1);
+    } catch (err) {
+      toast.error(err.status ? err.message : "Could not reach server");
     } finally {
       setCleanupRunning(false);
     }
@@ -214,24 +168,18 @@ function AdminSettings() {
     }
     setCreating(true);
     try {
-      const res = await fetch("/api/admin/users", {
+      const data = await request("/api/admin/users", {
         method: "POST",
-        headers: { "Content-Type": "application/json" }, credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: cUsername, password: cPassword, confirm_password: cPasswordConfirm, role: cRole }),
       });
-      if (res.status === 401) { notifyAuthExpired(); return; }
-      const data = await res.json();
-      if (res.ok) {
-        setCreateMsg(`Created user ${data.username} (${data.role})`);
-        setCUsername("");
-        setCPassword("");
-        setCPasswordConfirm("");
-        toast.success("User created successfully");
-      } else {
-        toast.error(data.detail || "Create failed");
-      }
-    } catch {
-      toast.error("Could not reach server");
+      setCreateMsg(`Created user ${data.username} (${data.role})`);
+      setCUsername("");
+      setCPassword("");
+      setCPasswordConfirm("");
+      toast.success("User created successfully");
+    } catch (err) {
+      toast.error(err.status ? err.message : "Could not reach server");
     } finally {
       setCreating(false);
     }

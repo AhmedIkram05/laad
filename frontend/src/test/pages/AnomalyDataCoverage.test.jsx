@@ -149,8 +149,8 @@ describe("AnomalyData Coverage", () => {
     await renderComponent();
 
     await waitFor(() => {
-      expect(mockFetchDetailedAnalysis).toHaveBeenCalledWith("network");
-      expect(mockFetchAnomalyById).toHaveBeenCalledWith("1");
+      expect(mockFetchDetailedAnalysis).toHaveBeenCalledWith("network", expect.any(AbortSignal));
+      expect(mockFetchAnomalyById).toHaveBeenCalledWith("1", expect.any(AbortSignal));
       expect(mockFetchAnomalies).not.toHaveBeenCalled();
     });
   });

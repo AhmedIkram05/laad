@@ -52,14 +52,17 @@ function AnomalyData() {
   };
 
   useEffect(() => {
+    const controller = new AbortController();
     const load = async () => {
       setLoaded(false);
       setData(null);
       setDbAnomaly(null);
       try {
         const [analysisRes, anomaliesRes] = await Promise.all([
-          fetchDetailedAnalysis(anomaly_type),
-          id ? fetchAnomalyById(id) : fetchAnomalies(null),
+          fetchDetailedAnalysis(anomaly_type, controller.signal),
+          id
+            ? fetchAnomalyById(id, controller.signal)
+            : fetchAnomalies(null, null, "score", null, null, null, null, null, null, 0, 200, controller.signal),
         ]);
 
         // Never fall back to another type's analysis: showing the wrong root
@@ -101,13 +104,15 @@ function AnomalyData() {
           setIsCompleted(true);
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("Failed to fetch data", err);
       } finally {
-        setLoaded(true);
+        if (!controller.signal.aborted) setLoaded(true);
       }
     };
 
     load();
+    return () => controller.abort();
   }, [anomaly_type, id]);
 
   if (!data && !loaded) return (

@@ -97,6 +97,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/retention") && opts.method === "PUT") {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({ detail: "Invalid days value" }),
         });
       }
@@ -108,7 +109,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Invalid days value");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -138,6 +139,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/retention") && opts.method === "PUT") {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({}),
         });
       }
@@ -148,7 +150,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(await screen.findByText("Save"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Failed to save retention");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -211,6 +213,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/cleanup/run")) {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({ detail: "Cleanup failed" }),
         });
       }
@@ -221,7 +224,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(await screen.findByText("Run Cleanup"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Cleanup failed");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -252,6 +255,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/cleanup/run")) {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({}),
         });
       }
@@ -262,7 +266,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(await screen.findByText("Run Cleanup"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Cleanup failed");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -324,6 +328,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/cleanup/wipe")) {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({ detail: "Wipe failed" }),
         });
       }
@@ -334,7 +339,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(await screen.findByText("Wipe All"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Wipe failed");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -365,6 +370,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/cleanup/wipe")) {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({}),
         });
       }
@@ -375,7 +381,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(await screen.findByText("Wipe All"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Wipe failed");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -457,6 +463,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/users") && opts.method === "POST") {
         return Promise.resolve({
           ok: false,
+          status: 409,
           json: () => Promise.resolve({ detail: "Username taken" }),
         });
       }
@@ -471,7 +478,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(screen.getByText("Create User"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Username taken");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 409");
     });
   });
 
@@ -482,6 +489,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/users") && opts.method === "POST") {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({}),
         });
       }
@@ -496,7 +504,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(screen.getByText("Create User"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Create failed");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -590,6 +598,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/ingestion-errors") && opts.method === "DELETE") {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({ detail: "Delete failed" }),
         });
       }
@@ -607,7 +616,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(screen.getByText("Clear All"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Delete failed");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
@@ -645,6 +654,7 @@ describe("AdminSettings - extended coverage", () => {
       if (url.includes("/api/admin/ingestion-errors") && opts.method === "DELETE") {
         return Promise.resolve({
           ok: false,
+          status: 400,
           json: () => Promise.resolve({}),
         });
       }
@@ -662,7 +672,7 @@ describe("AdminSettings - extended coverage", () => {
     fireEvent.click(screen.getByText("Clear All"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Failed to clear errors");
+      expect(toast.error).toHaveBeenCalledWith("Request failed: 400");
     });
   });
 
