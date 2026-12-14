@@ -6001,7 +6001,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-08** `High` — AnomalySyncer marks rows synced before the Chroma flush succeeds
 - [x] **KAF-09** `High` — `AnomalySyncer` only ever queries the latest 100 rows, starving older unsynced anomalies
 - [x] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
-- [ ] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
+- [x] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
 - [ ] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
 - [x] **KAF-13** `High` — `backoff` is unbound on the first failed tick, crashing the generator
 - [x] **KAF-14** `High` — Chroma embedding/upsert runs inline in the poll loop with no timeout
@@ -6049,14 +6049,14 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-04** `High` — `predict`/`predict_proba` errors are outside the per-entity try/except and abort the whole cycle
 - [x] **ML-05** `High` — Stale-artifact guard validates only the scaler; stale artifacts are never re-downloaded
 - [x] **ML-06** `High` — Z-score layer runs on raw, unscaled features with an absolute std floor, so a single large-scale metric dominates
-- [ ] **ML-07** `High` — Legacy `AnomalyDetector.save_anomalies` suppresses every future anomaly of the same type/ATM forever
-- [ ] **ML-08** `High` — The ON CONFLICT dedupe constraint can never fire because `detected_at` is `now()`; dedupe is a TOCTOU SELECT
+- [x] **ML-07** `High` — Legacy `AnomalyDetector.save_anomalies` suppresses every future anomaly of the same type/ATM forever
+- [x] **ML-08** `High` — The ON CONFLICT dedupe constraint can never fire because `detected_at` is `now()`; dedupe is a TOCTOU SELECT
 - [x] **ML-09** `High` — Redis Pub/Sub reports success with zero subscribers, has no retry, and publishes duplicates
 - [x] **ML-10** `High` — SageMaker upload script hardcodes a single MLflow run id, verifies nothing, and overwrites silently
 - [x] **ML-11** `High` — Isolation Forest contamination is grid-searched with a metric that ignores it; the `predict()` gate is therefore arbitrary
 - [x] **ML-12** `High` — Cross-validation uses shuffled folds over 50%-overlapping windows, inflating reported metrics
 - [x] **ML-13** `High` — `if_precision` is actually accuracy computed on data the IF was fitted on
-- [ ] **ML-14** `High` — No finite-value validation at the inference boundary; `"inf"`/overflow poisons the vector
+- [x] **ML-14** `High` — No finite-value validation at the inference boundary; `"inf"`/overflow poisons the vector
 - [x] **ML-15** `High` — A7 out-of-order detection is silently disabled for datetime timestamps (the production type)
 - [ ] **ML-16** `High` — SageMaker cross-check sends the wrong feature semantics, blocks the poll loop, and its prediction is discarded
 - [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
@@ -6092,18 +6092,18 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 ### FE — Frontend
 
 - [ ] **FE-01** `Critical` — Anomaly detail can silently display a different anomaly's analysis
-- [ ] **FE-02** `Critical` — Anomaly list is silently truncated at 200 rows while the UI presents a complete count and pagination
-- [ ] **FE-03** `High` — JWT persisted in `localStorage` (XSS credential theft)
+- [x] **FE-02** `Critical` — Anomaly list is silently truncated at 200 rows while the UI presents a complete count and pagination
+- [x] **FE-03** `High` — JWT persisted in `localStorage` (XSS credential theft)
 - [x] **FE-04** `High` — Expired/invalid sessions are never handled globally; 401s only surface as strings
-- [ ] **FE-05** `High` — Failed logout leaves a valid HttpOnly cookie; the user is silently logged back in
-- [ ] **FE-06** `High` — AdminSettings bypasses the API helper and sends `Authorization: Bearer null`
-- [ ] **FE-07** `High` — Anomaly detail cannot resolve completed anomalies (fetches with `is_active=1`)
-- [ ] **FE-08** `High` — Mobile layout is unusable: fixed 240px sidebar plus `ml-60` on a 390px viewport
-- [ ] **FE-09** `High` — No error boundary; corrupt sidebar preference crashes the whole app
+- [x] **FE-05** `High` — Failed logout leaves a valid HttpOnly cookie; the user is silently logged back in
+- [x] **FE-06** `High` — AdminSettings bypasses the API helper and sends `Authorization: Bearer null`
+- [x] **FE-07** `High` — Anomaly detail cannot resolve completed anomalies (fetches with `is_active=1`)
+- [x] **FE-08** `High` — Mobile layout is unusable: fixed 240px sidebar plus `ml-60` on a 390px viewport
+- [x] **FE-09** `High` — No error boundary; corrupt sidebar preference crashes the whole app
 - [ ] **FE-10** `High` — Public Signup page is non-functional in the default deployment
-- [ ] **FE-11** `High` — nginx's 60s proxy timeout is shorter than the 90s RAG client timeout
-- [ ] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
-- [ ] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app
+- [x] **FE-11** `High` — nginx's 60s proxy timeout is shorter than the 90s RAG client timeout
+- [x] **FE-12** `High` — Analytics polling has no per-request timeout; one hung request freezes polling forever
+- [x] **FE-13** `High` — `/auth/me` has no timeout; a hung auth check leaves a blank app
 - [x] **FE-14** `Medium` — RAG history pagination counter is not reset when the tab re-fetches page 1
 - [x] **FE-15** `Medium` — Chat history is persisted globally in localStorage and survives logout (cross-user leak)
 - [x] **FE-16** `Medium` — Analytics poll runs 4 requests every 5s (including static metric list) and has a stale-closure dependency
