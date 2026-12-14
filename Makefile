@@ -49,11 +49,11 @@ all:
 
 rebuild:
 	@echo "==> Stopping all containers and removing all volumes/images..."
-	-docker compose --profile ml down -v --remove-orphans 2>/dev/null; true
-	-docker compose --profile test down -v --remove-orphans 2>/dev/null; true
-	-docker compose down -v --remove-orphans 2>/dev/null; true
+	docker compose --profile ml down -v --remove-orphans 2>/dev/null; true
+	docker compose --profile test down -v --remove-orphans 2>/dev/null; true
+	docker compose down -v --remove-orphans 2>/dev/null; true
 	@echo "==> Removing all LAAD volumes..."
-	-docker volume rm laad_postgres_data laad_postgres_test_data laad_kafka_data laad_chroma_data laad_ollama_data laad_redis_data laad_mlflow_artifacts 2>/dev/null; true
+	docker volume rm laad_postgres_data laad_postgres_test_data laad_kafka_data laad_chroma_data laad_ollama_data laad_redis_data laad_mlflow_artifacts 2>/dev/null; true
 	@echo "==> Starting fresh..."
 	docker compose up -d --build postgres kafka kafka-init chromadb redis ollama ollama-init backend generator kafka-consumer frontend
 	docker compose --profile ml up -d
@@ -87,10 +87,10 @@ rebuild-frontend:
 
 clean:
 	@echo "==> Stopping all services and removing ALL volumes..."
-	-docker compose --profile ml down -v --remove-orphans 2>/dev/null; true
-	-docker compose --profile test down -v --remove-orphans 2>/dev/null; true
-	-docker compose down -v --remove-orphans 2>/dev/null; true
-	-docker volume rm laad_mlflow_artifacts 2>/dev/null; true
+	docker compose --profile ml down -v --remove-orphans 2>/dev/null; true
+	docker compose --profile test down -v --remove-orphans 2>/dev/null; true
+	docker compose down -v --remove-orphans 2>/dev/null; true
+	docker volume rm laad_mlflow_artifacts 2>/dev/null; true
 	@echo "✓ All services stopped and all volumes removed"
 
 # ── Follow Logs ─────────────────────────────────────────────────────────────
@@ -115,8 +115,8 @@ test: test-backend test-frontend test-e2e
 
 test-backend:
 	@echo "==> Stopping any leftover test containers..."
-	-docker compose stop postgres_test pytest 2>/dev/null; true
-	-docker compose rm -f postgres_test pytest 2>/dev/null; true
+	docker compose stop postgres_test pytest 2>/dev/null; true
+	docker compose rm -f postgres_test pytest 2>/dev/null; true
 	@echo "==> Starting backend test environment..."
 	POSTGRES_HOST=postgres_test POSTGRES_DB=atm_platform_test docker compose up --no-deps -d backend
 	docker compose up -d redis
@@ -125,8 +125,8 @@ test-backend:
 	@sleep 8
 	docker compose run --rm --build pytest
 	@echo "==> Stopping backend test environment..."
-	-docker compose stop postgres_test backend pytest redis 2>/dev/null; true
-	-docker compose rm -f postgres_test backend pytest redis 2>/dev/null; true
+	docker compose stop postgres_test backend pytest redis 2>/dev/null; true
+	docker compose rm -f postgres_test backend pytest redis 2>/dev/null; true
 	@echo ""
 	@echo "✓ Backend tests complete!"
 
@@ -143,8 +143,8 @@ test-e2e:
 	@sleep 15
 	docker compose run --rm --build playwright
 	@echo "==> Stopping E2E test stack..."
-	-docker compose stop playwright 2>/dev/null; true
-	-docker compose rm -f playwright 2>/dev/null; true
+	docker compose stop playwright 2>/dev/null; true
+	docker compose rm -f playwright 2>/dev/null; true
 	@echo ""
 	@echo "✓ E2E tests complete!"
 

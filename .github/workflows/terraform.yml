@@ -25,6 +25,7 @@ jobs:
   deploy-switch:
     name: Deploy Switch
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       enabled: ${{ steps.eval.outputs.enabled }}
     steps:
@@ -38,6 +39,7 @@ jobs:
     needs: deploy-switch
     if: needs.deploy-switch.outputs.enabled == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -79,10 +81,6 @@ jobs:
             --framework terraform \
             --compact \
             --quiet
-
-      - name: Clean stale S3 state lock
-        run: |
-          aws s3 rm s3://laad-terraform-state-ahmedikram/laad/terraform.tfstate.tflock || true
 
       - name: Terraform Plan
         id: plan
@@ -161,6 +159,8 @@ jobs:
     needs: plan
     if: vars.AWS_DEPLOY_ENABLED == 'true' && needs.plan.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
     permissions:
       contents: read
       id-token: write
@@ -182,10 +182,6 @@ jobs:
       - name: Terraform Init
         run: terraform init -no-color
         working-directory: terraform
-
-      - name: Clean stale S3 state lock
-        run: |
-          aws s3 rm s3://laad-terraform-state-ahmedikram/laad/terraform.tfstate.tflock || true
 
       # Re-plan on main and apply that exact plan: a failed/stale plan can
       # never be applied, and there is no gap between plan and apply.

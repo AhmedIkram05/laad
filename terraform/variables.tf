@@ -65,3 +65,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "cors_origins" {
+  description = "Comma-separated CORS_ORIGINS for the backend (INF-10). Empty = backend default (localhost dev origin). Set to the real frontend origin(s) (e.g. https://<dist-id>.cloudfront.net) in terraform.tfvars; the CloudFront domain is known only post-apply, so this is a two-phase fill like mlflow_*."
+  type        = string
+  default     = ""
+}
