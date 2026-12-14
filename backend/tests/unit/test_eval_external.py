@@ -91,6 +91,31 @@ class TestEvalExternal:
         after = sorted(p.name for p in model_dir.iterdir())
         assert after == before
 
+    def test_unseen_labels_are_dropped_not_crash(self, tmp_path, capsys):
+        """ML-25: windows whose label the encoder never saw are dropped
+        with a warning instead of crashing le.transform."""
+        import backend.src.anomaly_detection.ml.eval_external as ee
+
+        model_dir = tmp_path / "artifacts"
+        model_dir.mkdir()
+        _fit_models(model_dir)
+
+        rows = _build_rows()
+        for i in range(0, 24, 12):
+            rows[i]["raw_payload"] = {"_anomaly_tag": "A9_UNSEEN_LABEL"}
+
+        eval_json = tmp_path / "eval_data.json"
+        with open(eval_json, "w") as f:
+            json.dump(rows, f)
+
+        with patch.object(ee, "ARTIFACT_DIR", model_dir):
+            with patch.dict("os.environ", {"EVAL_DATA_PATH": str(eval_json)}):
+                ee.main()
+
+        out = capsys.readouterr().out
+        assert "dropping" in out and "A9_UNSEEN_LABEL" in out
+        assert "macro-F1" in out
+
     def test_missing_eval_data_path_exits(self, capsys):
         import backend.src.anomaly_detection.ml.eval_external as ee
 

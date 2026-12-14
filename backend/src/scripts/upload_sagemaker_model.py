@@ -305,7 +305,13 @@ def main(argv=None) -> int:
                 raise UploadError("champion model manifest verification failed")
             log.info("Champion model manifest verified OK")
 
-            s3 = boto3.client("s3", region_name=AWS_REGION)
+            from botocore.config import Config
+
+            s3 = boto3.client(
+                "s3",
+                region_name=AWS_REGION,
+                config=Config(connect_timeout=10, read_timeout=120),
+            )
             with tempfile.TemporaryDirectory() as convert_dir:
                 tar_path = convert_to_sagemaker_tarball(model, Path(convert_dir))
                 model_data_url = publish_to_s3(

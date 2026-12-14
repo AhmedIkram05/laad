@@ -600,3 +600,79 @@ class TestOutOfSampleThresholdCalibration:
             "threshold"
         ]
         assert isinstance(threshold, float)
+
+
+class TestChampionGate:
+    """ML-21: champion alias only moves when the new model beats the
+    incumbent on the comparable metric."""
+
+    def _run_register(self, champ_metrics, temporal_f1=0.5, if_precision=0.8):
+        from types import SimpleNamespace
+
+        from backend.src.anomaly_detection.ml import train as train_mod
+
+        class FakeClient:
+            def __init__(self):
+                self.aliases = []
+
+            def get_model_version_by_alias(self, name, alias):
+                if champ_metrics is None:
+                    raise RuntimeError("no champion alias")
+                return SimpleNamespace(run_id=f"run-{name}")
+
+            def get_run(self, run_id):
+                name = run_id.removeprefix("run-")
+                return SimpleNamespace(
+                    data=SimpleNamespace(metrics=champ_metrics.get(name, {}))
+                )
+
+            def set_registered_model_alias(self, name, alias, version):
+                self.aliases.append((name, version))
+
+            def update_model_version(self, *args, **kwargs):
+                pass
+
+        fake = FakeClient()
+        regs = {
+            train_mod.XGB_MODEL_NAME: SimpleNamespace(version=7),
+            train_mod.IF_MODEL_NAME: SimpleNamespace(version=3),
+        }
+        with (
+            patch.object(
+                train_mod.mlflow,
+                "register_model",
+                side_effect=lambda uri, name, **kw: regs[name],
+            ),
+            patch("mlflow.tracking.MlflowClient", return_value=fake),
+        ):
+            train_mod._register_champion_models(
+                xgb_uri=SimpleNamespace(model_uri="models:/xgb/1"),
+                if_uri=SimpleNamespace(model_uri="models:/if/1"),
+                n_windows=100,
+                n_normal_fit=90,
+                if_precision=if_precision,
+                git_sha="abc1234",
+                cv_mean=0.9,
+                cv_std=0.01,
+                temporal_f1=temporal_f1,
+            )
+        return fake.aliases, train_mod
+
+    def test_worse_xgb_keeps_champion_better_if_promotes(self):
+        from backend.src.anomaly_detection.ml import train as train_mod
+
+        aliases, _ = self._run_register(
+            {
+                train_mod.XGB_MODEL_NAME: {"xgb_temporal_macro_f1": 0.9},
+                train_mod.IF_MODEL_NAME: {"if_anomaly_precision": 0.1},
+            }
+        )
+        assert (train_mod.XGB_MODEL_NAME, "7") not in aliases
+        assert (train_mod.IF_MODEL_NAME, "3") in aliases
+
+    def test_no_incumbent_metric_promotes_both(self):
+        from backend.src.anomaly_detection.ml import train as train_mod
+
+        aliases, _ = self._run_register(None)
+        assert (train_mod.XGB_MODEL_NAME, "7") in aliases
+        assert (train_mod.IF_MODEL_NAME, "3") in aliases
