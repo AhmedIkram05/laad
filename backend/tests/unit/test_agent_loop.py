@@ -473,3 +473,47 @@ def test_chat_model_requires_a_provider():
     with patch.object(agent, "config", fake_config):
         with pytest.raises(RuntimeError, match="No LLM provider"):
             agent._chat_model()
+
+
+class TestGenerateTokenAccounting:
+    def test_generate_accumulates_tokens_into_trace(self):
+        """RAG-18: prompt/completion tokens from the generation response
+        accumulate onto the current AgentTrace."""
+        from backend.src.rag import agent
+        from backend.src.rag.agent_types import AgentTrace
+
+        fake_response = SimpleNamespace(
+            prompt_tokens=123,
+            completion_tokens=45,
+            decision_cost_usd=None,
+            self_consistency_score=None,
+            verbalized_confidence=None,
+            grounding_score=None,
+        )
+        fake_generator = MagicMock()
+        fake_generator.generate.return_value = fake_response
+        fake_estimator = MagicMock()
+        fake_estimator.estimate.return_value = SimpleNamespace(score=0.1, level="low")
+
+        trace = AgentTrace(mode="agentic")
+        tok = agent._current_trace.set(trace)
+        try:
+            with (
+                patch(
+                    "backend.src.rag.generator.get_generator",
+                    return_value=fake_generator,
+                ),
+                patch(
+                    "backend.src.rag.uncertainty.get_uncertainty_estimator",
+                    return_value=fake_estimator,
+                ),
+                patch("backend.src.rag.uncertainty.emit_gate_event"),
+                patch.object(agent, "fuse_evidence", return_value=[]),
+                patch.object(agent, "get_retriever", return_value=None),
+            ):
+                agent._generate("q", None, [], 3, None)
+        finally:
+            agent._current_trace.reset(tok)
+
+        assert trace.tokens_in == 123
+        assert trace.tokens_out == 45

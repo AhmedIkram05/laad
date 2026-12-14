@@ -44,3 +44,7 @@ class AgentTrace:
     # was inactive). Flows through asdict() → record_trace → TraceRecord.
     provider: Optional[str] = None
     cost_usd: Optional[float] = None
+    # LLM token usage accumulated from generation responses (RAG-18);
+    # flows via asdict() -> record_trace._from_trace -> rag_agent_traces.
+    tokens_in: int = 0
+    tokens_out: int = 0

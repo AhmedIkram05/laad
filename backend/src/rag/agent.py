@@ -752,6 +752,11 @@ def _generate(
     # getattr because test fakes return duck-typed responses without the field.
     decision_cost = getattr(response, "decision_cost_usd", None)
     trace = _current_trace.get()
+    if trace is not None:
+        # Token accounting (RAG-18): accumulate provider-reported usage
+        # from the generation response into the run trace.
+        trace.tokens_in += getattr(response, "prompt_tokens", None) or 0
+        trace.tokens_out += getattr(response, "completion_tokens", None) or 0
     if trace is not None and decision_cost is not None:
         trace.provider = "jev"
         trace.cost_usd = (trace.cost_usd or 0.0) + decision_cost

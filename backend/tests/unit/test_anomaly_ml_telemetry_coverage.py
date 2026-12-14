@@ -896,3 +896,22 @@ class TestTrainHelpers:
                 rng.normal(size=(10, 4)),
             )
         assert isinstance(out, dict)
+
+
+class TestTraceTokenMapping:
+    def test_from_trace_maps_tokens(self):
+        """RAG-18: tokens_in/out survive _from_trace into TraceRecord."""
+        from backend.src.rag.telemetry import _from_trace
+
+        record = _from_trace({"tokens_in": 123, "tokens_out": 45})
+        assert record.tokens_in == 123
+        assert record.tokens_out == 45
+        assert record.to_dict()["tokens_in"] == 123
+        assert record.to_dict()["tokens_out"] == 45
+
+    def test_from_trace_defaults_tokens_to_zero(self):
+        from backend.src.rag.telemetry import _from_trace
+
+        record = _from_trace({})
+        assert record.tokens_in == 0
+        assert record.tokens_out == 0
