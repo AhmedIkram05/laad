@@ -112,3 +112,42 @@ describe("Analytics polling hardening (#16)", () => {
     });
   });
 });
+
+describe("Analytics interval refresh (FE-16)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does not refetch the static metrics list on interval refresh", async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn().mockImplementation((url) =>
+      Promise.resolve(
+        okJson(
+          String(url).includes("/api/insights/metrics/list")
+            ? { metrics: [] }
+            : { time_series: [], events_by_source: {}, anomaly_types: {} }
+        )
+      )
+    );
+
+    await renderAnalytics();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const listCalls = () =>
+      globalThis.fetch.mock.calls.filter((c) =>
+        String(c[0]).includes("/api/insights/metrics/list")
+      ).length;
+    expect(listCalls()).toBe(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    // Tick refetches realtime/events/metrics only — not the static list.
+    expect(listCalls()).toBe(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(7);
+  });
+});

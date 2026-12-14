@@ -356,7 +356,7 @@ function DiagnosticAssistant() {
                       key={i}
                       variant="outline"
                       size="sm"
-                      onClick={() => setInput(q.text)}
+                      onClick={() => submitQuery(q.text)}
                       className="justify-start gap-2 h-auto py-2.5 text-left hover:border-violet-500/50 hover:bg-violet-500/10 hover:text-violet-700 transition-all"
                     >
                       <q.icon className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
@@ -370,6 +370,7 @@ function DiagnosticAssistant() {
 
           <form onSubmit={handleSubmit} className="flex gap-2 mt-4 pt-4 border-t border-border">
             <Input
+              aria-label="Diagnostic query"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about ATM errors, anomalies, or troubleshooting..."

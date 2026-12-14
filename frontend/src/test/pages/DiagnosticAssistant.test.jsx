@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 describe("DiagnosticAssistant", () => {
@@ -197,5 +197,65 @@ describe("DiagnosticAssistant", () => {
 
     const emptyMsg = await screen.findByText(/No query history yet/i, {}, { timeout: 3000 });
     expect(emptyMsg).toBeDefined();
+  });
+});
+
+describe("DiagnosticAssistant input labelling and examples (FE-22)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  async function renderWith(contextValue) {
+    const { RAGContext } = await import("../../providers/RAGProvider");
+    const { default: DiagnosticAssistant } = await import("../../pages/DiagnosticAssistant");
+    return render(
+      <RAGContext.Provider value={contextValue}>
+        <MemoryRouter>
+          <DiagnosticAssistant />
+        </MemoryRouter>
+      </RAGContext.Provider>
+    );
+  }
+
+  const baseContext = {
+    input: "",
+    setInput: vi.fn(),
+    loading: false,
+    activeTab: "chat",
+    setActiveTab: vi.fn(),
+    handleNewChat: vi.fn(),
+    setMessages: vi.fn(),
+  };
+
+  it("labels the diagnostic query input", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([]),
+    });
+    await renderWith({
+      ...baseContext,
+      messages: [{ id: 0, role: "assistant", content: "hi" }],
+      submitQuery: vi.fn(),
+    });
+    expect(screen.getByLabelText("Diagnostic query")).toBeDefined();
+  });
+
+  it("submits the query when an example prompt is clicked", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([]),
+    });
+    const submitQuery = vi.fn();
+    await renderWith({ ...baseContext, messages: [], submitQuery });
+
+    await waitFor(() => {
+      expect(screen.getByText("Try asking about")).toBeDefined();
+    });
+    fireEvent.click(screen.getByText(/why is ATM-GB-0001|ATM.*offline|error/i));
+
+    expect(submitQuery).toHaveBeenCalled();
+    expect(typeof submitQuery.mock.calls[0][0]).toBe("string");
+    expect(submitQuery.mock.calls[0][0].length).toBeGreaterThan(0);
   });
 });

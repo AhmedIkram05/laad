@@ -46,6 +46,7 @@ export function RAGProvider({ children }) {
   );
   const [loading, setLoading] = useState(false);
   const loadingRef = useRef(false);
+  const abortRef = useRef(null);
 
   const persistMessages = useCallback((updater) => {
     setMessagesState((prev) => {
@@ -82,8 +83,10 @@ export function RAGProvider({ children }) {
     loadingRef.current = true;
     setLoading(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const response = await queryRAG(queryText, null, 10, true);
+      const response = await queryRAG(queryText, null, 10, true, true, true, true, controller.signal);
       const assistantMsg = {
         id: Date.now() + 1,
         role: "assistant",
@@ -103,6 +106,7 @@ export function RAGProvider({ children }) {
       };
       persistMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
+      if (controller.signal.aborted) return;
       persistMessages((prev) => [
         ...prev,
         { id: Date.now() + 1, role: "assistant", content: `Error: ${err.message}` },
@@ -115,6 +119,9 @@ export function RAGProvider({ children }) {
   }, [persistMessages, setInput]);
 
   const handleNewChat = useCallback(() => {
+    abortRef.current?.abort();
+    loadingRef.current = false;
+    setLoading(false);
     persistMessages([INITIAL_MESSAGE]);
     setInput("");
     setActiveTab("chat");
@@ -122,6 +129,9 @@ export function RAGProvider({ children }) {
 
   useEffect(() => {
     return () => {
+      // Cancel any in-flight query so its completion cannot set state
+      // (or persist messages) after unmount (FE-25).
+      abortRef.current?.abort();
       loadingRef.current = false;
     };
   }, []);

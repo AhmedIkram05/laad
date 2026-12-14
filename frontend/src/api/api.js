@@ -171,10 +171,12 @@ export const queryRAG = (
     enable_reflexion = true,
     enable_citation_grounding = true,
     enable_self_consistency = true,
+    signal,
 ) =>
     request("/api/rag/query", {
         method: "POST",
         timeoutMs: RAG_TIMEOUT_MS,
+        signal,
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
             query,
