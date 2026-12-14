@@ -205,6 +205,9 @@ def listAnomalies(
         return " AND ".join(clauses), p
 
     where_sql, params = _where("")
+    # Representative-row subqueries must respect the same active filters as
+    # the grouped query (API-09); replay _where per subquery alias.
+    rep_where = {alias: _where(alias + ".") for alias in ("a2", "a3", "a4", "a5", "a6")}
 
     if group_by:
         gb = group_by.lower()
@@ -240,7 +243,7 @@ def listAnomalies(
                     g.latest,
                     (
                         SELECT a2.id FROM anomalies a2
-                        WHERE a2.atm_id = g.atm_id AND a2.is_active = 1
+                        WHERE a2.atm_id = g.atm_id AND {rep_where["a2"][0]}
                         ORDER BY CASE UPPER(a2.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -253,7 +256,7 @@ def listAnomalies(
                 LIMIT %s OFFSET %s
             """
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(query, params + [limit, offset])
+                cur.execute(query, params + rep_where["a2"][1] + [limit, offset])
                 rows = cur.fetchall()
             result = {
                 "total": total,
@@ -296,7 +299,7 @@ def listAnomalies(
                     g.latest_detected_at,
                     (
                         SELECT a2.id FROM anomalies a2
-                        WHERE a2.atm_id = g.atm_id AND a2.anomaly_type = g.anomaly_type
+                        WHERE a2.atm_id = g.atm_id AND a2.anomaly_type = g.anomaly_type AND {rep_where["a2"][0]}
                         ORDER BY CASE UPPER(a2.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -306,7 +309,7 @@ def listAnomalies(
                     ) AS representative_id,
                     (
                         SELECT a3.title FROM anomalies a3
-                        WHERE a3.atm_id = g.atm_id AND a3.anomaly_type = g.anomaly_type
+                        WHERE a3.atm_id = g.atm_id AND a3.anomaly_type = g.anomaly_type AND {rep_where["a3"][0]}
                         ORDER BY CASE UPPER(a3.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -316,7 +319,7 @@ def listAnomalies(
                     ) AS title,
                     (
                         SELECT a4.severity FROM anomalies a4
-                        WHERE a4.atm_id = g.atm_id AND a4.anomaly_type = g.anomaly_type AND a4.is_active = 1
+                        WHERE a4.atm_id = g.atm_id AND a4.anomaly_type = g.anomaly_type AND {rep_where["a4"][0]}
                         ORDER BY CASE UPPER(a4.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -326,7 +329,7 @@ def listAnomalies(
                     ) AS representative_severity,
                     (
                         SELECT a5.correlation_id FROM anomalies a5
-                        WHERE a5.atm_id = g.atm_id AND a5.anomaly_type = g.anomaly_type AND a5.is_active = 1
+                        WHERE a5.atm_id = g.atm_id AND a5.anomaly_type = g.anomaly_type AND {rep_where["a5"][0]}
                         ORDER BY CASE UPPER(a5.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -336,7 +339,7 @@ def listAnomalies(
                     ) AS correlation_id,
                     (
                         SELECT a6.is_starred FROM anomalies a6
-                        WHERE a6.atm_id = g.atm_id AND a6.anomaly_type = g.anomaly_type AND a6.is_active = 1
+                        WHERE a6.atm_id = g.atm_id AND a6.anomaly_type = g.anomaly_type AND {rep_where["a6"][0]}
                         ORDER BY CASE UPPER(a6.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -349,7 +352,16 @@ def listAnomalies(
                 LIMIT %s OFFSET %s
             """
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(query, params + [limit, offset])
+                cur.execute(
+                    query,
+                    params
+                    + rep_where["a2"][1]
+                    + rep_where["a3"][1]
+                    + rep_where["a4"][1]
+                    + rep_where["a5"][1]
+                    + rep_where["a6"][1]
+                    + [limit, offset],
+                )
                 rows = cur.fetchall()
             result = {
                 "total": total,
@@ -389,7 +401,7 @@ def listAnomalies(
                     g.latest,
                     (
                         SELECT a2.id FROM anomalies a2
-                        WHERE a2.atm_id = g.atm_id AND a2.title = g.title AND a2.is_active = 1
+                        WHERE a2.atm_id = g.atm_id AND a2.title = g.title AND {rep_where["a2"][0]}
                         ORDER BY CASE UPPER(a2.severity)
                             WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
                             WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
@@ -402,7 +414,7 @@ def listAnomalies(
                 LIMIT %s OFFSET %s
             """
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(query, params + [limit, offset])
+                cur.execute(query, params + rep_where["a2"][1] + [limit, offset])
                 rows = cur.fetchall()
             result = {
                 "total": total,
