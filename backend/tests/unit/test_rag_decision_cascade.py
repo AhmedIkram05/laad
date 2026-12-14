@@ -332,19 +332,28 @@ class TestScoreSemantics:
         top = semantics["top_level_certainty_probability"]
         interp = semantics["interpolated_score_normalized"]
         assert top["mean_conf"] == pytest.approx(0.45)
-        assert top["accuracy_at_0.5"] == pytest.approx(0.5)
-        assert interp["mean_conf"] == pytest.approx(0.45)
-        assert interp["accuracy_at_0.5"] == pytest.approx(0.5)
-        # ECE against all-positive labels = mean(1 - conf) here (one bin)
-        assert top["ece_10bin"] == pytest.approx(0.55, abs=0.01)
+        # RAG-12: all-positive labels are non-decisive — accuracy/ECE are
+        # null instead of biased numbers (accuracy would equal recall).
+        assert top["accuracy_at_0.5"] is None
+        assert top["ece_10bin"] is None
+        assert top["non_decisive"] is True
+        assert interp["accuracy_at_0.5"] is None
+        assert interp["ece_10bin"] is None
 
-    def test_semantics_skips_non_positive_labels(self):
+    def test_semantics_includes_negative_labels_when_present(self):
+        # RAG-12: negatives are no longer skipped; with both classes the
+        # semantics become decisive (accuracy/ECE populated).
         items = [
             {"label": 1, "score_probability": 0.6, "score_raw": {"score": 5.4}},
             {"label": 0, "score_probability": 0.9, "score_raw": {"score": 9.0}},
         ]
         semantics = score_semantics(items)
-        assert semantics["top_level_certainty_probability"]["n"] == 1
+        top = semantics["top_level_certainty_probability"]
+        assert top["n"] == 2
+        assert top["non_decisive"] is False
+        # 0.6>=0.5 correct for label 1; 0.9>=0.5 wrong for label 0.
+        assert top["accuracy_at_0.5"] == pytest.approx(0.5)
+        assert top["ece_10bin"] is not None
 
     def test_semantics_none_without_score_data(self):
         assert score_semantics([{"label": 1, "score_probability": None}]) is None
@@ -370,7 +379,9 @@ class TestCascadeSimulation:
         assert metrics["agreement_rate"] == pytest.approx(0.75)  # >= 0.5
         assert metrics["escalation_rate"] == pytest.approx(0.75)
         assert metrics["est_cost_usd"] == pytest.approx(0.001264)
-        assert 0.0 <= metrics["ece_10bin"] <= 1.0
+        # RAG-12: all-positive arm ECE is non-decisive, reported null.
+        assert metrics["ece_10bin"] is None
+        assert metrics["ece_non_decisive"] is True
 
     def test_arm_metrics_empty(self):
         metrics = arm_metrics([], [], 0.0)

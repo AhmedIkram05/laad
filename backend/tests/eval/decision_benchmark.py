@@ -54,7 +54,6 @@ from backend.tests.eval.decision_calibration import (  # noqa: E402
     SCORE_QUESTION,
     SCORE_QUESTION_NAME,
     _score_interpolated,
-    expected_calibration_error,
     _state_for,
 )
 from backend.src.rag.decision_client import (  # noqa: E402
@@ -201,9 +200,13 @@ def arm_metrics(
     escalated: list[bool],
     est_cost_usd: float,
 ) -> dict:
-    """Agreement (all-pass golden set), escalation rate, ECE."""
+    """Agreement (all-pass golden set), escalation rate.
+
+    RAG-12: ECE against all-positive labels is structurally meaningless
+    (it only measures 1 - mean confidence), so ece_10bin is reported as
+    None with ece_non_decisive=True until negative items exist.
+    """
     n = len(final_confs)
-    ece, _ = expected_calibration_error(final_confs, [1] * n) if n else (None, [])
     return {
         "n_items": n,
         "agreement_rate": round(
@@ -213,7 +216,8 @@ def arm_metrics(
         else None,
         "escalation_rate": round(sum(1 for e in escalated if e) / n, 4) if n else None,
         "est_cost_usd": round(est_cost_usd, 6),
-        "ece_10bin": round(ece, 4) if ece is not None else None,
+        "ece_10bin": None,
+        "ece_non_decisive": True,
     }
 
 
@@ -237,7 +241,11 @@ def _mlflow_log(runs: list[dict], tau: float) -> bool:
                         "agreement_rate": run["agreement_rate"] or 0.0,
                         "escalation_rate": run["escalation_rate"] or 0.0,
                         "est_cost_usd": run["est_cost_usd"],
-                        "ece": run["ece_10bin"] or 0.0,
+                        **(
+                            {"ece": run["ece_10bin"]}
+                            if run.get("ece_10bin") is not None
+                            else {}
+                        ),
                     }
                 )
         return True
