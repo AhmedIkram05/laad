@@ -55,7 +55,7 @@ Span trees for both paths: [plan §4](observability-otel-plan.md#4-the-two-golde
 | --- | --- | --- | --- |
 | `atm.events.produce` / `atm.metrics.produce` | span | `ATMProducer.send_event` / `send_metric` (single choke point) | W3C `traceparent` injected into Kafka headers — generator code untouched |
 | `atm.event.consume` | span (child of produce, via header extract) | consumer loop | `topic`, `partition`, `offset`, `message_id` |
-| `atm.detect` | span (own root, interval-guarded by the Redis detection lock) | detection sweep | `laad.detect.models_loaded`, `laad.detect.anomalies_saved`, `laad.detect.sources_fired`, `laad.detect.anomaly_types`, `laad.sm_crosscheck.ok` / `.endpoint` / `.latency_ms` |
+| `atm.detect` | span (own root, interval-guarded by the Redis detection lock) | detection sweep | `laad.detect.models_loaded`, `laad.detect.anomalies_saved`, `laad.detect.sources_fired`, `laad.detect.anomaly_types`, `laad.sm_crosscheck.ok` / `.endpoint` / `.latency_ms` (the latency is also logged to MLflow as metric `sm_crosscheck_latency_ms`, ML-28) |
 | `atm.anomaly.sync` | span (own root, periodic) | ChromaDB anomaly sync | `laad.sync.synced`, `laad.sync.status` |
 | Postgres anomaly write | auto span | psycopg instrumentation | nested while `atm.detect` is recording |
 
@@ -104,17 +104,19 @@ Bonus — the **Gate Decision projection** close-up: the `rag.gate` span event e
 
 1. `atm.events.produce` is the producer-side span inside `ATMProducer.send_event`; its attributes are IDs only — `topic`, `message_id`, `atm_id` — never the message body.
 2. `atm.event.consume` in `atm-consumer` is a **child of the produce span by way of the W3C `traceparent` Kafka header** — that parentage in one Jaeger screen is the propagation story the round-trip test guards. Its attributes are `topic`, `partition`, `offset`, `message_id`.
-3. Everything under `atm.event.consume` is the consumer's work auto-instrumented: the Redis spans shown in the demo are the dedup filter (`PFADD`), dedup-marker expiry and analytics counters (`INCRBY`, `EXPIRE`).
+3. Everything under `atm.event.consume` is the consumer's work auto-instrumented: the Redis spans shown in the demo are the per-message dedup key check/expiry and analytics counters (`INCRBY`, `EXPIRE`).
 4. `atm.detect` and `atm.anomaly.sync` are own-root traces of the same service-style — search `atm-consumer` for them; they are interval/timer spans, not children of a message trace.
 
 ## Ops defaults & policy
 
 - `service.name` per service via env: `atm-backend`, `atm-consumer`, `atm-mcp`, `atm-generator`.
-- **Span content policy** (plan §7): IDs, counts, durations, and decisions only. `TRACELOOP_TRACE_CONTENT=false` is set in compose at the tracer level — no prompt/response bodies, no raw message payloads, ever.
+- **Span content policy** (plan §7): IDs, counts, durations, and decisions only. Buffered spans are flushed at process exit (`atexit` → `force_flush` + `shutdown`, ML-29), so short-lived services do not lose their final traces. URL span attributes are scrubbed at export time — query, fragment and userinfo are stripped, including attributes on span events (ML-30). `TRACELOOP_TRACE_CONTENT=false` is set in compose at the tracer level — no prompt/response bodies, no raw message payloads, ever.
 - `/health` and `/health/ready` are excluded from tracing (probe spans are noise).
 - Jaeger UI is **dev-only**, bound to `127.0.0.1:16686`; the collector has no host ports (traces enter on the compose network, OTLP `:4317`/`:4318`).
 - Sampling: parent-based always-on in dev. Ratio-based sampling is reserved and off until a cloud home exists.
-- Debug exporter (`debug`) is on in dev and removable in the production collector config.
+- No debug exporter: the collector exports only via `otlphttp` to Jaeger (a debug exporter would flood dev logs); a dead pipeline shows up as missing traces plus collector logs.
+- Collector pipelines run `[memory_limiter, batch]` (memory_limiter first, 512 MiB limit / 128 MiB spike, 1s check; batch 512 spans / 5s) so spans shed under memory pressure instead of OOM-killing the collector (ML-19).
+- A `health_check` extension serves `0.0.0.0:13133` on the collector for liveness probes.
 - Traces and logs share correlation: the tracing bootstrap appends `trace_id=... span_id=...` to every log line.
 
 ## Architecture note — swapping the export target (ADR-0001)
@@ -133,5 +135,5 @@ The collector is the single export boundary: services speak OTLP into `otel-coll
 
 - **Jaeger search returns 400**: the v2 search endpoint requires both `query.startTimeMin` and `query.startTimeMax` (see quirks above); the UI's time picker covers this, raw curls don't.
 - **A service exists but shows no recent traces**: the in-memory store evicts aggressively under the auto-span flood — regenerate traffic, then look within minutes.
-- **Traces for everything are absent**: check `laad-otel-collector-1` logs (`docker logs laad-otel-collector-1`) — the debug exporter in dev makes a dead pipeline loud.
+- **Traces for everything are absent**: check `laad-otel-collector-1` logs (`docker logs laad-otel-collector-1`) and the collector health endpoint (`:13133`, see above).
 - **Health checks unusable**: `http://localhost:8000/health` and `/health/ready` run in compose but are deliberately untraced.
