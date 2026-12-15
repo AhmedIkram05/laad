@@ -1,8 +1,7 @@
 """Fallback-branch coverage for backend.src.ingestion.utils.parse_to_utc_iso.
 
-Existing test_ingestion_utils.py covers the dateutil-preferred path.
-This file forces the stdlib fallback (dateutil stubbed out) plus the
-outer-exception and None-input branches — lines 35-62 in utils.py.
+Covers the strict ISO parser (audit KAF-34): explicit formats only,
+ambiguous/partial input rejected, None-input branch.
 """
 
 from __future__ import annotations
@@ -85,29 +84,22 @@ class TestFallbackIso:
         assert parse_to_utc_iso(None) is None  # type: ignore[arg-type]
         assert parse_to_utc_iso("") is None
 
-    def test_dateutil_tz_none_with_naive_dt_returns_none(self, monkeypatch):
-        # dateutil present but tz module missing: naive dt can't be zoned,
-        # AttributeError inside try -> outer except -> None.
-        from unittest.mock import MagicMock
-        from datetime import datetime as _datetime
+    def test_naive_dt_parsed_as_utc_without_dateutil(self, monkeypatch):
+        # Audit KAF-34: parsing no longer routes through dateutil; a
+        # naive ISO value is treated as UTC via stdlib timezone.
+        _disable_dateutil(monkeypatch)
+        assert parse_to_utc_iso("2026-03-05T09:15:00") == "2026-03-05T09:15:00+00:00"
 
-        mock_parser = MagicMock()
-        mock_parser.parse.return_value = _datetime(2026, 3, 5, 9, 15, 0)
-        monkeypatch.setattr(utils, "_dateutil_parser", mock_parser)
-        monkeypatch.setattr(utils, "_dateutil_tz", None)
-        assert parse_to_utc_iso("2026-03-05T09:15:00") is None
-
-    def test_dateutil_parse_raises_returns_none(self, monkeypatch):
+    def test_strict_parser_ignores_dateutil_handles(self, monkeypatch):
+        # Legacy dateutil handles may still be set by older tests; the
+        # strict parser must not call them (lenient guessing, KAF-34).
         from unittest.mock import MagicMock
 
         mock_parser = MagicMock()
-        mock_parser.side_effect = None
         mock_parser.parse.side_effect = ValueError("boom")
-        import dateutil.tz as dt_tz  # type: ignore
-
         monkeypatch.setattr(utils, "_dateutil_parser", mock_parser)
-        monkeypatch.setattr(utils, "_dateutil_tz", dt_tz)
-        assert parse_to_utc_iso("2026-03-05T09:15:00Z") is None
+        assert parse_to_utc_iso("2026-03-05T09:15:00Z") == "2026-03-05T09:15:00+00:00"
+        mock_parser.parse.assert_not_called()
 
     def test_utc_conversion_uses_stdlib_timezone(self, monkeypatch):
         _disable_dateutil(monkeypatch)

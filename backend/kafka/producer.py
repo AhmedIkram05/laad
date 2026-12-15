@@ -70,15 +70,21 @@ class ATMProducer:
             data["timestamp"] = data["timestamp"].isoformat()
         return data
 
-    def send_event(self, event: dict) -> None:
+    def send_event(self, event: dict):
+        """Send an event; returns the send future (or None on sync failure).
+
+        Callers that need delivery confirmation (DLQ replay) wait on the
+        returned future; other callers may ignore it.
+        """
         msg = self._add_message_id(event)
-        self._send(TOPIC_EVENTS, msg)
+        return self._send(TOPIC_EVENTS, msg)
 
-    def send_metric(self, metric: dict) -> None:
+    def send_metric(self, metric: dict):
+        """Send a metric; returns the send future (or None on sync failure)."""
         msg = self._add_message_id(metric)
-        self._send(TOPIC_METRICS, msg)
+        return self._send(TOPIC_METRICS, msg)
 
-    def _send(self, topic: str, msg: dict) -> None:
+    def _send(self, topic: str, msg: dict):
         """Produce one message wrapped in an own produce span, W3C-injected.
 
         Single choke point for send_event/send_metric, so generator code stays
@@ -120,8 +126,10 @@ class ATMProducer:
                             exc,
                         )
                     )
+                return future
         except KafkaError as exc:
             log.error("Failed to send to %s: %s", topic, exc)
+            return None
 
     def flush(self) -> None:
         self._producer.flush()

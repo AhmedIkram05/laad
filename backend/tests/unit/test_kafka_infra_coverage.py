@@ -118,7 +118,13 @@ class TestChromaBuffer:
         buf._buffers["ATM-9"] = [
             {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
-        buf._flush_atm_once("ATM-9")
+        result = buf._flush_atm_once("ATM-9")
+        # Audit KAF-49: a failed upsert must retain events for retry,
+        # not silently discard the window.
+        assert result is False
+        assert buf._buffers["ATM-9"] == [
+            {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
+        ]
 
     def test_dominant_severity(self):
         buf = self._buffer()
@@ -400,7 +406,15 @@ class TestConsumerHelpers:
                 inst.end_headers = MagicMock()
                 inst.wfile = MagicMock()
                 inst.do_GET()
-                inst.wfile.write.assert_called_once_with(b'{"status":"ok"}')
+                # Audit KAF-33: healthy payload carries status ok plus
+                # pipeline fields; degraded state returns 503.
+                import json as _json
+
+                assert inst.send_response.call_args[0][0] == 200
+                written = inst.wfile.write.call_args[0][0]
+                payload = _json.loads(written)
+                assert payload["status"] == "ok"
+                assert "last_flush_ok" in payload
                 inst.path = "/nope"
                 inst.do_GET()
 

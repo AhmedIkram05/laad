@@ -22,6 +22,13 @@ def test_parse_and_flush_sample():
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM events")
             count = cur.fetchone()[0]
+            # Field-level assertions (audit KAF-49): log_level -> severity,
+            # atm_id, source and event_type mapped exactly.
+            cur.execute(
+                "SELECT atm_id, severity, source, event_type FROM events ORDER BY atm_id LIMIT 1"
+            )
+            first = cur.fetchone()
         assert count == 3
+        assert first == ("ATM-GB-0001", "INFO", "ATM_APP", "STARTUP")
     finally:
         release_conn(conn)

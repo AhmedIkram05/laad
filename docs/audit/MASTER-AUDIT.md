@@ -6002,11 +6002,11 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-09** `High` — `AnomalySyncer` only ever queries the latest 100 rows, starving older unsynced anomalies
 - [x] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
 - [x] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
-- [ ] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
+- [x] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
 - [x] **KAF-13** `High` — `backoff` is unbound on the first failed tick, crashing the generator
 - [x] **KAF-14** `High` — Chroma embedding/upsert runs inline in the poll loop with no timeout
 - [x] **KAF-15** `High` — Producer sends without a message key, so per-ATM ordering is not preserved
-- [ ] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
+- [x] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
 - [x] **KAF-17** `Medium` — A crash between flush and commit duplicates the batch; the sink has no idempotency key
 - [x] **KAF-18** `Medium` — Dedup key namespace, type coercion, TTL and fallback weaknesses
 - [x] **KAF-19** `Medium` — Detection lock TTL equals the trigger interval and can expire mid-sweep
@@ -6017,29 +6017,29 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-24** `Medium` — The "exponential" backoff never grows
 - [x] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
 - [x] **KAF-26** `Medium` — `transaction_success_rate` uses inconsistent units
-- [ ] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
-- [ ] **KAF-28** `Medium` — CSV parsers silently shift columns on unquoted commas
-- [ ] **KAF-29** `Medium` — NaN/inf accepted as metric values
+- [x] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
+- [x] **KAF-28** `Medium` — CSV parsers silently shift columns on unquoted commas
+- [x] **KAF-29** `Medium` — NaN/inf accepted as metric values
 - [x] **KAF-30** `Medium` — `ingestion_errors.raw_input` is unbounded
-- [ ] **KAF-31** `Medium` — Unbounded payload text is embedded into Chroma/RAG context
-- [ ] **KAF-32** `Medium` — Anomaly sync state does N+1 Redis calls and grows without bound
-- [ ] **KAF-33** `Medium` — Health endpoint reports healthy regardless of pipeline state
-- [ ] **KAF-34** `Medium` — Lenient/ambiguous dateutil timestamp parsing in the parsers
+- [x] **KAF-31** `Medium` — Unbounded payload text is embedded into Chroma/RAG context
+- [x] **KAF-32** `Medium` — Anomaly sync state does N+1 Redis calls and grows without bound
+- [x] **KAF-33** `Medium` — Health endpoint reports healthy regardless of pipeline state
+- [x] **KAF-34** `Medium` — Lenient/ambiguous dateutil timestamp parsing in the parsers
 - [x] **KAF-35** `Medium` — `sync_once` reports buffered anomalies as synced
-- [ ] **KAF-36** `Medium` — A non-string severity drops the whole Chroma window
+- [x] **KAF-36** `Medium` — A non-string severity drops the whole Chroma window
 - [ ] **KAF-37** `Medium` — The offline parsers are not wired into any production path
-- [ ] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
-- [ ] **KAF-39** `Medium` — `write_helper` classifies transients by substring matching
+- [x] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
+- [x] **KAF-39** `Medium` — `write_helper` classifies transients by substring matching
 - [x] **KAF-40** `Low` — Module-level `signal.signal` in the generator
 - [x] **KAF-41** `Low` — Dead `_in_backfill` flag and `BACKFILL_MODE` config
 - [x] **KAF-42** `Low` — Dead progressive-anomaly state in the injectors
 - [x] **KAF-43** `Low` — `config.py` crashes at import on malformed numeric env vars
 - [x] **KAF-44** `Low` — `training_dataset` writes non-atomically and uses duplicated/inconsistent constants
-- [ ] **KAF-45** `Nit` — Stale/misleading docstrings and docs
+- [x] **KAF-45** `Nit` — Stale/misleading docstrings and docs
 - [ ] **KAF-46** `Nit` — Test fixture globally replaces the `kafka` module with a MagicMock
-- [ ] **KAF-47** `Nit` — A test encodes the generator `backoff` crash as expected behaviour
+- [x] **KAF-47** `Nit` — A test encodes the generator `backoff` crash as expected behaviour
 - [ ] **KAF-48** `Nit` — "Stress"/concurrency tests use mocked producers and in-memory dedup only
-- [ ] **KAF-49** `Nit` — Chroma/parser tests lock in lossy behaviour and count-only assertions
+- [x] **KAF-49** `Nit` — Chroma/parser tests lock in lossy behaviour and count-only assertions
 
 ### ML — ML / Observability / Alerts
 

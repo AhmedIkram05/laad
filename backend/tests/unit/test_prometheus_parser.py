@@ -28,7 +28,26 @@ def test_prometheus_good_and_bad_rows():
             metrics_count = cur.fetchone()[0]
             cur.execute("SELECT COUNT(*) FROM ingestion_errors")
             error_count = cur.fetchone()[0]
+            # Field-level assertions (audit KAF-49): exact mapped values.
+            cur.execute(
+                "SELECT metric_name, metric_value, entity_id, source FROM metrics ORDER BY metric_name"
+            )
+            rows = cur.fetchall()
         assert metrics_count == len(good_lines)
         assert error_count >= 1
+        assert rows == [
+            (
+                "jvm_memory_max_bytes",
+                1073741824.0,
+                "terminal-handler-pod-7d9f-xk2lp",
+                "PROMETHEUS",
+            ),
+            (
+                "jvm_memory_used_bytes",
+                320240054.0,
+                "terminal-handler-pod-7d9f-xk2lp",
+                "PROMETHEUS",
+            ),
+        ]
     finally:
         release_conn(conn)

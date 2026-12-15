@@ -187,9 +187,17 @@ class AnomalySyncer:
             client = get_redis_client()
             if client is None:
                 return known
-            return known | {
-                aid for aid in anomaly_ids if client.exists(self._sync_state_key(aid))
-            }
+            # One round-trip for the whole batch (audit KAF-32) instead of
+            # one EXISTS per id; fall back to per-key EXISTS only for
+            # clients without MGET.
+            keys = [self._sync_state_key(aid) for aid in anomaly_ids]
+            try:
+                values = client.mget(keys)
+            except AttributeError:
+                values = [client.exists(key) for key in keys]
+            if values is None or len(values) != len(anomaly_ids):
+                raise ValueError("unexpected MGET result length")
+            return known | {aid for aid, value in zip(anomaly_ids, values) if value}
         except Exception as e:
             log.warning("Redis sync-state check failed, using in-memory: %s", e)
             return known
@@ -206,8 +214,19 @@ class AnomalySyncer:
             client = get_redis_client()
             if client is None:
                 return
-            for aid in anomaly_ids:
-                client.set(self._sync_state_key(aid), 1, ex=SYNC_STATE_TTL_SECONDS)
+            # One pipelined round-trip for the batch (audit KAF-32);
+            # fall back to per-key SET for clients without pipelines.
+            try:
+                pipe = client.pipeline(transaction=False)
+            except AttributeError:
+                pipe = None
+            if pipe is None:
+                for aid in anomaly_ids:
+                    client.set(self._sync_state_key(aid), 1, ex=SYNC_STATE_TTL_SECONDS)
+            else:
+                for aid in anomaly_ids:
+                    pipe.set(self._sync_state_key(aid), 1, ex=SYNC_STATE_TTL_SECONDS)
+                pipe.execute()
         except Exception as e:
             log.warning("Redis sync-state write failed, in-memory only: %s", e)
 

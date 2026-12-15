@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 from io import StringIO
 from typing import Optional, Dict, Any
+import math
 from .base_parser import MetricDataParser
 from ..utils import parse_to_utc_iso
 
@@ -53,7 +54,14 @@ class GcpCloudMetricsParser(MetricDataParser):
             if len(row) < 7:
                 raise ValueError("incomplete row")
 
-        # zip stops at shortest; that's fine
+        # Reject extra non-empty fields (audit KAF-28): an unquoted comma
+        # shifts every later column. The committed samples carry one
+        # trailing empty "_anomaly" field, which is tolerated and dropped.
+        if len(row) > len(GCP_HEADERS):
+            if any(field.strip() for field in row[len(GCP_HEADERS) :]):
+                raise ValueError("too many fields")
+            row = row[: len(GCP_HEADERS)]
+
         data = dict(zip(GCP_HEADERS, row))
 
         ts = parse_to_utc_iso(data.get("timestamp"))
@@ -71,6 +79,8 @@ class GcpCloudMetricsParser(MetricDataParser):
             metric_value = float(metric_value_raw)
         except Exception:
             raise ValueError("invalid metric_value")
+        if not math.isfinite(metric_value):
+            raise ValueError("non-finite metric_value")
 
         entity = data.get("resource_id") or data.get("project_id")
 

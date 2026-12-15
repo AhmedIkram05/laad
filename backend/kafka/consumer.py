@@ -87,6 +87,43 @@ TOPIC_METRICS = "atm-metrics"
 _running = True
 _cached_detector: "MLAnomalyDetector | None" = None
 
+# Pipeline health state for /health (audit KAF-33). Updated by the poll
+# loop; read by the health-server thread. Defaults are healthy so the
+# startup window (before the first poll) still reports ok.
+_consumer_health: dict = {
+    "last_poll_at": None,
+    "last_flush_ok": True,
+    "redis_available": None,
+    "dedup": None,
+}
+# A poll loop silent for longer than this is stalled (the detection
+# sweep runs inline, so give it generous headroom over the 1s poll).
+HEALTH_POLL_STALE_S = float(os.getenv("KAFKA_HEALTH_POLL_STALE_S", "120"))
+
+
+def _health_payload() -> tuple[int, dict]:
+    """Return (http_status, payload) for GET /health from loop state."""
+    now = time.monotonic()
+    last_poll_at = _consumer_health.get("last_poll_at")
+    poll_age_s = None if last_poll_at is None else round(now - last_poll_at, 3)
+    redis_available = _consumer_health.get("redis_available")
+    dedup = _consumer_health.get("dedup")
+    if dedup is not None:
+        # Peek at the cached probe result only; never ping from the
+        # health thread (that would perturb dedup's probe cadence).
+        redis_available = getattr(dedup, "_use_redis", redis_available)
+    payload = {
+        "status": "ok",
+        "last_flush_ok": bool(_consumer_health.get("last_flush_ok", True)),
+        "poll_age_s": poll_age_s,
+        "redis_available": redis_available,
+    }
+    stale = poll_age_s is not None and poll_age_s > HEALTH_POLL_STALE_S
+    if stale or not payload["last_flush_ok"]:
+        payload["status"] = "degraded"
+        return 503, payload
+    return 200, payload
+
 
 def _handle_sigterm(signum, frame):
     global _running
@@ -262,16 +299,19 @@ def _trigger_anomaly_sync() -> None:
 def _start_health_server() -> None:
     """Start a lightweight HTTP health server on port 8081 for ECS target group checks.
 
-    Serves {"status": "ok"} on GET /health. Runs as daemon thread.
+    GET /health returns 200 {"status": "ok", ...} while the poll loop is
+    advancing and the last batch flush succeeded; otherwise 503 with
+    {"status": "degraded", ...} (audit KAF-33). Runs as daemon thread.
     """
 
     class _HealthHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path == "/health":
-                self.send_response(200)
+                status_code, payload = _health_payload()
+                self.send_response(status_code)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(b'{"status":"ok"}')
+                self.wfile.write(json.dumps(payload).encode("utf-8"))
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -321,6 +361,7 @@ def run_consumer() -> None:
     log.info("Health server thread started")
 
     dedup = Deduplicator(max_size=10_000)
+    _consumer_health["dedup"] = dedup
     chroma = ChromaBuffer()
 
     # Kafka connection with retry — up to 5 attempts, 10-second delay
@@ -373,11 +414,17 @@ def run_consumer() -> None:
     try:
         while _running:
             records = consumer.poll(timeout_ms=POLL_TIMEOUT_MS)
+            _consumer_health["last_poll_at"] = time.monotonic()
 
             # Per-poll dedup bookkeeping. Marks are deferred until the flush
             # succeeds (at-least-once: a failed flush leaves the batch
             # uncommitted, so redelivered messages must not look already-seen);
             # batch_ids keeps in-batch duplicate skipping working meanwhile.
+            # The check-then-deferred-mark window (audit KAF-16) is safe
+            # because the sink is idempotent: events/metrics carry a
+            # partial UNIQUE index on message_id and both batch inserts
+            # use ON CONFLICT (message_id) DO NOTHING, so two consumers
+            # racing past is_duplicate still cannot double-insert.
             batch_ids: set[str] = set()
             event_ids: list[str] = []
             metric_ids: list[str] = []
@@ -415,6 +462,7 @@ def run_consumer() -> None:
                             raw_detail,
                             "Failed to deserialise message bytes",
                             "KAFKA_CONSUMER",
+                            topic=topic,
                         )
                         errors += 1
                         continue
@@ -474,6 +522,7 @@ def run_consumer() -> None:
                             msg,
                             "Message handling failed",
                             topic,
+                            topic=topic,
                         )
 
             # Flush buffered rows once per poll batch, before committing
@@ -500,6 +549,8 @@ def run_consumer() -> None:
                     errors += len(metric_rows)
                     metric_rows.clear()
                     flush_ok = False
+
+            _consumer_health["last_flush_ok"] = flush_ok
 
             # Only advance offsets when every non-empty buffer was durably
             # written. A failed flush must be redelivered, not committed away.
