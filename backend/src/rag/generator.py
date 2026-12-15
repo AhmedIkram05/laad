@@ -30,6 +30,7 @@ from backend.src.rag.retriever import RetrievedChunk
 from backend.src.rag.config import config
 from backend.src.rag.decision_client import (
     DecisionAnswer,
+    DecisionClient,
     DecisionQuestion,
     get_decision_provider,
 )
@@ -43,6 +44,8 @@ from backend.src.rag.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PROVIDER_UNSET = object()
 
 # decision.* spans (Phase 4) nest under the query's rag.query root span via
 # the same laad.rag tracer agent.py uses.
@@ -121,6 +124,12 @@ class GeneratedResponse:
     # Count of Jev→LLM escalations this run (Jev confidence below the
     # escalation threshold, handed to the existing LLM path).
     decision_escalations: int = 0
+    # Summed USD cost of LLM calls made *instead of* Jev (e.g. verbalized
+    # confidence escalation). Kept separate from decision_cost_usd so LLM
+    # spend is never mislabelled as Jev spend (RAG-36).
+    llm_cost_usd: Optional[float] = None
+    # True when generation hit the token limit and stayed truncated (RAG-44).
+    truncated: bool = False
 
 
 SYSTEM_PROMPT = (
@@ -237,19 +246,42 @@ def _compute_text_similarity(text_a: str, text_b: str) -> float:
     return len(intersection) / len(union)
 
 
+def _select_medoid(samples: list[str]) -> str:
+    """Pick the medoid sample: highest mean similarity to the others (RAG-24)."""
+    if not samples:
+        return ""
+    if len(samples) == 1:
+        return samples[0]
+    best_index = 0
+    best_score = -1.0
+    for i, sample in enumerate(samples):
+        score = sum(
+            _compute_text_similarity(sample, other)
+            for j, other in enumerate(samples)
+            if j != i
+        ) / (len(samples) - 1)
+        if score > best_score:
+            best_score = score
+            best_index = i
+    return samples[best_index]
+
+
 def _extract_entities(text: str) -> dict[str, list[str]]:
     """Extract entities (ATM IDs, error codes, anomaly types, correlation IDs) from text."""
     entities: dict[str, list[str]] = {
+        # Token boundaries (RAG-23): ATM-GB-00010 must not yield ATM-GB-0001.
         "atm_ids": list(
             set(
                 re.findall(
-                    r"ATM[-_][A-Z]{2}[-_]\d{4}|ATM[-_]\d{4}|ATM-\d{1,2}",
+                    r"ATM[-_][A-Z]{2}[-_]\d{4}(?!\d)|ATM[-_]\d{4}(?!\d)|ATM-\d{1,2}(?!\d)",
                     text,
                     re.IGNORECASE,
                 )
             )
         ),
-        "error_codes": list(set(re.findall(r"ERR[-_]\d{4}", text, re.IGNORECASE))),
+        "error_codes": list(
+            set(re.findall(r"ERR[-_]\d{4}(?!\d)", text, re.IGNORECASE))
+        ),
         "anomaly_types": list(set(re.findall(r"\b(A[1-7])\b", text))),
         "correlation_ids": list(
             set(
@@ -277,12 +309,19 @@ def _check_citations(answer: str, chunks: list[RetrievedChunk]) -> float:
     if total_claims == 0:
         return 0.0
 
-    chunk_text = " ".join(c.text for c in chunks).lower()
+    # RAG-23: compare extracted entities to entities extracted from the
+    # chunks (exact token match), not raw substring containment.
+    chunk_entities: dict[str, set[str]] = {}
+    for c in chunks:
+        for category, entities in _extract_entities(c.text).items():
+            chunk_entities.setdefault(category, set()).update(
+                e.lower() for e in entities
+            )
     grounded = 0
-
-    for _, entities in cited.items():
+    for category, entities in cited.items():
+        available = chunk_entities.get(category, set())
         for entity in entities:
-            if entity.lower() in chunk_text:
+            if entity.lower() in available:
                 grounded += 1
 
     return grounded / total_claims
@@ -330,16 +369,29 @@ def _emit_decision_span(
             span.set_attribute("decision.provider", "jev")
             span.set_attribute("decision.model", config.jev_model)
             for name, question in questions.items():
+                # RAG-51: namespaced per-question attrs survive multi-question
+                # calls; generic keys kept for single-question compatibility.
                 span.set_attribute("decision.question_name", name)
+                span.set_attribute(f"decision.{name}.question_name", name)
                 span.set_attribute("decision.type", question.type)
+                span.set_attribute(f"decision.{name}.type", question.type)
                 answer = (answers or {}).get(name)
                 if answer is not None:
                     span.set_attribute(
                         "decision.probability", float(answer.probability)
                     )
+                    span.set_attribute(
+                        f"decision.{name}.probability", float(answer.probability)
+                    )
                     span.set_attribute("decision.confidence", float(answer.confidence))
+                    span.set_attribute(
+                        f"decision.{name}.confidence", float(answer.confidence)
+                    )
                     if answer.cost_usd is not None:
                         span.set_attribute("decision.cost_usd", float(answer.cost_usd))
+                        span.set_attribute(
+                            f"decision.{name}.cost_usd", float(answer.cost_usd)
+                        )
             if escalated is not None:
                 span.set_attribute("decision.escalated", escalated)
             span.set_attribute("decision.latency_ms", round(float(latency_ms), 3))
@@ -373,9 +425,20 @@ class RAGGenerator:
 
     def __init__(self):
         self.llm_client = get_llm_client()
-        # Kill switch: None (heuristic/llm provider or missing key) keeps the
-        # existing LLM path byte-identical.
-        self.decision_provider = get_decision_provider()
+        self._decision_provider_override = _PROVIDER_UNSET
+
+    @property
+    def decision_provider(self) -> Optional[DecisionClient]:
+        """Re-resolve per access (RAG-26): a rotated key or an explicit
+        close must not strand this singleton on a stale/closed client.
+        An explicitly assigned provider (tests, kill switch) wins."""
+        if self._decision_provider_override is not _PROVIDER_UNSET:
+            return self._decision_provider_override
+        return get_decision_provider()
+
+    @decision_provider.setter
+    def decision_provider(self, value):
+        self._decision_provider_override = value
 
     def generate(
         self,
@@ -418,6 +481,8 @@ class RAGGenerator:
         # Per-run sink for Jev decision call costs (never instance state —
         # the generator is a singleton shared across requests).
         decision_costs: list[float] = []
+        # RAG-36: LLM verbalized-confidence cost tracked separately.
+        llm_costs: list[float] = []
         # Per-run count of Jev→LLM confidence escalations (same singleton rule).
         escalations: list[int] = []
         if enable_self_consistency:
@@ -430,7 +495,8 @@ class RAGGenerator:
             )
 
         if samples:
-            response = self._build_response_from_text(samples[0])
+            # RAG-24: serve the medoid (most consistent) sample, not first.
+            response = self._build_response_from_text(_select_medoid(samples))
         else:
             response = self._generate_single(
                 query,
@@ -441,7 +507,11 @@ class RAGGenerator:
                 **_rate_limit_forward(rate_limit_key),
             )
 
-        if enable_reflexion and response.text:
+        # RAG-43/RAG-44: fallback-template and still-truncated answers are
+        # degraded/incomplete — do not critique, regenerate or score them.
+        is_fallback = getattr(response, "model", None) == "fallback-template"
+        is_truncated = getattr(response, "finish_reason", None) == "length"
+        if enable_reflexion and response.text and not is_fallback and not is_truncated:
             critique = self._critique_with_jev_gate(
                 query,
                 context,
@@ -460,15 +530,25 @@ class RAGGenerator:
                     critique,
                     **_rate_limit_forward(rate_limit_key),
                 )
+                # RAG-44: the regenerated answer may itself be a fallback
+                # or truncated — recompute before any confidence scoring.
+                is_fallback = getattr(response, "model", None) == "fallback-template"
+                is_truncated = getattr(response, "finish_reason", None) == "length"
 
         verbalized_confidence = None
-        if enable_self_consistency and response.text:
+        if (
+            enable_self_consistency
+            and response.text
+            and not is_fallback
+            and not is_truncated
+        ):
             verbalized_confidence = self._estimate_verbalized_confidence(
                 query,
                 context,
                 response.text,
                 system_prompt,
                 cost_sink=decision_costs,
+                llm_cost_sink=llm_costs,
                 escalation_sink=escalations,
                 **_rate_limit_forward(rate_limit_key),
             )
@@ -478,7 +558,12 @@ class RAGGenerator:
             grounding_score = _check_citations(response.text, chunks)
             # Optional Jev secondary verifier (default OFF: the entity-overlap
             # check is free and deterministic; Jev adds cost + latency).
-            if self.decision_provider is not None and config.jev_grounding_check:
+            if (
+                self.decision_provider is not None
+                and config.jev_grounding_check
+                and not is_fallback
+                and not is_truncated
+            ):
                 jev_grounded = self._jev_grounding_score(
                     context, response.text, cost_sink=decision_costs
                 )
@@ -511,6 +596,8 @@ class RAGGenerator:
             cross_encoder_used=cross_encoder_used,
             decision_cost_usd=sum(decision_costs) if decision_costs else None,
             decision_escalations=sum(escalations),
+            llm_cost_usd=sum(llm_costs) if llm_costs else None,
+            truncated=getattr(response, "finish_reason", None) == "length",
         )
 
     def _generate_single(
@@ -526,7 +613,7 @@ class RAGGenerator:
         """Generate a single response from the LLM."""
         prompt = self._build_prompt(query, context, query_type)
         try:
-            return self.llm_client.generate(
+            result = self.llm_client.generate(
                 prompt=prompt,
                 system_prompt=system_prompt,
                 temperature=temperature
@@ -534,6 +621,31 @@ class RAGGenerator:
                 else config.temperature,
                 **_rate_limit_forward(rate_limit_key),
             )
+            # RAG-44: a length finish is incomplete — retry once with a
+            # larger budget; if still truncated, caller flags it.
+            if getattr(result, "finish_reason", None) == "length":
+                logger.warning(
+                    "Generation truncated (finish_reason=length); retrying "
+                    "once with larger max_tokens"
+                )
+                try:
+                    retry = self.llm_client.generate(
+                        prompt=prompt,
+                        system_prompt=system_prompt,
+                        temperature=temperature
+                        if temperature is not None
+                        else config.temperature,
+                        max_tokens=4096,
+                        **_rate_limit_forward(rate_limit_key),
+                    )
+                    if getattr(retry, "text", None):
+                        return retry
+                except Exception as retry_exc:
+                    logger.warning(
+                        "Truncation retry failed; keeping truncated response: %s",
+                        retry_exc,
+                    )
+            return result
         except Exception as e:
             logger.error(f"Generation failed: {e}")
             fallback_text = self._generate_fallback(
@@ -573,6 +685,13 @@ class RAGGenerator:
         Returns (score, sample_texts) where the first sample can be reused as the
         primary response to avoid a wasted 4th generation call.
         """
+        # RAG-58: clamp so 0/negative/huge sample counts cannot crash the
+        # executor or fan out unbounded LLM calls.
+        try:
+            num_samples = int(num_samples)
+        except (TypeError, ValueError):
+            num_samples = 1
+        num_samples = max(1, min(5, num_samples))
         samples: list[str] = []
         prompt = self._build_prompt(query, context, query_type)
 
@@ -590,7 +709,14 @@ class RAGGenerator:
             for future in as_completed(futures):
                 try:
                     result = future.result()
-                    if result.text:
+                    # RAG-44: length-truncated samples are incomplete and
+                    # must not become the served answer; if every sample is
+                    # truncated the caller falls through to _generate_single
+                    # (which retries with a larger budget).
+                    if (
+                        result.text
+                        and getattr(result, "finish_reason", None) != "length"
+                    ):
                         samples.append(result.text)
                 except Exception:
                     continue
@@ -623,6 +749,7 @@ class RAGGenerator:
         system_prompt: str,
         *,
         cost_sink: Optional[list[float]] = None,
+        llm_cost_sink: Optional[list[float]] = None,
         escalation_sink: Optional[list[int]] = None,
         rate_limit_key: Optional[str] = None,
     ) -> Optional[float]:
@@ -690,8 +817,17 @@ class RAGGenerator:
                 logger.warning(
                     f"Jev confidence decision failed; falling back to LLM: {e}"
                 )
+        # RAG-36: separate LLM sink when supplied; legacy direct callers
+        # without any sink keep the exact pre-existing call shape.
+        _llm_sink = llm_cost_sink if llm_cost_sink is not None else cost_sink
+        _sink_kwargs = {"cost_sink": _llm_sink} if _llm_sink is not None else {}
         return self._llm_verbalized_confidence(
-            query, context, answer, system_prompt, **_rate_limit_forward(rate_limit_key)
+            query,
+            context,
+            answer,
+            system_prompt,
+            **_sink_kwargs,
+            **_rate_limit_forward(rate_limit_key),
         )
 
     def _llm_verbalized_confidence(
@@ -933,12 +1069,35 @@ Generate a corrected answer that addresses each issue in the critique. Ensure ev
 If the context doesn't contain enough information to fully answer the question, acknowledge the limitation."""
         logger.info("Reflexion: regenerating answer based on critique")
         try:
-            return self.llm_client.generate(
+            result = self.llm_client.generate(
                 prompt=regenerate_prompt,
                 system_prompt=system_prompt,
                 temperature=0.3,
                 **_rate_limit_forward(rate_limit_key),
             )
+            # RAG-44: mirror the single-generation length retry once.
+            if getattr(result, "finish_reason", None) == "length":
+                logger.warning(
+                    "Regeneration truncated (finish_reason=length); retrying "
+                    "once with larger max_tokens"
+                )
+                try:
+                    retry = self.llm_client.generate(
+                        prompt=regenerate_prompt,
+                        system_prompt=system_prompt,
+                        temperature=0.3,
+                        max_tokens=4096,
+                        **_rate_limit_forward(rate_limit_key),
+                    )
+                    if getattr(retry, "text", None):
+                        return retry
+                except Exception as retry_exc:
+                    logger.warning(
+                        "Regeneration truncation retry failed; keeping "
+                        "truncated response: %s",
+                        retry_exc,
+                    )
+            return result
         except Exception as e:
             logger.warning(f"Regeneration failed: {e}. Using original answer.")
             return LLMResponse(

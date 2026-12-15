@@ -92,11 +92,20 @@ class TestTrainingEvaluationIntegrity:
         weights = np.ones(n)
         monkeypatch.setattr(tr, "ARTIFACT_DIR", tmp_path)
         with patch("backend.src.anomaly_detection.ml.train.mlflow"):
-            clf, _cv_mean, _cv_std, _macro, temporal_f1 = tr._train_and_evaluate_xgb(
-                X, y, weights, times, label_strings, le
-            )
+            (
+                clf,
+                _cv_mean,
+                _cv_std,
+                _macro,
+                temporal_f1,
+                confidence_threshold,
+                train_importances,
+            ) = tr._train_and_evaluate_xgb(X, y, weights, times, label_strings, le)
         assert clf is not None
         assert temporal_f1 is not None
+        # ML-20/22: calibrated threshold + train-only importances returned
+        assert 0.0 < confidence_threshold <= 1.0
+        assert len(train_importances) == 48
 
     def test_class_only_in_holdout_falls_back_to_all_windows(
         self, tmp_path, monkeypatch
@@ -117,11 +126,19 @@ class TestTrainingEvaluationIntegrity:
         ]
         monkeypatch.setattr(tr, "ARTIFACT_DIR", tmp_path)
         with patch("backend.src.anomaly_detection.ml.train.mlflow"):
-            clf, _cv_mean, _cv_std, _macro, temporal_f1 = tr._train_and_evaluate_xgb(
-                X, y, np.ones(n), times, label_strings, le
-            )
+            (
+                clf,
+                _cv_mean,
+                _cv_std,
+                _macro,
+                temporal_f1,
+                confidence_threshold,
+                _train_importances,
+            ) = tr._train_and_evaluate_xgb(X, y, np.ones(n), times, label_strings, le)
         assert clf is not None
         assert temporal_f1 is None
+        # No honest holdout (A2 only there) -> default threshold, not fitted
+        assert confidence_threshold == tr.DEFAULT_CONFIDENCE_THRESHOLD == 0.70
 
     def test_folds_align_after_sorting_multi_atm_windows(self):
         from backend.src.anomaly_detection.ml.train import (
@@ -362,6 +379,8 @@ class TestTrain:
         metadata = json.loads((tmp_path / "training_metadata.json").read_text())
         assert metadata["window_seconds"] == 60
         assert metadata["step_seconds"] == 30
+        # ML-20: calibrated threshold persisted alongside the artifacts
+        assert 0.0 < metadata["confidence_threshold"] <= 1.0
 
 
 class TestGridSearchIsolationForest:
@@ -676,3 +695,53 @@ class TestChampionGate:
         aliases, _ = self._run_register(None)
         assert (train_mod.XGB_MODEL_NAME, "7") in aliases
         assert (train_mod.IF_MODEL_NAME, "3") in aliases
+
+
+class TestCalibrateConfidenceThreshold:
+    """ML-20: threshold chosen from holdout probas, not hard-coded 0.70."""
+
+    def test_perfect_separation_picks_highest_f1_threshold(self):
+        from backend.src.anomaly_detection.ml.train import (
+            _calibrate_confidence_threshold,
+        )
+
+        # NORMAL idx 0; anomalies score 0.80 for A1, normals 0.90 for NORMAL.
+        probas = np.array([[0.9, 0.1]] * 4 + [[0.2, 0.8]] * 4)
+        y_true = np.array([0] * 4 + [1] * 4)
+        threshold = _calibrate_confidence_threshold(probas, y_true, normal_idx=0)
+        # Every threshold <=0.80 gives F1=1; tie resolves to the LOWEST
+        # threshold (strict improvement only, ML-20 follow-up) = first step.
+        assert threshold == pytest.approx(0.05)
+
+    def test_single_class_or_empty_falls_back_to_default(self):
+        from backend.src.anomaly_detection.ml.train import (
+            DEFAULT_CONFIDENCE_THRESHOLD,
+            _calibrate_confidence_threshold,
+        )
+
+        only_normal = np.array([[0.9, 0.1]] * 3)
+        assert (
+            _calibrate_confidence_threshold(only_normal, np.zeros(3, dtype=int), 0)
+            == DEFAULT_CONFIDENCE_THRESHOLD
+        )
+        assert (
+            _calibrate_confidence_threshold(np.empty((0, 2)), np.empty(0, dtype=int), 0)
+            == DEFAULT_CONFIDENCE_THRESHOLD
+        )
+
+
+class TestSelectIfFeaturesTrainOnly:
+    """ML-22: IF selection consumes train-split importances, not the refit."""
+
+    def test_given_importances_drive_selection(self, tmp_path, monkeypatch):
+        import backend.src.anomaly_detection.ml.train as tr
+
+        monkeypatch.setattr(tr, "ARTIFACT_DIR", tmp_path)
+        importances = np.zeros(48)
+        importances[5] = 0.9
+        importances[40] = 0.8
+        with patch.object(tr, "mlflow"):
+            indices, names = tr._select_if_features(importances)
+        assert 5 in indices and 40 in indices
+        assert names[indices.index(5)] == tr.FEATURE_NAMES[5]
+        assert (tmp_path / "if_feature_indices.json").exists()

@@ -1,10 +1,11 @@
-"""Kafka Throughput Stress Tests — validates producer/consumer throughput.
+"""Kafka interface smoke tests — NOT broker stress tests (audit KAF-48).
 
 These tests use mocked Kafka (already autouse-mocked in conftest.py)
-to measure the overhead of serialisation, deduplication, and message routing
-without requiring a real Kafka broker.
-
-In production, k6 or real Kafka load tests would validate actual broker throughput.
+to measure local overhead of serialisation, deduplication, and message
+routing without a real broker. They do not validate ATMProducer
+thread-safety, backpressure, or broker throughput; that coverage does
+not exist yet. In production, k6 or real Kafka load tests would
+validate actual broker throughput.
 """
 
 from __future__ import annotations
@@ -94,6 +95,9 @@ class TestKafkaConsumerThroughput:
         # Total operations = mark + check = 2 * n_messages
         total_ops = 2 * n_messages
         throughput = total_ops / elapsed if elapsed > 0 else float("inf")
+        # Exact functional check (audit KAF-48/49): every marked id must
+        # still report as a duplicate afterwards.
+        assert sum(1 for mid in msg_ids if dedup.is_duplicate(mid)) == n_messages
         assert throughput >= MIN_THROUGHPUT, (
             f"Deduplicator throughput too low: {throughput:.0f} ops/sec "
             f"({total_ops} ops in {elapsed:.3f}s)"

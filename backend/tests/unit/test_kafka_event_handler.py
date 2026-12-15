@@ -14,7 +14,9 @@ class MockChromaBuffer:
     def __init__(self):
         self.events_added = []
 
-    def add_event(self, atm_id, text, timestamp, severity=None, anomaly_tag=None):
+    def add_event(
+        self, atm_id, text, timestamp, severity=None, anomaly_tag=None, message_id=None
+    ):
         self.events_added.append(
             {
                 "atm_id": atm_id,
@@ -22,6 +24,7 @@ class MockChromaBuffer:
                 "timestamp": timestamp,
                 "severity": severity,
                 "anomaly_tag": anomaly_tag,
+                "message_id": message_id,
             }
         )
 

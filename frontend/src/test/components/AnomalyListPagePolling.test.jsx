@@ -29,8 +29,8 @@ function anomaliesResponse() {
   return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [anomaly()] }) });
 }
 
-function makeFetch({ anomalies = anomaliesResponse, hangAnomalies = false } = {}) {
-  return vi.fn().mockImplementation((url, opts = {}) => {
+function makeFetch({ hangAnomalies = false } = {}) {
+  return vi.fn().mockImplementation((url, _opts = {}) => {
     if (String(url).includes("/api/analytics/entities")) {
       return entitiesResponse();
     }

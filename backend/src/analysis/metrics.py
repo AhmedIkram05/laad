@@ -1,7 +1,7 @@
 """Metrics endpoint for anomaly analytics and dashboard visualization."""
 
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from psycopg2.extras import RealDictCursor
 from backend.src.database.connection import get_conn, release_conn
 
@@ -33,8 +33,8 @@ def get_time_bucketed_anomalies(
             where_clauses = ["1=1"]
             params: List[Any] = []
 
-            # Time filter
-            cutoff_time = datetime.now() - timedelta(hours=hours)
+            # Time filter (API-37: tz-aware, matching TIMESTAMPTZ columns)
+            cutoff_time = datetime.now(timezone.utc) - timedelta(hours=hours)
             where_clauses.append("detected_at >= %s")
             params.append(cutoff_time)
 

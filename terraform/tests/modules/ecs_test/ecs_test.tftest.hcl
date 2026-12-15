@@ -120,6 +120,11 @@ variables {
   redis_password_secret_arn  = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:laad/redis"
   aws_region                 = "eu-west-2"
   cors_origins               = "https://example.com"
+  api_image_tag              = "abc1234deadbeef"
+  consumer_image_tag         = "abc1234deadbeef"
+  generator_image_tag        = "abc1234deadbeef"
+  alb_certificate_arn        = "arn:aws:acm:eu-west-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+  allowed_hosts              = "laad-alb-123.eu-west-2.elb.amazonaws.com,d123.cloudfront.net"
 }
 
 run "test_ecs_variables_plan" {
@@ -164,6 +169,22 @@ run "test_ecs_outputs_apply" {
     condition     = can(module.ecs.target_group_arn)
     error_message = "ECS module: target_group_arn output must be present"
   }
+  assert {
+    condition     = module.ecs.api_desired_count == 2
+    error_message = "INF-17: api desired_count must default to 2 (autoscaling min)"
+  }
+  assert {
+    condition     = module.ecs.api_autoscaling_min_capacity == 2
+    error_message = "INF-17: api autoscaling min_capacity must default to 2"
+  }
+  assert {
+    condition     = module.ecs.consumer_autoscaling_max_capacity == 3
+    error_message = "INF-17: consumer autoscaling max_capacity must default to 3"
+  }
+  assert {
+    condition     = can(module.ecs.alb_log_bucket_name) && module.ecs.alb_log_bucket_name != ""
+    error_message = "INF-07: ALB access-log bucket must be created when none is supplied"
+  }
 }
 
 run "test_ecs_variable_overrides" {
@@ -195,6 +216,9 @@ run "test_ecs_variable_overrides" {
     rag_ollama_secret_arn      = "arn:aws:secretsmanager:us-east-1:999999999999:secret:test/rag-ollama"
     redis_password_secret_arn  = "arn:aws:secretsmanager:us-east-1:999999999999:secret:test/redis"
     cors_origins               = "https://test.example.com"
+    api_image_tag              = "feedbeef9999"
+    consumer_image_tag         = "feedbeef9999"
+    generator_image_tag        = "feedbeef9999"
   }
   assert {
     condition     = var.project_name == "test-ecs"

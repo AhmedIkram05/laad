@@ -6,7 +6,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Badge } from "../components/ui/badge";
-import { Trash2, Save, UserPlus, RefreshCw, AlertCircle, Eye, ChevronDown, ChevronUp } from "lucide-react";
+import { Trash2, Save, UserPlus, RefreshCw, AlertCircle, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import { formatUKDateTime } from "../lib/utils";
 import { request } from "../api/api";
@@ -48,7 +48,7 @@ function AdminSettings() {
           setRetentionUpdatedAt(data.updated_at);
         }
       } catch {
-        if (!controller.signal.aborted) console.error("Failed to load retention");
+        if (!controller.signal.aborted) toast.error("Failed to load retention settings");
       }
     }
     async function loadErrors() {
@@ -63,7 +63,7 @@ function AdminSettings() {
           setIngestionPage(1);
         }
       } catch {
-        if (!controller.signal.aborted) console.error("Failed to load ingestion errors");
+        if (!controller.signal.aborted) toast.error("Failed to load ingestion errors");
       } finally {
         if (!controller.signal.aborted) setIngestionLoading(false);
       }
@@ -79,7 +79,7 @@ function AdminSettings() {
       setRetentionDays(data.retention_days);
       setRetentionUpdatedAt(data.updated_at);
     } catch {
-      console.error("Failed to load retention");
+      toast.error("Failed to load retention settings");
     }
   }, []);
 
@@ -92,7 +92,7 @@ function AdminSettings() {
       setIngestionTotal(data.total || 0);
       setIngestionPage(page);
     } catch {
-      console.error("Failed to load ingestion errors");
+      toast.error("Failed to load ingestion errors");
     } finally {
       setIngestionLoading(false);
     }
@@ -200,9 +200,9 @@ function AdminSettings() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>Retention period</Label>
+              <Label htmlFor="retention-days">Retention period</Label>
               <Select value={retentionDays} onValueChange={(v) => setRetentionDays(parseInt(v))}>
-                <SelectTrigger>
+                <SelectTrigger id="retention-days">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -258,21 +258,21 @@ function AdminSettings() {
             {createMsg && <p className="text-sm text-emerald-600">{createMsg}</p>}
 
             <div className="space-y-2">
-              <Label>Username</Label>
-              <Input value={cUsername} onChange={(e) => setCUsername(e.target.value)} />
+              <Label htmlFor="new-username">Username</Label>
+              <Input id="new-username" value={cUsername} onChange={(e) => setCUsername(e.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label>Password</Label>
-              <Input type="password" value={cPassword} onChange={(e) => setCPassword(e.target.value)} />
+              <Label htmlFor="new-password">Password</Label>
+              <Input id="new-password" type="password" value={cPassword} onChange={(e) => setCPassword(e.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label>Confirm Password</Label>
-              <Input type="password" value={cPasswordConfirm} onChange={(e) => setCPasswordConfirm(e.target.value)} />
+              <Label htmlFor="new-confirm-password">Confirm Password</Label>
+              <Input id="new-confirm-password" type="password" value={cPasswordConfirm} onChange={(e) => setCPasswordConfirm(e.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label htmlFor="new-role">Role</Label>
               <Select value={cRole} onValueChange={setCRole}>
-                <SelectTrigger>
+                <SelectTrigger id="new-role">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

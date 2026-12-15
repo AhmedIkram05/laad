@@ -40,6 +40,26 @@ describe("RAGProvider", () => {
     expect(parseInt(screen.getByTestId("msgCount").textContent)).toBeGreaterThan(0);
   });
 
+  it("falls back when stored RAG state has the wrong JSON shape (FE-33)", async () => {
+    window.localStorage.setItem("rag_messages", JSON.stringify({ not: "an array" }));
+    window.localStorage.setItem("rag_input", JSON.stringify(42));
+    window.localStorage.setItem("rag_active_tab", JSON.stringify("bogus"));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ answer: "test answer" }),
+    });
+    const { RAGProvider } = await import("../../providers/RAGProvider");
+    render(
+      <RAGProvider>
+        <TestConsumer />
+      </RAGProvider>
+    );
+    // Non-array messages fall back to the initial message instead of crashing.
+    expect(parseInt(screen.getByTestId("msgCount").textContent)).toBe(1);
+    expect(screen.getByTestId("activeTab").textContent).toBe("chat");
+    expect(screen.getByTestId("input").value).toBe("");
+  });
+
   it("handleNewChat resets to initial message and tab", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,

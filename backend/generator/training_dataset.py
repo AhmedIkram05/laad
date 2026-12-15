@@ -14,12 +14,13 @@ Output:
 from __future__ import annotations
 
 import json
+import os
 import random
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.generator.config import ATMS, ATM_LOCATIONS
+from backend.generator.config import ATMS, ATM_LOCATIONS, TICK_SECONDS
 
 OUTPUT_PATH = (
     Path(__file__).parent.parent
@@ -30,7 +31,6 @@ OUTPUT_PATH = (
     / "training_data.json"
 )
 DURATION_HOURS = 6
-TICK_SECONDS = 1
 
 
 def _payload(overrides: dict) -> dict:
@@ -212,7 +212,6 @@ def generate_baseline(t: datetime, atm: str, rng: random.Random) -> list[dict]:
 
 def inject_a1(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
     loc = ATM_LOCATIONS.get(atm, "GB-LDN-001")
-    corr_id = "corr-0030-nnet-disc-0001"
 
     rows.append(
         _event(
@@ -577,7 +576,7 @@ def inject_a4(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
 
 
 def inject_a5(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
-    corr_ids = ["corr-0010-xxyy-aabb-1234", "corr-0011-xyzw-ccdd-5678"]
+    corr_ids = [corr_id, f"{corr_id}-2"]
 
     rows.append(
         _event(
@@ -590,7 +589,7 @@ def inject_a5(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
             {
                 "_anomaly_tag": "A5",
                 "response_time_ms": 3200,
-                "transaction_success_rate": 100,
+                "transaction_success_rate": 100.0,
                 "failure_count": 0,
                 "correlation_id": corr_ids[0],
                 "atm_id": atm,
@@ -608,7 +607,7 @@ def inject_a5(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
             {
                 "_anomaly_tag": "A5",
                 "response_time_ms": 4500,
-                "transaction_success_rate": 72,
+                "transaction_success_rate": 72.0,
                 "failure_count": 8,
                 "correlation_id": corr_ids[0],
                 "atm_id": atm,
@@ -626,7 +625,7 @@ def inject_a5(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
             {
                 "_anomaly_tag": "A5",
                 "response_time_ms": 30000,
-                "transaction_success_rate": 50,
+                "transaction_success_rate": 50.0,
                 "failure_count": 14,
                 "correlation_id": corr_ids[1],
                 "atm_id": atm,
@@ -661,7 +660,7 @@ def inject_a5(rows: list[dict], t: datetime, atm: str, corr_id: str) -> None:
             "Success rate drop detected",
             {
                 "_anomaly_tag": "A5",
-                "transaction_success_rate": 50,
+                "transaction_success_rate": 50.0,
                 "failure_count": 14,
                 "correlation_id": corr_ids[1],
                 "atm_id": atm,
@@ -869,7 +868,8 @@ def generate(
 
     out = output_path or OUTPUT_PATH
     out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w") as f:
+    tmp = out.with_name(out.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write("[\n")
         first_row = True
 
@@ -919,6 +919,7 @@ def generate(
 
         f.write("\n]\n")
 
+    os.replace(tmp, out)
     total_mb = out.stat().st_size / 1e6
     print(
         f"Dataset complete: {row_count:,} rows, {total_mb:.1f} MB, {len(anomaly_last)} types injected"

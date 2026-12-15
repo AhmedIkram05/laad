@@ -47,17 +47,17 @@ PLAN_TOOL = {
 }
 
 
-def _choice_answer(choice="troubleshooting", confidence=0.9):
+def _choice_answer(choice="troubleshooting", confidence=0.9, probability=0.9):
     return DecisionAnswer(
         name="query_intent",
-        probability=0.9,
+        probability=probability,
         confidence=confidence,
         cost_usd=CHOICE_COST,
         raw={
             "type": "choice",
             "choice": choice,
             "confidence": confidence,
-            "probabilities": {choice: 0.9},
+            "probabilities": {choice: probability},
         },
     )
 
@@ -207,7 +207,7 @@ class TestJevIntentRouting:
     def test_low_confidence_falls_back_to_deterministic(self, _cfg, _provider_seam):
         provider = MagicMock()
         provider.decide.return_value = {
-            "query_intent": _choice_answer("stats", confidence=0.1)
+            "query_intent": _choice_answer("stats", confidence=0.9, probability=0.1)
         }
         _provider_seam.setattr(agent, "get_decision_provider", lambda: provider)
 
@@ -334,7 +334,7 @@ class TestAgentDecisionSpans:
     ):
         provider = MagicMock()
         provider.decide.return_value = {
-            "query_intent": _choice_answer("stats", confidence=0.1)
+            "query_intent": _choice_answer("stats", confidence=0.9, probability=0.1)
         }
         _provider_seam.setattr(agent, "get_decision_provider", lambda: provider)
 

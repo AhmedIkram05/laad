@@ -70,13 +70,6 @@ const SOURCE_COLORS = {
   CLOUD: { bg: "rgba(99, 102, 241, 0.6)", border: "#6366f1" },
 };
 
-const SEVERITY_COLORS = {
-  CRITICAL: "#ef4444",
-  MAJOR: "#f59e0b",
-  HIGH: "#f97316",
-  LOW: "#22c55e",
-};
-
 function formatNumber(num) {
   if (num >= 1000000) return (num / 1000000).toFixed(1) + "M";
   if (num >= 1000) return (num / 1000).toFixed(1) + "K";
@@ -179,7 +172,6 @@ function ChartCard({ title, children, loading, actions }) {
 function Analytics() {
   const [timeRange, setTimeRange] = useState(TIME_RANGES[2]);
   const [selectedEventSources, setSelectedEventSources] = useState(EVENT_SOURCES);
-  const [selectedMetricSources] = useState(METRIC_SOURCES);
 
   const [realtimeStats, setRealtimeStats] = useState({
     events_by_source: {},
@@ -225,12 +217,20 @@ function Analytics() {
 
         const [realtimeRes, eventsRes, metricsRes, metricsListRes] = await Promise.all([
           fetch(`/api/insights/stats/realtime?hours=${timeRange.value}`, { credentials: "include", signal: controller.signal }),
+          // Empty selection means "no sources" (FE-44): the backend treats
+          // an empty sources= as no filter and would return all data, so
+          // short-circuit to an empty series instead of fetching.
+          selectedEventSources.length === 0
+            ? Promise.resolve({
+                ok: true,
+                json: () => Promise.resolve({ time_series: [] }),
+              })
+            : fetch(
+                `/api/insights/events?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${selectedEventSources.join(",")}`,
+                { credentials: "include", signal: controller.signal }
+              ),
           fetch(
-            `/api/insights/events?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${selectedEventSources.join(",")}`,
-            { credentials: "include", signal: controller.signal }
-          ),
-          fetch(
-            `/api/insights/metrics?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${selectedMetricSources.join(",")}`,
+            `/api/insights/metrics?hours=${timeRange.value}&bucket_minutes=${timeRange.bucket}&sources=${METRIC_SOURCES.join(",")}`,
             { credentials: "include", signal: controller.signal }
           ),
           // Static list: only needed on the initial load, not every 5s tick (FE-16).
@@ -281,7 +281,6 @@ function Analytics() {
         }
       } catch (err) {
         if (ignore) return;
-        console.error("Failed to fetch analytics data:", err);
         toastOnce(
           err?.name === "AbortError"
             ? "Analytics request timed out"
@@ -305,7 +304,7 @@ function Analytics() {
       if (intervalRef.current) clearInterval(intervalRef.current);
       if (activeController) activeController.abort();
     };
-  }, [timeRange, selectedEventSources, selectedMetricSources, selectedMetrics.length, refreshKey]);
+  }, [timeRange, selectedEventSources, selectedMetrics.length, refreshKey]);
 
   const totalEvents = Object.values(realtimeStats.events_by_source || {}).reduce(
     (a, b) => a + b,

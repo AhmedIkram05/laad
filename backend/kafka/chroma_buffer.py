@@ -3,8 +3,11 @@
 Accumulates events per ATM in a window buffer. When the window
 reaches WINDOW_SIZE events for a given ATM, it flushes:
   1. Concatenates the event texts into a single document
-  2. Uses LangChain SemanticChunker with nomic-embed-text to chunk
-  3. Upserts chunks into the ChromaDB collection
+  2. Uses LangChain SemanticChunker (Ollama nomic-embed-text) to split
+     the document into chunks for semantic boundaries
+  3. Upserts the chunks into the ChromaDB collection. No explicit
+     embedding function is passed, so ChromaDB's own default embedding
+     function embeds the chunks (not nomic-embed-text).
 
 The ChromaDB collection name is "atm_logs" — consistent with the
 existing RAG assistant configuration.
@@ -57,6 +60,14 @@ CHROMA_FLUSH_TIMEOUT_S = _env_float("CHROMA_FLUSH_TIMEOUT_S", 10.0)
 OLLAMA_TIMEOUT_SECONDS = _env_float("OLLAMA_TIMEOUT_SECONDS", 10.0)
 FLUSH_RETRY_SECONDS = _env_float("CHROMA_FLUSH_RETRY_SECONDS", 5.0)
 COLLECTION_NAME = "atm_logs"
+
+# Bound payload-derived text before it is embedded/returned as RAG
+# context (audit KAF-31): producer-controlled values are untrusted, so
+# each event text is capped at ingestion and each formatted payload
+# value is capped when rendered. 2000 mirrors MAX_RAW_INPUT_CHARS in
+# the Kafka handlers.
+MAX_EVENT_TEXT_CHARS = 2000
+MAX_PAYLOAD_VALUE_CHARS = 200
 
 
 def _build_chroma_client():
@@ -117,15 +128,39 @@ class ChromaBuffer:
         severity: Optional[str] = None,
         anomaly_tag: Optional[str] = None,
         flush: bool = True,
+        message_id: Optional[str] = None,
     ) -> None:
         if not self._ready:
             return
+        # Idempotent on message_id (KAF-16): a redelivered event whose
+        # first copy is still buffered for this ATM is not buffered
+        # twice. The consumer also defers this call until after the DB
+        # flush succeeds; this guard covers the remaining redelivery
+        # window while the event sits in the buffer.
+        if message_id:
+            buffered = self._buffers.get(atm_id) or []
+            if any(e.get("message_id") == message_id for e in buffered):
+                log.debug(
+                    "Skipping duplicate chroma event (message_id=%s, atm_id=%s)",
+                    message_id,
+                    atm_id,
+                )
+                return
+        # One malformed field must not drop the whole window (audit
+        # KAF-36): keep only string severities (numbers are stringified,
+        # anything else becomes None). Bound the text (audit KAF-31).
+        if severity is not None and not isinstance(severity, str):
+            severity = str(severity) if isinstance(severity, (int, float)) else None
+        if not isinstance(text, str):
+            text = str(text)
+        text = text[:MAX_EVENT_TEXT_CHARS]
         self._buffers[atm_id].append(
             {
                 "text": text,
                 "timestamp": timestamp,
                 "severity": severity,
                 "anomaly_tag": anomaly_tag,
+                "message_id": message_id,
             }
         )
         self._enforce_capacity()
@@ -325,7 +360,7 @@ class ChromaBuffer:
         max_priority = 0
         dominant = None
         for sev in severities:
-            if sev is None:
+            if not isinstance(sev, str):
                 continue
             p = priority.get(sev.upper(), 0)
             if p > max_priority:
@@ -397,6 +432,12 @@ def format_event_text(msg: dict) -> str:
     ]
     payload = msg.get("payload") or {}
     if isinstance(payload, dict) and payload:
-        kv = ", ".join(f"{k}={v}" for k, v in list(payload.items())[:5])
+        # Cap each producer-controlled value (audit KAF-31) so a huge or
+        # instruction-bearing payload cannot dominate the embedding/RAG
+        # context unbounded.
+        kv = ", ".join(
+            f"{k}={str(v)[:MAX_PAYLOAD_VALUE_CHARS]}"
+            for k, v in list(payload.items())[:5]
+        )
         parts.append(f"| {kv}")
-    return " ".join(str(p) for p in parts if p)
+    return " ".join(str(p) for p in parts if p)[:MAX_EVENT_TEXT_CHARS]

@@ -29,9 +29,10 @@ repos:
         types_or: [python, pyi]
 
   # ── Terraform compliance (mirrors CI: checkov) ───────────────────
-  # NOTE: soft-fail in pre-commit; CI enforces via soft_fail: false in ci.yml
+  # NOTE: soft-fail locally in pre-commit only; CI hard-fails (soft_fail:
+  # false in ci.yml, INF-19) against terraform/.checkov.yml.
   - repo: https://github.com/bridgecrewio/checkov
-    rev: 3.3.0
+    rev: 3.4.15
     hooks:
       - id: checkov
         args: [--compact, --quiet, --soft-fail]

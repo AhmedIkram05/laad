@@ -14,10 +14,9 @@ describe("lib/utils edge branches", () => {
   });
 
   it("hits catch branches via throwing input", async () => {
-    const { formatUKDateTime, formatUKDate, formatUKTime } = await import("../../lib/utils");
+    const { formatUKDateTime, formatUKTime } = await import("../../lib/utils");
     const bad = { valueOf() { throw new Error("bad"); } };
     expect(formatUKDateTime(bad)).toBe(bad);
-    expect(formatUKDate(bad)).toBe("N/A");
     expect(formatUKTime(bad)).toBe("N/A");
   });
 

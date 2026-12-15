@@ -135,6 +135,47 @@ class TestFeedback:
             app.dependency_overrides.clear()
             release_conn(conn)
 
+    def test_switching_rating_recomputes_fp_count(self):
+        """API-31: DISLIKE then LIKE by the same user replaces their row —
+        the recomputed false-positive count drops back to 0."""
+        conn = _setup()
+        try:
+            with TestClient(app) as client:
+                aid = _seed_anomaly(conn)
+                headers = _login(client)
+
+                resp = client.patch(
+                    f"/anomalies/{aid}/feedback",
+                    json={"rating": "DISLIKE"},
+                    headers=headers,
+                )
+                assert resp.status_code == 200
+                assert resp.json()["false_positive_count"] == 1
+
+                resp2 = client.patch(
+                    f"/anomalies/{aid}/feedback",
+                    json={"rating": "LIKE"},
+                    headers=headers,
+                )
+                assert resp2.status_code == 200
+                body = resp2.json()
+                assert body["feedback_rating"] == "LIKE"
+                assert body["false_positive_count"] == 0
+
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT feedback_rating, false_positive_count "
+                        "FROM anomalies WHERE id = %s",
+                        (aid,),
+                    )
+                    stored_rating, stored_fp = cur.fetchone()
+                conn.commit()
+                assert stored_rating == "LIKE"
+                assert stored_fp == 0
+        finally:
+            app.dependency_overrides.clear()
+            release_conn(conn)
+
     def test_dislike_from_second_user_increments_again(self):
         conn = _setup()
         try:
@@ -312,6 +353,44 @@ class TestListSortModes:
                 assert len(data) == 2
                 # A1 + CRITICAL should rank higher than A7 + LOW
                 assert data[0]["id"] == a1_id
+        finally:
+            app.dependency_overrides.clear()
+            release_conn(conn)
+
+    def test_sort_by_score_severity_weights_5_to_1(self):
+        """M2/API-44: the default score CASE weights severity 5/4/3/2/1.
+
+        Same type (gravity) and same age band: MEDIUM (older) vs LOW
+        (newer). Under the old 3/2/1-only CASE both scored severity 0 and
+        the newer LOW won the detected_at tiebreak; with 2 vs 1 the
+        MEDIUM row must rank first.
+        """
+        conn = _setup()
+        try:
+            with TestClient(app) as client:
+                now = datetime.now(timezone.utc)
+                medium_id = _seed_anomaly(
+                    conn,
+                    anomaly_type="A3",
+                    severity="MEDIUM",
+                    detected_at=now - timedelta(hours=2),
+                )
+                low_id = _seed_anomaly(
+                    conn,
+                    anomaly_type="A3",
+                    severity="LOW",
+                    detected_at=now - timedelta(hours=1),
+                )
+                headers = _login(client)
+
+                resp = client.get(
+                    "/anomalies", params={"sort_by": "score"}, headers=headers
+                )
+                assert resp.status_code == 200
+                data = resp.json()["data"]
+                assert len(data) == 2
+                assert data[0]["id"] == medium_id
+                assert data[1]["id"] == low_id
         finally:
             app.dependency_overrides.clear()
             release_conn(conn)

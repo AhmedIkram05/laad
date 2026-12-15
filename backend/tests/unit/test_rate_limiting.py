@@ -183,3 +183,104 @@ class TestLoginRateLimiting:
         auth_router._check_login_rate_limit("9.9.9.9")
 
         mock_client.pipeline.assert_not_called()
+
+
+class TestClientIpProxyMapping:
+    """API-54: _client_ip must distinguish clients behind a trusted proxy
+    via X-Forwarded-For, and ignore the header when proxies are untrusted."""
+
+    def _request(self, forwarded_for=None, host="10.0.0.9"):
+        from types import SimpleNamespace
+
+        headers = {}
+        if forwarded_for is not None:
+            headers["x-forwarded-for"] = forwarded_for
+        return SimpleNamespace(headers=headers, client=SimpleNamespace(host=host))
+
+    def test_trusted_proxy_uses_leftmost_forwarded_ip(self, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "TRUST_PROXY_HEADERS", True)
+        req = self._request("1.2.3.4, 5.6.7.8, 10.0.0.1")
+        assert auth_router._client_ip(req) == "1.2.3.4"
+
+    def test_trusted_proxy_trims_whitespace(self, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "TRUST_PROXY_HEADERS", True)
+        req = self._request("  9.9.9.9 , 5.6.7.8")
+        assert auth_router._client_ip(req) == "9.9.9.9"
+
+    def test_untrusted_proxy_ignores_forwarded_header(self, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "TRUST_PROXY_HEADERS", False)
+        req = self._request("1.2.3.4, 5.6.7.8", host="10.0.0.9")
+        assert auth_router._client_ip(req) == "10.0.0.9"
+
+    def test_distinct_forwarded_clients_get_distinct_buckets(self, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "TRUST_PROXY_HEADERS", True)
+        monkeypatch.setattr(auth_router, "LOGIN_RATE_LIMIT_MAX", 1)
+        # Force the in-memory limiter: the assertion under test is per-IP
+        # bucket separation, which must not depend on a live Redis (in CI
+        # the Redis service/patch state makes the pipeline path unreliable).
+        monkeypatch.setattr(auth_router, "get_redis_client", lambda: None)
+        auth_router._login_attempts.clear()
+        req_a = self._request("1.1.1.1")
+        req_b = self._request("2.2.2.2")
+        auth_router._check_login_rate_limit(auth_router._client_ip(req_a))
+        # Different forwarded client: independent bucket, no 429.
+        auth_router._check_login_rate_limit(auth_router._client_ip(req_b))
+        with pytest.raises(HTTPException) as exc_info:
+            auth_router._check_login_rate_limit(auth_router._client_ip(req_a))
+        assert exc_info.value.status_code == 429
+        auth_router._login_attempts.clear()
+
+
+class TestExpensiveEndpointRateLimit:
+    """API-33: heavy authenticated endpoints share the sliding-window
+    limiter keyed per user."""
+
+    def setup_method(self):
+        from backend.src.auth import auth_router
+
+        auth_router._expensive_attempts.clear()
+
+    def teardown_method(self):
+        from backend.src.auth import auth_router
+
+        auth_router._expensive_attempts.clear()
+
+    @patch("backend.src.auth.auth_router.get_redis_client")
+    def test_memory_fallback_blocks_over_limit(self, mock_get_client, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "EXPENSIVE_RATE_LIMIT_MAX", 2)
+        mock_get_client.return_value = None
+
+        auth_router._check_expensive_rate_limit("alice")
+        auth_router._check_expensive_rate_limit("alice")
+        with pytest.raises(HTTPException) as exc_info:
+            auth_router._check_expensive_rate_limit("alice")
+        assert exc_info.value.status_code == 429
+        # A different user has an independent bucket.
+        auth_router._check_expensive_rate_limit("bob")
+
+    @patch("backend.src.auth.auth_router.get_redis_client")
+    def test_disabled_when_zero(self, mock_get_client, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "EXPENSIVE_RATE_LIMIT_MAX", 0)
+        auth_router._check_expensive_rate_limit("alice")
+        mock_get_client.assert_not_called()
+
+    def test_dependency_keys_on_current_user(self, monkeypatch):
+        from backend.src.auth import auth_router
+
+        monkeypatch.setattr(auth_router, "EXPENSIVE_RATE_LIMIT_MAX", 1)
+        with patch.object(auth_router, "get_redis_client", return_value=None):
+            auth_router.rate_limit_expensive(current_user={"sub": "carol"})
+            with pytest.raises(HTTPException):
+                auth_router.rate_limit_expensive(current_user={"sub": "carol"})

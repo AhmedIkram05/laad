@@ -164,7 +164,9 @@ class TestTenantScoping:
             )
         for c in result["agent_trace"]["tool_calls"]:
             if c["tool"] in ("query_anomalies", "search_events", "get_machine_history"):
-                assert c["args"].get("atm_id") in (None, "ATM-GB-0001")
+                # RAG-02: scoped args are clamped to the session ATM.
+                if "atm_id" in c["args"]:
+                    assert c["args"]["atm_id"] == "ATM-GB-0001"
 
 
 class TestToolDiscovery:
@@ -249,7 +251,9 @@ class TestBudgetAndEdge:
                 )
             )
         assert result["agent_trace"]["model_calls_truncated"] is True
-        assert len(result["agent_trace"]["tool_calls"]) <= 2
+        # RAG-49/RAG-50: cap=2 means the 2nd model turn's tool call must
+        # NOT execute — exactly one tool call ran (the 1st turn's).
+        assert len(result["agent_trace"]["tool_calls"]) == 1
 
     def test_g11_no_data_no_hallucination(self):
         with _patch_env(tools=_empty_tools()):

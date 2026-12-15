@@ -38,16 +38,16 @@ class TestRedisCache:
         """Test that query hash is consistent for same query."""
         from backend.src.rag.cache import get_query_hash
 
-        hash1 = get_query_hash("What is error A1?")
-        hash2 = get_query_hash("what is error a1?")
+        hash1 = get_query_hash("What is error A1?", scope="test-user")
+        hash2 = get_query_hash("what is error a1?", scope="test-user")
         assert hash1 == hash2
 
     def test_get_query_hash_different_queries(self):
         """Test that different queries produce different hashes."""
         from backend.src.rag.cache import get_query_hash
 
-        hash1 = get_query_hash("What is error A1?")
-        hash2 = get_query_hash("What is error A2?")
+        hash1 = get_query_hash("What is error A1?", scope="test-user")
+        hash2 = get_query_hash("What is error A2?", scope="test-user")
         assert hash1 != hash2
 
     @patch("backend.src.rag.cache.get_redis_client")
@@ -66,7 +66,7 @@ class TestRedisCache:
         mock_client.get.return_value = cached_data
         mock_get_client.return_value = mock_client
 
-        result = get_cached_response("What is error A1?")
+        result = get_cached_response("What is error A1?", scope="test-user")
 
         assert result is not None
         assert result["answer"] == "Test answer"
@@ -81,7 +81,7 @@ class TestRedisCache:
         mock_client.get.return_value = None
         mock_get_client.return_value = mock_client
 
-        result = get_cached_response("Unknown query")
+        result = get_cached_response("Unknown query", scope="test-user")
 
         assert result is None
 
@@ -92,7 +92,7 @@ class TestRedisCache:
 
         mock_get_client.side_effect = Exception("Redis connection failed")
 
-        result = get_cached_response("test query")
+        result = get_cached_response("test query", scope="test-user")
 
         assert result is None
 
@@ -109,7 +109,7 @@ class TestRedisCache:
             "uncertainty_score": 0.85,
         }
 
-        set_cached_response("What is error A1?", response)
+        set_cached_response("What is error A1?", response, scope="test-user")
 
         mock_client.set.assert_called_once()
         call_args = mock_client.set.call_args
@@ -124,7 +124,7 @@ class TestRedisCache:
 
         mock_get_client.side_effect = Exception("Redis connection failed")
 
-        set_cached_response("test query", {"answer": "test"})
+        set_cached_response("test query", {"answer": "test"}, scope="test-user")
 
         mock_get_client.assert_called_once()
 
@@ -135,7 +135,7 @@ class TestRedisCache:
 
         mock_get_client.return_value = None
 
-        set_cached_response("test query", {"answer": "test"})
+        set_cached_response("test query", {"answer": "test"}, scope="test-user")
 
         mock_get_client.assert_called_once()
 

@@ -11,6 +11,11 @@ from backend.src.database.connection import get_conn, release_conn
 
 logger = logging.getLogger(__name__)
 THIS_DIR = Path(__file__).resolve().parent
+MIGRATIONS_DIR = THIS_DIR / "migrations"
+
+# Session-level advisory lock serialising startup DDL/migrations/seeds across
+# uvicorn workers (API-23). Key is arbitrary but fixed for this application.
+INIT_DB_LOCK_KEY = 727272001
 
 # Bootstrap admin policy. The password is supplied by the operator through
 # ADMIN_BOOTSTRAP_PASSWORD; there is deliberately no hard-coded fallback.
@@ -22,6 +27,61 @@ def _read_schema(schema_path: str = "schema.sql") -> str:
     full_schema_path = THIS_DIR / schema_path
     with open(full_schema_path, "r", encoding="utf-8") as fh:
         return fh.read()
+
+
+def _acquire_init_lock(conn) -> None:
+    """Block until this process holds the init advisory lock (API-23)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_lock(%s)", (INIT_DB_LOCK_KEY,))
+        cur.fetchone()
+
+
+def _release_init_lock(conn) -> None:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_unlock(%s)", (INIT_DB_LOCK_KEY,))
+            cur.fetchone()
+    except Exception:
+        logger.warning("Failed to release init advisory lock", exc_info=True)
+
+
+def _apply_migrations(conn, migrations_dir: Path | None = None) -> list[str]:
+    """Apply pending numbered migrations in filename order (API-22).
+
+    Records each applied version in ``schema_migrations`` and skips versions
+    already recorded, so re-running startup is a no-op. Must be called
+    under the init advisory lock; the caller commits. Migration files are
+    written to be idempotent (IF NOT EXISTS / dedup-first) because a
+    database created from schema.sql may already contain their effects.
+    Returns the versions applied by this call.
+    """
+    directory = migrations_dir or MIGRATIONS_DIR
+    applied_now: list[str] = []
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        cur.execute("SELECT version FROM schema_migrations")
+        already = {row[0] for row in cur.fetchall() or []}
+        for path in sorted(directory.glob("*.sql")):
+            version = path.name
+            if version in already:
+                continue
+            sql = path.read_text(encoding="utf-8")
+            cur.execute(sql)
+            cur.execute(
+                "INSERT INTO schema_migrations (version) VALUES (%s) "
+                "ON CONFLICT (version) DO NOTHING",
+                (version,),
+            )
+            applied_now.append(version)
+            logger.info("Applied migration %s", version)
+    return applied_now
 
 
 def seed_atms(conn) -> None:
@@ -161,7 +221,13 @@ def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) 
     schema_sql = _read_schema(schema_path)
 
     conn = get_conn()
+    lock_held = False
     try:
+        # API-23: only one worker runs DDL/migrations/seeds at a time; the
+        # others block here until the leader finishes, then their own
+        # idempotent DDL/seeds become no-ops.
+        _acquire_init_lock(conn)
+        lock_held = True
         if force:
             with conn.cursor() as cur:
                 cur.execute(
@@ -179,6 +245,7 @@ def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) 
                     DROP TABLE IF EXISTS users;
                     DROP TABLE IF EXISTS retention_config;
                     DROP TABLE IF EXISTS atms;
+                    DROP TABLE IF EXISTS schema_migrations;
                     """
                 )
             conn.commit()
@@ -211,17 +278,16 @@ def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) 
                     END IF;
                 END $$;
             """)
-            if not force:
-                # Partial unique indexes (KAF-17) for pre-existing tables;
-                # schema.sql already declares them for fresh databases.
-                cur.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id "
-                    "ON events (message_id) WHERE message_id IS NOT NULL"
-                )
-                cur.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id "
-                    "ON metrics (message_id) WHERE message_id IS NOT NULL"
-                )
+            # The partial unique indexes on message_id (KAF-17) are NOT
+            # created here: on a legacy database with duplicate
+            # message_ids that would abort startup before migration
+            # 003's dedup runs. Migration 003 (below, same init_db run)
+            # is the single creation path: add column -> dedup -> index.
+        # API-22: apply pending numbered migrations (existing databases get
+        # 001-005; fresh ones already have most effects via schema.sql and
+        # the idempotent files simply converge, 004 swapping in the
+        # NULLS NOT DISTINCT dedup index).
+        _apply_migrations(conn)
         conn.commit()
         seed_atms(conn)
         seed_default_admin(conn)
@@ -234,6 +300,8 @@ def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) 
         logger.exception("Failed to initialise database")
         raise
     finally:
+        if lock_held:
+            _release_init_lock(conn)
         release_conn(conn)
 
 

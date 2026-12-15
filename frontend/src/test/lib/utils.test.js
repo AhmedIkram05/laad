@@ -29,25 +29,6 @@ describe("Utility functions", () => {
     });
   });
 
-  describe("formatUKDate", () => {
-    it("returns N/A for null input", async () => {
-      const { formatUKDate } = await import("../../lib/utils");
-      expect(formatUKDate(null)).toBe("N/A");
-      expect(formatUKDate(undefined)).toBe("N/A");
-    });
-
-    it("formats a valid date", async () => {
-      const { formatUKDate } = await import("../../lib/utils");
-      const result = formatUKDate("2026-03-05");
-      expect(result).toContain("05/03/2026");
-    });
-
-    it("returns N/A for invalid date", async () => {
-      const { formatUKDate } = await import("../../lib/utils");
-      expect(formatUKDate("invalid")).toBe("N/A");
-    });
-  });
-
   describe("formatUKTime", () => {
     it("returns N/A for null input", async () => {
       const { formatUKTime } = await import("../../lib/utils");
@@ -77,7 +58,8 @@ describe("Utility functions", () => {
 
     it("handles conditional classes", async () => {
       const { cn } = await import("../../lib/utils");
-      const result = cn("base", false && "hidden", "visible");
+      const includeHidden = false;
+      const result = cn("base", includeHidden && "hidden", "visible");
       expect(result).toBe("base visible");
     });
   });

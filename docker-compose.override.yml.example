@@ -1,0 +1,16 @@
+# Dev-only bind mounts (INF-48). Copy to docker-compose.override.yml to
+# live-edit backend code while running; the committed docker-compose.yml
+# intentionally runs the built image (no code bind mounts).
+services:
+  backend:
+    volumes:
+      - ./backend:/app/backend
+  kafka-consumer:
+    volumes:
+      - ./backend:/app/backend
+  mcp-server:
+    volumes:
+      - ./backend:/app/backend
+  generator:
+    volumes:
+      - ./backend:/app/backend

@@ -72,6 +72,9 @@ from backend.src.anomaly_detection.ml.window_config import (  # noqa: E402
 )
 
 XGB_N_ESTIMATORS = 100
+# Fallback XGB confidence threshold when no honest temporal holdout exists
+# to calibrate one (ML-20); inference uses this default for old artifacts.
+DEFAULT_CONFIDENCE_THRESHOLD = 0.70
 MLFLOW_EXPERIMENT = "atm-anomaly-detection"
 USE_OFFLINE_DATA = os.getenv("USE_OFFLINE_DATA", "false").lower() == "true"
 XGB_MODEL_NAME = "atm-xgb-classifier"
@@ -211,6 +214,53 @@ def _calibrate_unknown_threshold(
     )
     mlflow.log_metric("if_best_f1", best_f1)
     mlflow.log_metric("if_unknown_threshold", best_threshold)
+    return best_threshold
+
+
+def _calibrate_confidence_threshold(
+    probas: np.ndarray,
+    y_true: np.ndarray,
+    normal_idx: int,
+) -> float:
+    """Pick the XGB confidence threshold maximising F1 on a temporal holdout.
+
+    Mirrors the inference rule in ``ml_detector._run_ml_ensemble``: a window
+    is predicted anomalous iff its argmax class is not NORMAL and the max
+    probability reaches the threshold. Sweeps 0.05..0.95; ties resolve to
+    the LOWEST threshold (strict improvement only — the first, least
+    extreme threshold wins). Falls back to
+    ``DEFAULT_CONFIDENCE_THRESHOLD`` when the holdout has no probas, only
+    one of normal/anomaly, or no threshold achieves F1 > 0 (degenerate
+    holdout: no threshold is invented from data with no signal).
+    Class-balanced sample weights inflate rare-class probabilities, which is
+    exactly why a fixed 0.70 is uncalibrated (ML-20).
+    """
+    probas = np.asarray(probas, dtype=np.float64)
+    y_true = np.asarray(y_true)
+    if probas.size == 0 or probas.ndim != 2 or len(y_true) != len(probas):
+        return DEFAULT_CONFIDENCE_THRESHOLD
+    y_anomaly = (y_true != normal_idx).astype(int)
+    if len(np.unique(y_anomaly)) < 2:
+        return DEFAULT_CONFIDENCE_THRESHOLD
+    pred_idx = np.argmax(probas, axis=1)
+    confidence = probas[np.arange(len(probas)), pred_idx]
+    is_anomaly_pred_class = pred_idx != normal_idx
+
+    best_f1 = -1.0
+    best_threshold = DEFAULT_CONFIDENCE_THRESHOLD
+    for thresh in np.linspace(0.05, 0.95, 91):
+        y_pred = (is_anomaly_pred_class & (confidence >= thresh)).astype(int)
+        _precision, _recall, f1 = _binary_detection_metrics(y_anomaly, y_pred)
+        if f1 > best_f1:
+            best_f1 = f1
+            best_threshold = float(thresh)
+    if best_f1 == 0.0:
+        return DEFAULT_CONFIDENCE_THRESHOLD
+    log.info(
+        "XGB confidence calibration: best_threshold=%.2f (holdout F1=%.4f)",
+        best_threshold,
+        best_f1,
+    )
     return best_threshold
 
 
@@ -481,11 +531,26 @@ def _train_and_evaluate_xgb(
     times: list[datetime],
     label_strings: list[str],
     le: LabelEncoder,
-) -> tuple[xgb.XGBClassifier, float, float, float | None, float | None]:
+) -> tuple[
+    xgb.XGBClassifier,
+    float,
+    float,
+    float | None,
+    float | None,
+    float,
+    np.ndarray | None,
+]:
     """Fit XGBoost on the train split, evaluate, then refit on all windows.
 
-    Returns (clf, cv_mean, cv_std, macro_f1, temporal_f1). The returned clf is
-    the champion refit on all windows.
+    Returns (clf, cv_mean, cv_std, macro_f1, temporal_f1,
+    confidence_threshold, train_feature_importances). The returned clf is
+    the champion refit on all windows; the threshold is calibrated on the
+    temporal holdout with the train-split model (ML-20), and the importances
+    are captured from that same train-split model before the refit so IF
+    feature selection never sees holdout labels (ML-22). When a class
+    exists only in the holdout the train-split fit is impossible, so the
+    importances are None (selection falls back to all features) rather
+    than leaking holdout labels through an all-windows fit.
     """
     print(f"Training XGBoost classifier on {len(X_all)} windows (class-balanced)...")
     clf = xgb.XGBClassifier(
@@ -511,6 +576,7 @@ def _train_and_evaluate_xgb(
     X_tr, y_tr = X_all[train_mask], y[train_mask]
     w_tr = sample_weights[train_mask]
     missing_from_train = set(np.unique(y)) - set(np.unique(y_tr))
+    importances_untrusted = bool(missing_from_train)
     if missing_from_train:
         log.warning(
             "Classes %s appear only in the temporal holdout; fitting on all "
@@ -522,6 +588,16 @@ def _train_and_evaluate_xgb(
         X_tr, y_tr = X_all, y
         w_tr = sample_weights
     clf.fit(X_tr, y_tr, sample_weight=w_tr)
+    # ML-22: capture train-split-only importances before the all-windows
+    # refit below, so IF feature selection cannot leak holdout labels.
+    # When the fallback above fit on all windows (a class was holdout-only),
+    # those importances ARE holdout-tainted, so report None instead and let
+    # selection fall back to all features downstream.
+    train_feature_importances = (
+        None
+        if importances_untrusted
+        else np.asarray(clf.feature_importances_, dtype=np.float64).copy()
+    )
 
     macro_f1 = None
     train_class_counts = Counter(
@@ -571,8 +647,18 @@ def _train_and_evaluate_xgb(
     # Temporal holdout: evaluate on the last 20% of wall-clock windows the
     # model never saw, then refit the champion on all data.
     temporal_f1 = None
+    confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD
     if len(np.unique(y[test_mask])) > 0 and len(test_mask) > 0:
         y_pred_t = clf.predict(X_all[test_mask])
+        # ML-20: calibrate the inference threshold on this same holdout,
+        # with the train-split model, before the refit overwrites it.
+        if "NORMAL" in le.classes_:
+            confidence_threshold = _calibrate_confidence_threshold(
+                clf.predict_proba(X_all[test_mask]),
+                y[test_mask],
+                normal_idx=int(np.where(le.classes_ == "NORMAL")[0][0]),
+            )
+        mlflow.log_metric("xgb_confidence_threshold", float(confidence_threshold))
         temporal_f1 = float(
             f1_score(
                 y[test_mask],
@@ -620,15 +706,43 @@ def _train_and_evaluate_xgb(
     clf.fit(X_all, y, sample_weight=sample_weights)
     print("Refit XGBoost on all windows for the shipped champion model.")
 
-    return clf, cv_mean, cv_std, macro_f1, temporal_f1
+    return (
+        clf,
+        cv_mean,
+        cv_std,
+        macro_f1,
+        temporal_f1,
+        float(confidence_threshold),
+        train_feature_importances,
+    )
 
 
-def _select_if_features(clf: xgb.XGBClassifier) -> tuple[list[int], list[str]]:
+def _select_if_features(
+    clf_or_importances: xgb.XGBClassifier | np.ndarray | None,
+) -> tuple[list[int], list[str]]:
     """Select top-K IF features from XGBoost importance and persist the indices.
+
+    Accepts either a classifier or a raw importance vector; the training
+    pipeline passes the train-split-only importances captured before the
+    champion refit, so selection never sees holdout labels (ML-22).
+    ``None`` (the holdout-only-class fallback, whose importances would be
+    holdout-tainted) selects ALL features instead of leaking.
 
     Returns (if_feature_indices, if_feature_names).
     """
-    importance = clf.feature_importances_
+    if clf_or_importances is None:
+        if_feature_indices = list(range(FEATURE_COUNT))
+        if_feature_names = list(FEATURE_NAMES)
+        _atomic_write_json(ARTIFACT_DIR / "if_feature_indices.json", if_feature_indices)
+        mlflow.log_artifact(str(ARTIFACT_DIR / "if_feature_indices.json"))
+        print(
+            f"IF feature selection skipped (untrusted importances); using all {FEATURE_COUNT} features"
+        )
+        return if_feature_indices, if_feature_names
+    importance = np.asarray(
+        getattr(clf_or_importances, "feature_importances_", clf_or_importances),
+        dtype=np.float64,
+    )
     sorted_idx = np.argsort(importance)[::-1]
     nonzero = int(np.sum(importance > 0))
     k = min(max(IF_FEATURE_SELECTION_K, nonzero), FEATURE_COUNT)
@@ -686,18 +800,29 @@ def _fit_and_calibrate_if(
     )
 
     # Grid search on a chronological slice of the fit subset, never on the
-    # calibration/evaluation normals.
+    # calibration/evaluation normals. Anomalies are likewise restricted to
+    # the fit period (ML-22): tuning hyper-parameters against later
+    # (calibration-period) anomalies would leak them into model selection.
     fit_times = [t for t, keep in zip(normal_times, if_fit_mask) if keep]
     grid_fit_mask, grid_val_mask = _temporal_split(fit_times, 0.75)
     X_grid_fit = X_normal_fit_if[grid_fit_mask]
     X_grid_val = X_normal_fit_if[grid_val_mask]
+    anomaly_times = [t for t, lb in zip(times, labels) if lb is not None]
+    if fit_times and len(anomaly_times) == len(X_anomaly_scaled_if):
+        fit_cutoff = max(fit_times)
+        grid_anomaly_mask = np.array(
+            [t <= fit_cutoff for t in anomaly_times], dtype=bool
+        )
+        X_grid_anomaly = X_anomaly_scaled_if[grid_anomaly_mask]
+    else:
+        X_grid_anomaly = X_anomaly_scaled_if
     log.info(
         "IF grid search: %d train / %d val normal + %d anomaly windows",
         len(X_grid_fit),
         len(X_grid_val),
-        len(X_anomaly_scaled_if),
+        len(X_grid_anomaly),
     )
-    best_if_params = _grid_search_if(X_grid_fit, X_grid_val, X_anomaly_scaled_if)
+    best_if_params = _grid_search_if(X_grid_fit, X_grid_val, X_grid_anomaly)
 
     log.info(
         "IF chronological split: %d fit / %d calibration normal windows",
@@ -760,6 +885,7 @@ def _log_and_persist_models(
     iso_forest: IsolationForest,
     le: LabelEncoder,
     scaler: StandardScaler,
+    confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
 ) -> tuple[object, object]:
     """Log models to MLflow and atomically write all artifacts to disk.
 
@@ -802,8 +928,11 @@ def _log_and_persist_models(
             "window_seconds": WINDOW_SECONDS,
             "step_seconds": STEP_SECONDS,
             "feature_count": FEATURE_COUNT,
+            # ML-20: ml_detector consumes this instead of a hard-coded 0.70
+            "confidence_threshold": float(confidence_threshold),
         },
     )
+    mlflow.log_metric("xgb_confidence_threshold", float(confidence_threshold))
     mlflow.log_artifact(str(ARTIFACT_DIR / METADATA_FILENAME))
 
     feat_imp = pd.Series(clf.feature_importances_, index=FEATURE_NAMES).sort_values(
@@ -944,11 +1073,19 @@ def _train_impl() -> None:
         # XGBoost training and evaluation — runs first so we can use its
         # feature importance for IF feature selection.
         le, y, sample_weights, label_strings = _encode_labels(labels)
-        clf, cv_mean, cv_std, macro_f1, temporal_f1 = _train_and_evaluate_xgb(
-            X_all, y, sample_weights, times, label_strings, le
-        )
+        (
+            clf,
+            cv_mean,
+            cv_std,
+            macro_f1,
+            temporal_f1,
+            confidence_threshold,
+            train_importances,
+        ) = _train_and_evaluate_xgb(X_all, y, sample_weights, times, label_strings, le)
 
-        if_feature_indices, _if_feature_names = _select_if_features(clf)
+        # ML-22: select IF features from the train-split model only — the
+        # returned clf is refit on all windows including the holdout.
+        if_feature_indices, _if_feature_names = _select_if_features(train_importances)
 
         # Isolation Forest training with grid search and threshold calibration.
         (
@@ -961,7 +1098,9 @@ def _train_impl() -> None:
             X_all, labels, times, X_normal, X_anomaly, if_feature_indices
         )
 
-        xgb_uri, if_uri = _log_and_persist_models(clf, iso_forest, le, scaler)
+        xgb_uri, if_uri = _log_and_persist_models(
+            clf, iso_forest, le, scaler, confidence_threshold
+        )
 
         _register_champion_models(
             xgb_uri=xgb_uri,

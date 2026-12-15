@@ -151,7 +151,7 @@ resource "aws_ecs_task_definition" "api" {
   container_definitions = jsonencode([
     {
       name      = "api"
-      image     = "${var.ecr_repository_url}:api-latest"
+      image     = "${var.ecr_repository_url}:${var.api_image_tag}"
       essential = true
 
       portMappings = [
@@ -173,6 +173,9 @@ resource "aws_ecs_task_definition" "api" {
       environment = [
         { name = "LAAD_ENV", value = "production" },
         { name = "KAFKA_BOOTSTRAP_SERVERS", value = var.kafka_bootstrap_servers },
+        { name = "KAFKA_SECURITY_PROTOCOL", value = var.kafka_security_protocol },
+        { name = "KAFKA_SASL_MECHANISM", value = "PLAIN" },
+        { name = "KAFKA_SSL_CAFILE", value = var.kafka_ssl_cafile },
         { name = "POSTGRES_HOST", value = split(":", var.rds_endpoint)[0] },
         { name = "POSTGRES_PORT", value = tostring(var.rds_port) },
         { name = "POSTGRES_DB", value = var.rds_db_name },
@@ -185,7 +188,7 @@ resource "aws_ecs_task_definition" "api" {
         { name = "ALLOWED_HOSTS", value = var.allowed_hosts },
       ]
 
-      secrets = [
+      secrets = concat([
         { name = "JWT_SECRET_KEY", valueFrom = "${var.jwt_secret_arn}:JWT_SECRET_KEY::" },
         { name = "POSTGRES_PASSWORD", valueFrom = "${var.db_master_secret_arn}:password::" },
         { name = "SAGEMAKER_ENDPOINT_NAME", valueFrom = "${var.sagemaker_secret_arn}:SAGEMAKER_ENDPOINT_NAME::" },
@@ -194,7 +197,11 @@ resource "aws_ecs_task_definition" "api" {
         { name = "OLLAMA_API_KEY", valueFrom = "${var.rag_ollama_secret_arn}:OLLAMA_API_KEY::" },
         { name = "OPENROUTER_API_KEY", valueFrom = "${var.rag_ollama_secret_arn}:OPENROUTER_API_KEY::" },
         { name = "REDIS_PASSWORD", valueFrom = "${var.redis_password_secret_arn}:REDIS_PASSWORD::" },
-      ]
+        ],
+        var.kafka_sasl_secret_arn != "" ? [
+          { name = "KAFKA_SASL_USERNAME", valueFrom = "${var.kafka_sasl_secret_arn}:sasl_username::" },
+          { name = "KAFKA_SASL_PASSWORD", valueFrom = "${var.kafka_sasl_secret_arn}:sasl_password::" },
+      ] : [])
 
       healthCheck = {
         command     = ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
@@ -225,7 +232,7 @@ resource "aws_ecs_task_definition" "consumer" {
   container_definitions = jsonencode([
     {
       name      = "consumer"
-      image     = "${var.ecr_repository_url}:consumer-latest"
+      image     = "${var.ecr_repository_url}:${var.consumer_image_tag}"
       essential = true
 
       command = ["python", "-m", "backend.kafka.consumer"]
@@ -249,6 +256,9 @@ resource "aws_ecs_task_definition" "consumer" {
       environment = [
         { name = "LAAD_ENV", value = "production" },
         { name = "KAFKA_BOOTSTRAP_SERVERS", value = var.kafka_bootstrap_servers },
+        { name = "KAFKA_SECURITY_PROTOCOL", value = var.kafka_security_protocol },
+        { name = "KAFKA_SASL_MECHANISM", value = "PLAIN" },
+        { name = "KAFKA_SSL_CAFILE", value = var.kafka_ssl_cafile },
         { name = "POSTGRES_HOST", value = split(":", var.rds_endpoint)[0] },
         { name = "POSTGRES_PORT", value = tostring(var.rds_port) },
         { name = "POSTGRES_DB", value = var.rds_db_name },
@@ -257,14 +267,18 @@ resource "aws_ecs_task_definition" "consumer" {
         { name = "REDIS_PORT", value = "6379" },
       ]
 
-      secrets = [
+      secrets = concat([
         { name = "POSTGRES_PASSWORD", valueFrom = "${var.db_master_secret_arn}:password::" },
         { name = "JWT_SECRET_KEY", valueFrom = "${var.jwt_secret_arn}:JWT_SECRET_KEY::" },
         { name = "SAGEMAKER_ENDPOINT_NAME", valueFrom = "${var.sagemaker_secret_arn}:SAGEMAKER_ENDPOINT_NAME::" },
         { name = "MLFLOW_TRACKING_URI", valueFrom = "${var.mlflow_tracking_secret_arn}:MLFLOW_TRACKING_URI::" },
         { name = "MLFLOW_S3_ARTIFACT_ROOT", valueFrom = "${var.mlflow_tracking_secret_arn}:MLFLOW_S3_ARTIFACT_ROOT::" },
         { name = "REDIS_PASSWORD", valueFrom = "${var.redis_password_secret_arn}:REDIS_PASSWORD::" },
-      ]
+        ],
+        var.kafka_sasl_secret_arn != "" ? [
+          { name = "KAFKA_SASL_USERNAME", valueFrom = "${var.kafka_sasl_secret_arn}:sasl_username::" },
+          { name = "KAFKA_SASL_PASSWORD", valueFrom = "${var.kafka_sasl_secret_arn}:sasl_password::" },
+      ] : [])
 
       healthCheck = {
         command     = ["CMD-SHELL", "curl -f http://localhost:8081/health || exit 1"]
@@ -295,7 +309,7 @@ resource "aws_ecs_task_definition" "generator" {
   container_definitions = jsonencode([
     {
       name      = "generator"
-      image     = "${var.ecr_repository_url}:generator-latest"
+      image     = "${var.ecr_repository_url}:${var.generator_image_tag}"
       essential = true
 
       command = ["python", "-m", "backend.generator.continuous_generator"]
@@ -311,6 +325,9 @@ resource "aws_ecs_task_definition" "generator" {
 
       environment = [
         { name = "KAFKA_BOOTSTRAP_SERVERS", value = var.kafka_bootstrap_servers },
+        { name = "KAFKA_SECURITY_PROTOCOL", value = var.kafka_security_protocol },
+        { name = "KAFKA_SASL_MECHANISM", value = "PLAIN" },
+        { name = "KAFKA_SSL_CAFILE", value = var.kafka_ssl_cafile },
         { name = "LAAD_ENV", value = "production" },
         { name = "POSTGRES_HOST", value = split(":", var.rds_endpoint)[0] },
         { name = "POSTGRES_PORT", value = tostring(var.rds_port) },
@@ -318,9 +335,13 @@ resource "aws_ecs_task_definition" "generator" {
         { name = "POSTGRES_USER", value = "laad_admin" },
       ]
 
-      secrets = [
+      secrets = concat([
         { name = "POSTGRES_PASSWORD", valueFrom = "${var.db_master_secret_arn}:password::" },
-      ]
+        ],
+        var.kafka_sasl_secret_arn != "" ? [
+          { name = "KAFKA_SASL_USERNAME", valueFrom = "${var.kafka_sasl_secret_arn}:sasl_username::" },
+          { name = "KAFKA_SASL_PASSWORD", valueFrom = "${var.kafka_sasl_secret_arn}:sasl_password::" },
+      ] : [])
     }
   ])
 
@@ -342,7 +363,7 @@ resource "aws_ecs_task_definition" "redis" {
   container_definitions = jsonencode([
     {
       name      = "redis"
-      image     = "redis:7-alpine"
+      image     = "redis:${var.redis_image_tag}"
       essential = true
 
       # requirepass read from the REDIS_PASSWORD secret injected below
@@ -387,7 +408,7 @@ resource "aws_ecs_task_definition" "chromadb" {
   container_definitions = jsonencode([
     {
       name      = "chromadb"
-      image     = "chromadb/chroma:latest"
+      image     = "chromadb/chroma:${var.chromadb_image_tag}"
       essential = true
 
       portMappings = [
@@ -497,22 +518,102 @@ resource "aws_efs_access_point" "chromadb" {
 # ---------------------------------------------------------------------------
 
 locals {
-  https_enabled = var.alb_certificate_arn != ""
+  https_enabled       = var.alb_certificate_arn != ""
+  alb_log_bucket_name = var.alb_access_log_bucket != "" ? var.alb_access_log_bucket : aws_s3_bucket.alb_logs[0].id
 }
 
-# checkov:skip=CKV2_AWS_20:ALB deletion protection disabled for non-production environments
-# checkov:skip=CKV2_AWS_28:WAF not associated with ALB for cost reasons in dev
-# checkov:skip=CKV_AWS_131:ALB access logging not required for dev/test
-# checkov:skip=CKV_AWS_150:Deletion protection disabled intentionally for easy teardown
-# checkov:skip=CKV_AWS_91:ALB access logging not required for dev/test
+data "aws_caller_identity" "current" {}
+data "aws_elb_service_account" "main" {}
+
+# Dedicated ALB access-log bucket (INF-07), created unless the operator
+# supplies alb_access_log_bucket. Logs expire after 90 days.
+resource "aws_s3_bucket" "alb_logs" {
+  count = var.alb_access_log_bucket == "" ? 1 : 0
+
+  bucket = "${var.project_name}-alb-logs-${data.aws_caller_identity.current.account_id}"
+  tags = {
+    Name        = "${var.project_name}-alb-logs"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  count = var.alb_access_log_bucket == "" ? 1 : 0
+
+  bucket = aws_s3_bucket.alb_logs[0].id
+  rule {
+    id     = "expire-access-logs"
+    status = "Enabled"
+    expiration { days = 90 }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "alb_logs" {
+  count  = var.alb_access_log_bucket == "" ? 1 : 0
+  bucket = aws_s3_bucket.alb_logs[0].id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  count = var.alb_access_log_bucket == "" ? 1 : 0
+
+  bucket                  = aws_s3_bucket.alb_logs[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  count = var.alb_access_log_bucket == "" ? 1 : 0
+
+  bucket = aws_s3_bucket.alb_logs[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = [data.aws_elb_service_account.main.arn] }
+      Action    = ["s3:PutObject"]
+      Resource  = ["${aws_s3_bucket.alb_logs[0].arn}/alb/AWSLogs/${data.aws_caller_identity.current.account_id}/*"]
+    }]
+  })
+}
+
+# checkov:skip=CKV2_AWS_28:WAF association is operator-gated via alb_waf_web_acl_arn (cost decision, INF-07)
 resource "aws_lb" "main" {
   name                       = "laad-alb"
   internal                   = false
   load_balancer_type         = "application"
   security_groups            = [var.alb_sg_id]
   subnets                    = var.public_subnet_ids
-  enable_deletion_protection = false
+  enable_deletion_protection = true
+  drop_invalid_header_fields = true
   idle_timeout               = 60
+
+  access_logs {
+    bucket  = local.alb_log_bucket_name
+    prefix  = "alb"
+    enabled = true
+  }
+
+  lifecycle {
+    # INF-07: production must not silently plan an HTTP-only ALB. ACM cannot
+    # issue for *.elb.amazonaws.com, so the operator must supply a cert for a
+    # real domain (or explicitly deploy a non-production environment).
+    precondition {
+      condition     = var.environment != "production" || var.alb_certificate_arn != ""
+      error_message = "INF-07: alb_certificate_arn must be set when environment = \"production\" (HTTPS:443 listener). Set a real ACM certificate ARN for your domain in tfvars, or use a non-production environment for the demo stack."
+    }
+    # INF-42: production must not silently apply with the backend localhost
+    # ALLOWED_HOSTS default. Set the exact ALB DNS name + CloudFront domain
+    # in tfvars before the first production apply (no wildcards).
+    precondition {
+      condition     = var.environment != "production" || var.allowed_hosts != ""
+      error_message = "INF-42: allowed_hosts must be set when environment = \"production\" (exact ALB DNS name and CloudFront domain, comma-separated, no wildcards). Set allowed_hosts in tfvars before apply, or use a non-production environment for the demo stack."
+    }
+  }
 
   tags = {
     Name        = "laad-alb"
@@ -554,9 +655,24 @@ resource "aws_lb_listener" "main" {
   port              = 80
   protocol          = "HTTP"
 
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.api.arn
+  dynamic "default_action" {
+    for_each = local.https_enabled ? [1] : []
+    content {
+      type = "redirect"
+      redirect {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
+  }
+
+  dynamic "default_action" {
+    for_each = local.https_enabled ? [] : [1]
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.api.arn
+    }
   }
 
   tags = {
@@ -577,7 +693,7 @@ resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.main.arn
   port              = 443
   protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-2016-08"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.alb_certificate_arn
 
   default_action {
@@ -592,6 +708,15 @@ resource "aws_lb_listener" "https" {
   }
 }
 
+# Optional WAF association (INF-07): only when the operator supplies a
+# REGIONAL WAFv2 web ACL ARN (cost decision, documented in tfvars.example).
+resource "aws_wafv2_web_acl_association" "alb" {
+  count = var.alb_waf_web_acl_arn != "" ? 1 : 0
+
+  resource_arn = aws_lb.main.arn
+  web_acl_arn  = var.alb_waf_web_acl_arn
+}
+
 # ---------------------------------------------------------------------------
 # ECS Services
 # ---------------------------------------------------------------------------
@@ -600,8 +725,16 @@ resource "aws_ecs_service" "api" {
   name            = "laad-api"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.api.arn
-  desired_count   = 1
+  desired_count   = var.api_desired_count
   launch_type     = "FARGATE"
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  deployment_minimum_healthy_percent = 50
+  deployment_maximum_percent         = 200
+
 
   network_configuration {
     subnets          = var.private_subnet_ids
@@ -617,6 +750,10 @@ resource "aws_ecs_service" "api" {
 
   depends_on = [aws_lb_listener.main]
 
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+
   tags = {
     Name        = "laad-api"
     Environment = var.environment
@@ -628,12 +765,24 @@ resource "aws_ecs_service" "consumer" {
   name            = "laad-consumer"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.consumer.arn
-  desired_count   = 1
+  desired_count   = var.consumer_desired_count
   launch_type     = "FARGATE"
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  deployment_minimum_healthy_percent = 50
+  deployment_maximum_percent         = 200
+
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.ecs_consumer_sg_id]
     assign_public_ip = false
+  }
+
+  lifecycle {
+    ignore_changes = [desired_count]
   }
 
   tags = {
@@ -648,7 +797,14 @@ resource "aws_ecs_service" "generator" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.generator.arn
   desired_count   = 1
-  launch_type     = "FARGATE"
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  deployment_minimum_healthy_percent = 50
+  deployment_maximum_percent         = 200
+  launch_type                        = "FARGATE"
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.ecs_generator_sg_id]
@@ -667,7 +823,14 @@ resource "aws_ecs_service" "redis" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.redis.arn
   desired_count   = 1
-  launch_type     = "FARGATE"
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  deployment_minimum_healthy_percent = 50
+  deployment_maximum_percent         = 200
+  launch_type                        = "FARGATE"
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.redis_sg_id]
@@ -690,7 +853,14 @@ resource "aws_ecs_service" "chromadb" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.chromadb.arn
   desired_count   = 1
-  launch_type     = "FARGATE"
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  deployment_minimum_healthy_percent = 50
+  deployment_maximum_percent         = 200
+  launch_type                        = "FARGATE"
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.chromadb_sg_id]
@@ -701,6 +871,78 @@ resource "aws_ecs_service" "chromadb" {
     Name        = "laad-chromadb"
     Environment = var.environment
     Project     = var.project_name
+  }
+}
+
+# ---------------------------------------------------------------------------
+# ECS Service Autoscaling (INF-17)
+# ---------------------------------------------------------------------------
+
+resource "aws_appautoscaling_target" "api" {
+  max_capacity       = var.api_autoscaling_max_capacity
+  min_capacity       = var.api_autoscaling_min_capacity
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.api.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+}
+
+resource "aws_appautoscaling_policy" "api_cpu" {
+  name               = "laad-api-cpu"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.api.resource_id
+  scalable_dimension = aws_appautoscaling_target.api.scalable_dimension
+  service_namespace  = aws_appautoscaling_target.api.service_namespace
+
+  target_tracking_scaling_policy_configuration {
+    target_value       = var.ecs_cpu_target_value
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+  }
+}
+
+resource "aws_appautoscaling_policy" "api_alb_requests" {
+  name               = "laad-api-alb-requests"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.api.resource_id
+  scalable_dimension = aws_appautoscaling_target.api.scalable_dimension
+  service_namespace  = aws_appautoscaling_target.api.service_namespace
+
+  target_tracking_scaling_policy_configuration {
+    target_value       = var.alb_requests_per_target
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+    predefined_metric_specification {
+      predefined_metric_type = "ALBRequestCountPerTarget"
+      resource_label         = "${aws_lb.main.arn_suffix}/${aws_lb_target_group.api.arn_suffix}"
+    }
+  }
+}
+
+resource "aws_appautoscaling_target" "consumer" {
+  max_capacity       = var.consumer_autoscaling_max_capacity
+  min_capacity       = var.consumer_autoscaling_min_capacity
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.consumer.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+}
+
+resource "aws_appautoscaling_policy" "consumer_cpu" {
+  name               = "laad-consumer-cpu"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.consumer.resource_id
+  scalable_dimension = aws_appautoscaling_target.consumer.scalable_dimension
+  service_namespace  = aws_appautoscaling_target.consumer.service_namespace
+
+  target_tracking_scaling_policy_configuration {
+    target_value       = var.ecs_cpu_target_value
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 120
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
   }
 }
 

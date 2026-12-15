@@ -63,12 +63,18 @@ def _check_rate_limit(user_key: str) -> None:
     window_start = now - RATE_LIMIT_WINDOW
     key = f"ratelimit:{user_key}"
 
-    pipe = client.pipeline()
-    pipe.zremrangebyscore(key, 0, window_start)
-    pipe.zadd(key, {f"{now}:{id(user_key)}": now})
-    pipe.zcard(key)
-    pipe.expire(key, RATE_LIMIT_WINDOW + 10)
-    results = pipe.execute()
+    try:
+        pipe = client.pipeline()
+        pipe.zremrangebyscore(key, 0, window_start)
+        pipe.zadd(key, {f"{now}:{id(user_key)}": now})
+        pipe.zcard(key)
+        pipe.expire(key, RATE_LIMIT_WINDOW + 10)
+        results = pipe.execute()
+    except Exception as exc:
+        # RAG-38: a Redis outage must degrade to the in-memory limiter,
+        # not surface as an unhandled 500 on every RAG request.
+        logger.warning("Redis rate limit failed, using in-memory fallback: %s", exc)
+        return _check_rate_limit_in_memory(user_key)
 
     request_count = results[2]
     if request_count > RATE_LIMIT_MAX_REQUESTS:
@@ -193,7 +199,10 @@ async def _run_champion_query(
     )
     if cacheable:
         await asyncio.to_thread(
-            set_cached_response, sanitized_query, {**agent_result, "query_id": query_id}
+            set_cached_response,
+            sanitized_query,
+            {**agent_result, "query_id": query_id},
+            current_user.get("sub", "anonymous"),
         )
     return RAGQueryResponse(
         query_id=query_id,
@@ -452,6 +461,7 @@ def _run_legacy_query(
             _build_legacy_cache_payload(
                 response=response, uncertainty=uncertainty, query_id=query_id
             ),
+            current_user.get("sub", "anonymous"),
         )
 
     return result
@@ -517,35 +527,17 @@ async def query(
             anomaly_type=anomaly_type,
         )
         cached = (
-            await asyncio.to_thread(get_cached_response, sanitized_query)
+            await asyncio.to_thread(
+                get_cached_response,
+                sanitized_query,
+                current_user.get("sub", "anonymous"),
+            )
             if use_cache
             else None
         )
         if cached:
-            return RAGQueryResponse(
-                query_id=cached.get("query_id", 0),
-                answer=cached["answer"],
-                sources=[
-                    SourceChunk(
-                        text=s["text"],
-                        chunk_id=s["chunk_id"],
-                        atm_id=s["atm_id"],
-                        timestamp=s["timestamp"],
-                        confidence_score=s["confidence_score"],
-                    )
-                    for s in cached.get("sources", [])
-                ],
-                uncertainty_score=cached.get("uncertainty_score", 0.5),
-                confidence_level=cached.get("confidence_level", "medium"),
-                is_uncertain=cached.get("is_uncertain", False),
-                recommendation=cached.get("recommendation", "Review recommended"),
-                model_used="cache",
-                self_consistency_score=cached.get("self_consistency_score"),
-                verbalized_confidence=cached.get("verbalized_confidence"),
-                grounding_score=cached.get("grounding_score"),
-                cross_encoder_used=cached.get("cross_encoder_used", False),
-                was_revised=cached.get("was_revised", False),
-                critique_text=cached.get("critique_text"),
+            return await asyncio.to_thread(
+                _build_cached_query_response, cached, user_key, request.query
             )
 
         # Champion = agentic (RAG_CHAMPION=agentic default). Fall back to legacy
@@ -633,7 +625,7 @@ async def agent_query(
             f"{request.top_k or 'default'}:{int(request.include_trace)}:"
             f"{sanitized_query}"
         )
-        cached = await asyncio.to_thread(get_cached_response, cache_key)
+        cached = await asyncio.to_thread(get_cached_response, cache_key, user_key)
         if cached:
             # A cached answer still needs a query id for feedback; never reuse
             # the id from the response that populated the cache.
@@ -700,6 +692,7 @@ async def agent_query(
             set_cached_response,
             cache_key,
             {k: v for k, v in result.items() if k != "query_id"},
+            user_key,
         )
         return AgentQueryResponse(**result)
 
@@ -713,6 +706,111 @@ async def agent_query(
         )
 
 
+def _submit_feedback_sync(username: str, query_id: int, feedback) -> Optional[int]:
+    """Sync feedback path (user lookup + ownership + insert); run off-loop."""
+    user_id = _get_user_id_from_username(username)
+    query_row = _get_query_by_id(query_id, user_id)
+    if not query_row:
+        return None
+    with get_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO rag_feedback (query_id, feedback_rating)
+            VALUES (%s, %s)
+            RETURNING id
+            """,
+            (query_id, feedback),
+        )
+        return cur.fetchone()["id"]
+
+
+def _fetch_history_sync(username: str, limit: int, offset: int):
+    """Sync history fetch (user lookup + rows/count); run off-loop."""
+    user_id = _get_user_id_from_username(username)
+    with get_cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, query_text, answer_text, uncertainty_score, created_at
+            FROM rag_queries
+            WHERE user_id = %s
+            ORDER BY created_at DESC
+            LIMIT %s OFFSET %s
+            """,
+            (user_id, limit, offset),
+        )
+        rows = cur.fetchall()
+        cur.execute(
+            "SELECT COUNT(*) as total FROM rag_queries WHERE user_id = %s",
+            (user_id,),
+        )
+        total = cur.fetchone()["total"]
+    history = [
+        {
+            "id": row["id"],
+            "query_text": row["query_text"],
+            "answer_text": row["answer_text"],
+            "uncertainty_score": row["uncertainty_score"],
+            "created_at": row["created_at"].isoformat() if row["created_at"] else "",
+        }
+        for row in rows
+    ]
+    return history, total
+
+
+def _fetch_stats_sync():
+    """Sync stats fetch (Chroma stats + query count); run off-loop."""
+    retriever = get_retriever()
+    collection_stats = retriever.get_collection_stats()
+    with get_cursor() as cur:
+        cur.execute("SELECT COUNT(*) as total FROM rag_queries")
+        total_queries = cur.fetchone()["total"]
+    return collection_stats, total_queries
+
+
+def _fetch_anomaly_stats_sync(atm_id, anomaly_type):
+    """Sync anomaly-stats aggregates; run off-loop."""
+    with get_cursor() as cur:
+        base_where = "WHERE 1=1"
+        params = []
+        if atm_id:
+            base_where += " AND atm_id = %s"
+            params.append(atm_id)
+        if anomaly_type:
+            base_where += " AND anomaly_type = %s"
+            params.append(anomaly_type)
+        cur.execute(f"SELECT COUNT(*) as total FROM anomalies {base_where}", params)
+        total = cur.fetchone()["total"]
+        cur.execute(
+            f"""SELECT anomaly_type, COUNT(*) as count FROM anomalies {base_where}
+                AND anomaly_type IS NOT NULL GROUP BY anomaly_type""",
+            params,
+        )
+        by_type = {row["anomaly_type"]: row["count"] for row in cur.fetchall()}
+        cur.execute(
+            f"""SELECT atm_id, COUNT(*) as count FROM anomalies {base_where}
+                AND atm_id IS NOT NULL GROUP BY atm_id""",
+            params,
+        )
+        by_atm = {row["atm_id"]: row["count"] for row in cur.fetchall()}
+        cur.execute(
+            f"""SELECT severity, COUNT(*) as count FROM anomalies {base_where}
+                AND severity IS NOT NULL GROUP BY severity""",
+            params,
+        )
+        by_severity = {row["severity"]: row["count"] for row in cur.fetchall()}
+        cur.execute(
+            f"SELECT COUNT(*) as active FROM anomalies {base_where} AND is_active = 1",
+            params,
+        )
+        active = cur.fetchone()["active"]
+        cur.execute(
+            f"SELECT COUNT(*) as resolved FROM anomalies {base_where} AND is_active = 0",
+            params,
+        )
+        resolved = cur.fetchone()["resolved"]
+    return total, by_type, by_atm, by_severity, active, resolved
+
+
 @router.post("/feedback", response_model=RAGFeedbackResponse)
 async def provide_feedback(
     request: RAGFeedbackRequest,
@@ -720,33 +818,24 @@ async def provide_feedback(
 ):
     """Provide feedback on a RAG response."""
     try:
-        user_id = _get_user_id_from_username(current_user.get("sub", ""))
-        query_row = _get_query_by_id(request.query_id, user_id)
-        if not query_row:
+        # RAG-37: sync Postgres work runs off the event loop.
+        feedback_id = await asyncio.to_thread(
+            _submit_feedback_sync,
+            current_user.get("sub", ""),
+            request.query_id,
+            request.feedback,
+        )
+        if feedback_id is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Query not found",
             )
-
         logger.info(f"User feedback for query {request.query_id}: {request.feedback}")
-
-        with get_cursor(commit=True) as cur:
-            cur.execute(
-                """
-                INSERT INTO rag_feedback (query_id, feedback_rating)
-                VALUES (%s, %s)
-                RETURNING id
-                """,
-                (request.query_id, request.feedback),
-            )
-            feedback_id = cur.fetchone()["id"]
-
         return RAGFeedbackResponse(
             success=True,
             id=feedback_id,
             message="Feedback recorded. Thank you for helping improve accuracy.",
         )
-
     except HTTPException:
         raise
     except Exception as e:
@@ -765,41 +854,10 @@ async def get_history(
 ):
     """Get query history for current user."""
     try:
-        user_id = _get_user_id_from_username(current_user.get("sub", ""))
-        with get_cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, query_text, answer_text, uncertainty_score, created_at
-                FROM rag_queries
-                WHERE user_id = %s
-                ORDER BY created_at DESC
-                LIMIT %s OFFSET %s
-                """,
-                (user_id, limit, offset),
-            )
-            rows = cur.fetchall()
-
-            cur.execute(
-                "SELECT COUNT(*) as total FROM rag_queries WHERE user_id = %s",
-                (user_id,),
-            )
-            total = cur.fetchone()["total"]
-
-        history = [
-            {
-                "id": row["id"],
-                "query_text": row["query_text"],
-                "answer_text": row["answer_text"],
-                "uncertainty_score": row["uncertainty_score"],
-                "created_at": row["created_at"].isoformat()
-                if row["created_at"]
-                else "",
-            }
-            for row in rows
-        ]
-
+        history, total = await asyncio.to_thread(
+            _fetch_history_sync, current_user.get("sub", ""), limit, offset
+        )
         return RAGHistoryResponse(history=history, total=total)
-
     except Exception as e:
         logger.error(f"History retrieval failed: {e}")
         raise HTTPException(
@@ -814,19 +872,11 @@ async def get_stats(
 ):
     """Get RAG system statistics."""
     try:
-        retriever = get_retriever()
-
-        collection_stats = retriever.get_collection_stats()
-
-        with get_cursor() as cur:
-            cur.execute("SELECT COUNT(*) as total FROM rag_queries")
-            total_queries = cur.fetchone()["total"]
-
+        collection_stats, total_queries = await asyncio.to_thread(_fetch_stats_sync)
         return RAGStatsResponse(
             collection_chunks=collection_stats.get("total_chunks", 0),
             total_queries=total_queries,
         )
-
     except Exception as e:
         logger.error(f"Stats retrieval failed: {e}")
         raise HTTPException(
@@ -843,53 +893,9 @@ async def get_anomaly_stats(
 ):
     """Get anomaly statistics from database - direct DB query for stats queries."""
     try:
-        with get_cursor() as cur:
-            base_where = "WHERE 1=1"
-            params = []
-
-            if atm_id:
-                base_where += " AND atm_id = %s"
-                params.append(atm_id)
-            if anomaly_type:
-                base_where += " AND anomaly_type = %s"
-                params.append(anomaly_type)
-
-            cur.execute(f"SELECT COUNT(*) as total FROM anomalies {base_where}", params)
-            total = cur.fetchone()["total"]
-
-            cur.execute(
-                f"""SELECT anomaly_type, COUNT(*) as count FROM anomalies {base_where}
-                    AND anomaly_type IS NOT NULL GROUP BY anomaly_type""",
-                params,
-            )
-            by_type = {row["anomaly_type"]: row["count"] for row in cur.fetchall()}
-
-            cur.execute(
-                f"""SELECT atm_id, COUNT(*) as count FROM anomalies {base_where}
-                    AND atm_id IS NOT NULL GROUP BY atm_id""",
-                params,
-            )
-            by_atm = {row["atm_id"]: row["count"] for row in cur.fetchall()}
-
-            cur.execute(
-                f"""SELECT severity, COUNT(*) as count FROM anomalies {base_where}
-                    AND severity IS NOT NULL GROUP BY severity""",
-                params,
-            )
-            by_severity = {row["severity"]: row["count"] for row in cur.fetchall()}
-
-            cur.execute(
-                f"SELECT COUNT(*) as active FROM anomalies {base_where} AND is_active = 1",
-                params,
-            )
-            active = cur.fetchone()["active"]
-
-            cur.execute(
-                f"SELECT COUNT(*) as resolved FROM anomalies {base_where} AND is_active = 0",
-                params,
-            )
-            resolved = cur.fetchone()["resolved"]
-
+        total, by_type, by_atm, by_severity, active, resolved = await asyncio.to_thread(
+            _fetch_anomaly_stats_sync, atm_id, anomaly_type
+        )
         return AnomalyStatsResponse(
             total=total,
             by_type=by_type,
@@ -898,7 +904,6 @@ async def get_anomaly_stats(
             active=active,
             resolved=resolved,
         )
-
     except Exception as e:
         logger.error(f"Anomaly stats retrieval failed: {e}")
         raise HTTPException(
@@ -980,6 +985,55 @@ def _save_query_history_fallback(
         return None
 
 
+def _build_cached_query_response(
+    cached: dict, user_key: str, query: str
+) -> RAGQueryResponse:
+    """Mint a fresh history row for a /query cache hit (RAG-53).
+
+    Mirrors the /agent path: a cached answer still needs its own query id
+    for feedback; never reuse the id from the response that populated
+    the cache (it may belong to another user's equivalent query).
+    """
+    user_id = _get_user_id_from_username(user_key)
+    query_id = _save_query_history(
+        user_id=user_id,
+        query=query,
+        answer=cached["answer"],
+        uncertainty_score=cached.get("uncertainty_score", 0.5),
+    )
+    if query_id is None:
+        query_id = _save_query_history_fallback(
+            query=query,
+            answer=cached["answer"],
+            uncertainty_score=cached.get("uncertainty_score", 0.5),
+        )
+    return RAGQueryResponse(
+        query_id=query_id or 0,
+        answer=cached["answer"],
+        sources=[
+            SourceChunk(
+                text=s["text"],
+                chunk_id=s["chunk_id"],
+                atm_id=s["atm_id"],
+                timestamp=s["timestamp"],
+                confidence_score=s["confidence_score"],
+            )
+            for s in cached.get("sources", [])
+        ],
+        uncertainty_score=cached.get("uncertainty_score", 0.5),
+        confidence_level=cached.get("confidence_level", "medium"),
+        is_uncertain=cached.get("is_uncertain", False),
+        recommendation=cached.get("recommendation", "Review recommended"),
+        model_used="cache",
+        self_consistency_score=cached.get("self_consistency_score"),
+        verbalized_confidence=cached.get("verbalized_confidence"),
+        grounding_score=cached.get("grounding_score"),
+        cross_encoder_used=cached.get("cross_encoder_used", False),
+        was_revised=cached.get("was_revised", False),
+        critique_text=cached.get("critique_text"),
+    )
+
+
 def _build_cached_agent_response(
     cached: dict, user_key: str, query: str
 ) -> AgentQueryResponse:
@@ -1001,29 +1055,23 @@ def _build_cached_agent_response(
 
 
 def _get_query_by_id(query_id: int, user_id: Optional[int]) -> Optional[dict]:
-    """Get query by ID. Falls back to global lookup if user_id is None."""
-    if query_id is None:
+    """Get query by ID for its owner only.
+
+    RAG-56: an unresolved/anonymous user gets no global fallback lookup —
+    feedback requires an owned query row.
+    """
+    if query_id is None or user_id is None:
         return None
     try:
         with get_cursor() as cur:
-            if user_id is not None:
-                cur.execute(
-                    """
-                    SELECT id, query_text, answer_text, uncertainty_score
-                    FROM rag_queries
-                    WHERE id = %s AND user_id = %s
-                    """,
-                    (query_id, user_id),
-                )
-            else:
-                cur.execute(
-                    """
-                    SELECT id, query_text, answer_text, uncertainty_score
-                    FROM rag_queries
-                    WHERE id = %s
-                    """,
-                    (query_id,),
-                )
+            cur.execute(
+                """
+                SELECT id, query_text, answer_text, uncertainty_score
+                FROM rag_queries
+                WHERE id = %s AND user_id = %s
+                """,
+                (query_id, user_id),
+            )
             row = cur.fetchone()
             return dict(row) if row else None
     except Exception:

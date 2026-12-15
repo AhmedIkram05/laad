@@ -1,7 +1,9 @@
 """Data retention cleanup module.
 
 Deletes records older than the configured retention period using batched
-deletes to avoid long WAL write-locks, then VACUUMs to reclaim disk space.
+deletes to avoid long WAL write-locks. No VACUUM is run here: PostgreSQL
+VACUUM cannot run inside a transaction and needs suitable privileges, so
+dead-tuple reclaim is left to autovacuum / DBA maintenance (API-48).
 """
 
 from __future__ import annotations
@@ -14,6 +16,33 @@ from backend.src.database.connection import get_conn, release_conn
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 5000
+
+# Session-level advisory lock serialising cleanup/wipe across processes
+# (API-35): the hourly scheduler runs in every uvicorn worker and admin
+# triggers must not overlap it. Session-level (not transaction-level)
+# because batched deletes commit between batches.
+CLEANUP_LOCK_KEY = 727272002
+
+
+class CleanupInProgress(RuntimeError):
+    """Raised when a cleanup/wipe is already running in another process."""
+
+
+def _try_acquire_cleanup_lock(conn) -> bool:
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (CLEANUP_LOCK_KEY,))
+        row = cur.fetchone()
+    return bool(row and row[0])
+
+
+def _release_cleanup_lock(conn) -> None:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_unlock(%s)", (CLEANUP_LOCK_KEY,))
+            cur.fetchone()
+    except Exception:
+        logger.warning("Failed to release cleanup advisory lock", exc_info=True)
+
 
 TABLE_CONFIG = [
     ("events", "timestamp", ""),
@@ -82,29 +111,32 @@ def batched_delete_all(conn, table: str, extra_cond: str = "") -> int:
 
 
 def run_wipe() -> dict:
-    """Permanently delete all rows from configured cleanup tables.
+    """Permanently delete ALL rows from the cleanup tables (API-29).
 
-    This runs batched deletes (to yield the WAL lock) and VACUUMs the DB.
-    Intended to be called only by an admin and only when an operator explicitly
-    requests a full data wipe.
+    Unlike retention cleanup, a wipe ignores the ``is_active = 0``
+    retention predicate: active anomalies are deleted too. No VACUUM is
+    run (see module docstring). Admin-only, operator-explicit, and
+    serialised against scheduled cleanup via an advisory lock (API-35);
+    raises CleanupInProgress when another run holds the lock.
     """
     conn = get_conn()
     deleted = {}
+    lock_held = False
 
     try:
+        if not _try_acquire_cleanup_lock(conn):
+            raise CleanupInProgress("A cleanup or wipe is already running")
+        lock_held = True
+        # Wipe means wipe: no retention extra condition on any table.
         for t_config in TABLE_CONFIG:
             table = t_config[0]
-            extra_cond = t_config[2]
-            count = batched_delete_all(conn, table, extra_cond)
+            count = batched_delete_all(conn, table, "")
             deleted[table] = count
             logger.info(f"  {table}: {count} rows deleted")
 
-        # VACUUM: On PostgreSQL VACUUM requires suitable privileges and is
-        # typically run by DBAs or scheduled maintenance. We skip automatic
-        # VACUUM here to avoid permission errors in hosted environments.
-        logger.info("Skipping VACUUM (for Postgres leave to DBA/maintenance)")
-
     finally:
+        if lock_held:
+            _release_cleanup_lock(conn)
         release_conn(conn)
 
     logger.info(f"Wipe complete: {deleted}")
@@ -112,11 +144,21 @@ def run_wipe() -> dict:
 
 
 def run_cleanup() -> dict:
-    """Main cleanup entry point. Opens the connection exactly once."""
+    """Main cleanup entry point. Opens the connection exactly once.
+
+    Serialised via the cleanup advisory lock (API-35): a scheduled run
+    that finds another cleanup/wipe in progress raises
+    CleanupInProgress (logged by the scheduler; the next hourly run
+    proceeds normally). No VACUUM is performed (see module docstring).
+    """
     conn = get_conn()
     deleted = {}
+    lock_held = False
 
     try:
+        if not _try_acquire_cleanup_lock(conn):
+            raise CleanupInProgress("A cleanup or wipe is already running")
+        lock_held = True
         # Step 1: read retention config
         with conn.cursor() as cur:
             cur.execute("SELECT retention_days FROM retention_config WHERE id = 1")
@@ -157,9 +199,9 @@ def run_cleanup() -> dict:
             deleted[table] = count
             logger.info(f"  {table}: {count} rows deleted")
 
-        # Step 3: VACUUM — must run outside any active transaction
-        # VACUUM is skipped in automated cleanup (see run_wipe note)
     finally:
+        if lock_held:
+            _release_cleanup_lock(conn)
         release_conn(conn)
 
     logger.info(f"Cleanup complete: {deleted}")

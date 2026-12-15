@@ -12,6 +12,7 @@ report.py --runtime renders the same shapes from these rows.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -20,6 +21,60 @@ from typing import Optional
 from backend.src.database.connection import get_cursor
 
 logger = logging.getLogger(__name__)
+
+# RAG-42: tool-arg values that must never be persisted verbatim.
+_REDACT_ARG_KEYS = {
+    "query",
+    "text",
+    "message",
+    "state",
+    "prompt",
+    "correlation_id",
+    "transaction_id",
+    "token",
+    "secret",
+    "password",
+}
+
+
+def _redact_marker(value) -> dict:
+    text = "" if value is None else str(value)
+    digest = hashlib.sha256(text.encode()).hexdigest()[:8]
+    return {"redacted": True, "len": len(text), "sha256_8": digest}
+
+
+def _redact_value(value):
+    """Apply the string/length rules recursively (lists included)."""
+    if isinstance(value, dict):
+        return redact_tool_args(value)
+    if isinstance(value, list):
+        return [_redact_value(v) for v in value]
+    if isinstance(value, str) and len(value) > 64:
+        return _redact_marker(value)
+    return value
+
+
+def redact_tool_args(args) -> dict:
+    """Return a telemetry-safe copy of tool arguments (RAG-42).
+
+    Sensitive keys (matched case-insensitively) and long strings are
+    replaced by a length+hash marker (distinct values stay distinct for
+    dedup); nested dicts and list elements are redacted recursively so a
+    list of secrets cannot slip through. Small scalars and known safe
+    scoping/filter values (atm_id, top_k, limit, ...) pass through.
+    """
+    if not isinstance(args, dict):
+        return {}
+    out: dict = {}
+    for key, value in args.items():
+        if str(key).lower() in _REDACT_ARG_KEYS:
+            out[key] = _redact_marker(value)
+        elif isinstance(value, dict):
+            out[key] = redact_tool_args(value)
+        else:
+            out[key] = _redact_value(value)
+    return out
+
 
 # per-LLM-call pricing constant for est. cost (plan §7.3 / report.py)
 COST_PER_CALL = 0.0004
@@ -72,11 +127,21 @@ class TraceRecord:
 
 
 def _from_trace(trace: dict) -> TraceRecord:
+    # RAG-42: redact at the persistence boundary too (cached/legacy traces
+    # may carry raw args that bypassed _InstrumentedTool._record).
+    tool_calls = []
+    for call in trace.get("tool_calls", []) or []:
+        if isinstance(call, dict):
+            tool_calls.append(
+                {**call, "args": redact_tool_args(call.get("args") or {})}
+            )
+        else:
+            tool_calls.append(call)
     return TraceRecord(
         mode=trace.get("mode"),
         rounds=trace.get("rounds", 0),
         model_calls=trace.get("model_calls", 0),
-        tool_calls=trace.get("tool_calls", []),
+        tool_calls=tool_calls,
         latencies=trace.get("latencies", {}),
         selected_tools=trace.get("selected_tools", []),
         retries=trace.get("retries", 0),

@@ -356,7 +356,10 @@ class TestRunConsumerRouting:
                 return_value=(True, "token"),
             ),
             patch("backend.kafka.consumer._release_detection_lock"),
-            patch("backend.kafka.consumer.time.monotonic", side_effect=[0.0, 35.0]),
+            patch(
+                "backend.kafka.consumer.time.monotonic",
+                side_effect=cycle([0.0, 35.0]),
+            ),
         ):
             try:
                 run_consumer()
@@ -501,10 +504,13 @@ class TestRunConsumerRouting:
         mock_record.value = b'{"message_id": "f1", "timestamp": "2026-05-12T10:00:00Z", "source": "ATM_APP", "severity": "INFO"}'
         mock_tp = MagicMock()
         mock_tp.topic = TOPIC_EVENTS
+        applied: list = []
 
-        def handle_event(msg, chroma, row_buffer=None):
+        def handle_event(msg, chroma, row_buffer=None, pending_effects=None):
             if row_buffer is not None:
                 row_buffer.append(("row",))
+            if pending_effects is not None:
+                pending_effects.append(lambda: applied.append(msg["message_id"]))
             return True
 
         mock_consumer = MagicMock()
@@ -532,6 +538,9 @@ class TestRunConsumerRouting:
 
         mock_dedup.mark_batch.assert_not_called()
         mock_consumer.commit.assert_not_called()
+        # H1: deferred side effects must not run when the flush failed —
+        # redelivery would otherwise duplicate them.
+        assert applied == []
 
     def test_commit_failure_does_not_kill_consumer(self):
         """A rebalance/fenced commit must be logged, not raised."""
@@ -569,10 +578,13 @@ class TestRunConsumerRouting:
         mock_record.value = b'{"message_id": "f1", "timestamp": "2026-05-12T10:00:00Z", "source": "ATM_APP", "severity": "INFO"}'
         mock_tp = MagicMock()
         mock_tp.topic = TOPIC_EVENTS
+        applied: list = []
 
-        def handle_event(msg, chroma, row_buffer=None):
+        def handle_event(msg, chroma, row_buffer=None, pending_effects=None):
             if row_buffer is not None:
                 row_buffer.append(("row",))
+            if pending_effects is not None:
+                pending_effects.append(lambda: applied.append(msg["message_id"]))
             return True
 
         mock_consumer = MagicMock()
@@ -601,3 +613,100 @@ class TestRunConsumerRouting:
 
         mock_flush.assert_called_once()
         mock_dedup.mark_batch.assert_called_once_with(["f1"], TOPIC_EVENTS)
+
+    def test_successful_flush_runs_deferred_effects_once(self):
+        mock_record = MagicMock()
+        mock_record.value = b'{"message_id": "f9", "timestamp": "2026-05-12T10:00:00Z", "source": "ATM_APP", "severity": "INFO"}'
+        mock_tp = MagicMock()
+        mock_tp.topic = TOPIC_EVENTS
+        applied: list = []
+
+        def handle_event(msg, chroma, row_buffer=None, pending_effects=None):
+            if row_buffer is not None:
+                row_buffer.append(("row",))
+            if pending_effects is not None:
+                pending_effects.append(lambda: applied.append(msg["message_id"]))
+            return True
+
+        mock_consumer = MagicMock()
+        mock_consumer.poll = self._make_poll(mock_tp, mock_record)
+        mock_consumer.commit = MagicMock()
+        mock_consumer.close = MagicMock()
+        mock_dedup = MagicMock()
+        mock_dedup.is_duplicate.return_value = False
+
+        with (
+            patch("backend.kafka.consumer.KafkaConsumer", return_value=mock_consumer),
+            patch("backend.kafka.consumer.Deduplicator", return_value=mock_dedup),
+            patch("backend.kafka.consumer.ChromaBuffer", return_value=MagicMock()),
+            patch.object(event_handler, "handle_event", side_effect=handle_event),
+            patch("backend.kafka.consumer.flush_rows", return_value=True),
+            patch(
+                "backend.kafka.consumer.time.monotonic", side_effect=cycle([0.0, 1.0])
+            ),
+        ):
+            try:
+                run_consumer()
+            except _PollOnceThenStop:
+                pass
+
+        assert applied == ["f9"]
+
+    def _run_one_poll(self, value, handler_return=True, dlq_return=True):
+        """Run one poll iteration; return (mock_consumer, mock_push_to_dlq)."""
+        mock_record = MagicMock()
+        mock_record.value = value
+        mock_tp = MagicMock()
+        mock_tp.topic = TOPIC_EVENTS
+        mock_consumer = MagicMock()
+        mock_consumer.poll = self._make_poll(mock_tp, mock_record)
+        mock_consumer.commit = MagicMock()
+        mock_consumer.close = MagicMock()
+        mock_dedup = MagicMock()
+        mock_dedup.is_duplicate.return_value = False
+        mock_push = MagicMock(return_value=dlq_return)
+
+        with (
+            patch("backend.kafka.consumer.KafkaConsumer", return_value=mock_consumer),
+            patch("backend.kafka.consumer.Deduplicator", return_value=mock_dedup),
+            patch("backend.kafka.consumer.ChromaBuffer", return_value=MagicMock()),
+            patch.object(event_handler, "handle_event", return_value=handler_return),
+            patch("backend.kafka.consumer.push_to_dlq", mock_push),
+            patch("backend.kafka.consumer.route_raw_ingestion_errors"),
+            patch(
+                "backend.kafka.consumer.time.monotonic", side_effect=cycle([0.0, 1.0])
+            ),
+        ):
+            try:
+                run_consumer()
+            except _PollOnceThenStop:
+                pass
+        return mock_consumer, mock_push
+
+    def test_handler_failure_dlq_push_failure_suppresses_commit(self):
+        """H2: if push_to_dlq fails for a handled-failure message, the
+        offset must not be committed (message would be lost)."""
+        mock_consumer, mock_push = self._run_one_poll(
+            b'{"message_id": "h2a", "timestamp": "2026-05-12T10:00:00Z", "source": "ATM_APP", "severity": "INFO"}',
+            handler_return=False,
+            dlq_return=False,
+        )
+        mock_push.assert_called_once()
+        mock_consumer.commit.assert_not_called()
+
+    def test_handler_failure_dlq_push_success_commits(self):
+        mock_consumer, mock_push = self._run_one_poll(
+            b'{"message_id": "h2b", "timestamp": "2026-05-12T10:00:00Z", "source": "ATM_APP", "severity": "INFO"}',
+            handler_return=False,
+            dlq_return=True,
+        )
+        mock_push.assert_called_once()
+        mock_consumer.commit.assert_called_once()
+
+    def test_deserialise_failure_dlq_push_failure_suppresses_commit(self):
+        """H2+M1: deserialise failures go to the DLQ as raw bytes; a
+        failed push suppresses the commit."""
+        mock_consumer, mock_push = self._run_one_poll(b"not json {", dlq_return=False)
+        mock_push.assert_called_once()
+        assert mock_push.call_args.args[0] == b"not json {"
+        mock_consumer.commit.assert_not_called()

@@ -268,7 +268,7 @@ class TestErrorContext:
         with _cursor(monkeypatch, rows=[{"id": 1}]) as cur:
             out = _mod.get_error_context(correlation_id="corr-1", limit=10)
             assert out["count"] == 1
-            assert cur.params == ["corr-1", "corr-1", 10]
+            assert cur.params == ["corr-1", 10]  # RAG-55: single-column match
 
     def test_transaction_limit_clamp(self, monkeypatch):
         with _cursor(monkeypatch, rows=[]) as cur:

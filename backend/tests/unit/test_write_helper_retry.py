@@ -15,6 +15,23 @@ import pytest
 from backend.src.ingestion.write_helper import write_batch
 
 
+class _CodedError(psycopg2.OperationalError):
+    """OperationalError carrying a SQLSTATE (pgcode is read-only on the
+    base class, so tests override it as a property)."""
+
+    _code = None
+
+    @property
+    def pgcode(self):
+        return self._code
+
+
+def _err(code, msg="boom"):
+    err = _CodedError(msg)
+    err._code = code
+    return err
+
+
 @pytest.fixture
 def mock_conn():
     conn = MagicMock(spec=psycopg2.extensions.connection)
@@ -53,10 +70,10 @@ class TestWriteBatch:
         assert mock_conn.cursor.return_value.__enter__.return_value.executemany.called
 
     def test_retries_on_transient_deadlock(self, mock_conn):
-        """Transient OperationalError (deadlock) triggers retry."""
+        """Transient SQLSTATE 40P01 (deadlock) triggers retry."""
         cursor = mock_conn.cursor.return_value.__enter__.return_value
         cursor.execute.side_effect = [
-            psycopg2.OperationalError("deadlock detected"),
+            _err("40P01", "deadlock detected"),
             None,
         ]
 
@@ -70,7 +87,7 @@ class TestWriteBatch:
     def test_raises_after_max_retries(self, mock_conn):
         """After max retries exhausted, exception is re-raised."""
         cursor = mock_conn.cursor.return_value.__enter__.return_value
-        cursor.execute.side_effect = psycopg2.OperationalError("deadlock detected")
+        cursor.execute.side_effect = _err("40P01", "deadlock detected")
 
         with pytest.raises(psycopg2.OperationalError):
             write_batch(mock_conn, "INSERT INTO t (a) VALUES %s", [("x",)], retries=2)
@@ -93,9 +110,7 @@ class TestWriteBatch:
         import time
 
         cursor = mock_conn.cursor.return_value.__enter__.return_value
-        cursor.execute.side_effect = psycopg2.OperationalError(
-            "could not serialize access"
-        )
+        cursor.execute.side_effect = _err("40001", "could not serialize access")
 
         original_sleep = time.sleep
         slept_times = []

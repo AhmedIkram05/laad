@@ -195,6 +195,17 @@ def simulate_cascade(
     return final, escalated, unresolved
 
 
+def _cascade_cost(items, escalated, llm_results, jev_only_cost) -> float:
+    """Cascade cost from the simulator's own escalation flags (RAG-35)."""
+    return jev_only_cost + sum(
+        llm_results[i["id"]]["cost_usd"]
+        if i["id"] in llm_results
+        else _llm_cost_fallback()
+        for i, e in zip(items, escalated)
+        if e
+    )
+
+
 def arm_metrics(
     final_confs: list[float],
     escalated: list[bool],
@@ -311,14 +322,6 @@ def run(tau: Optional[float] = None, limit: Optional[int] = None) -> dict:
         for i in items
     )
     jev_only_cost = len(items) * jev_per_call
-    escalated_flags = [c is not None and c < tau for c in jev_confs]
-    cascade_cost = jev_only_cost + sum(
-        llm_results[i["id"]]["cost_usd"]
-        if i["id"] in llm_results
-        else _llm_cost_fallback()
-        for i, e in zip(items, escalated_flags)
-        if e
-    )
 
     # Final confidences per arm; cascade escalations reuse the llm-only arm's
     # measured confidence (same prompt, same item — no double spend). Missing
@@ -335,6 +338,9 @@ def run(tau: Optional[float] = None, limit: Optional[int] = None) -> dict:
     cascade_final, cascade_escalated, unresolved = simulate_cascade(
         jev_final, llm_aligned, tau
     )
+    # RAG-35: charge exactly the escalations simulate_cascade decided
+    # (missing Jev -> 0.0 -> escalated), so cost and simulation agree.
+    cascade_cost = _cascade_cost(items, cascade_escalated, llm_results, jev_only_cost)
 
     arms = [
         {

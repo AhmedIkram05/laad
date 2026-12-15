@@ -32,9 +32,8 @@ describe("ui finish-offs", () => {
   });
 
   it("button forwards disabled and click", () => {
-    let clicks = 0;
     render(
-      <Button disabled onClick={() => { clicks += 1; }}>
+      <Button disabled onClick={() => {}}>
         Nope
       </Button>
     );

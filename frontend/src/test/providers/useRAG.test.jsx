@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { useRAG } from "../../providers/useRAG";
-import { RAGContext } from "../../providers/RAGProvider";
+import { RAGContext } from "../../providers/RAGContext";
 
 describe("useRAG", () => {
   it("throws error when used outside RAGProvider", () => {

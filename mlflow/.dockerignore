@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+__pycache__/
+artifacts/
+*.db
+*.log

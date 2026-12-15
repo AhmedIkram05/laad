@@ -13,7 +13,7 @@ describe("DiagnosticAssistant", () => {
   ];
 
   async function renderDiagnostic(contextValue) {
-    const { RAGContext } = await import("../../providers/RAGProvider");
+    const { RAGContext } = await import("../../providers/RAGContext");
     const { default: DiagnosticAssistant } = await import("../../pages/DiagnosticAssistant");
     return render(
       <RAGContext.Provider value={contextValue}>
@@ -207,7 +207,7 @@ describe("DiagnosticAssistant input labelling and examples (FE-22)", () => {
   });
 
   async function renderWith(contextValue) {
-    const { RAGContext } = await import("../../providers/RAGProvider");
+    const { RAGContext } = await import("../../providers/RAGContext");
     const { default: DiagnosticAssistant } = await import("../../pages/DiagnosticAssistant");
     return render(
       <RAGContext.Provider value={contextValue}>

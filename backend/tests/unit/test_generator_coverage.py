@@ -31,10 +31,8 @@ def reset_globals():
     import backend.generator.continuous_generator as cg
 
     cg._shutdown_requested = False
-    cg._in_backfill = False
     yield
     cg._shutdown_requested = False
-    cg._in_backfill = False
 
 
 # ---------------------------------------------------------------------------
@@ -64,11 +62,18 @@ class TestGracefulShutdown:
 
 
 class TestSignalRegistration:
-    def test_signal_handlers_registered_at_import(self):
-        """Verify signal.signal was called for SIGTERM and SIGINT at import time."""
+    def test_signal_handlers_registered_via_install_helper(self):
+        """Verify signal.signal is called for SIGTERM/SIGINT when installed (KAF-40).
+
+        Registration must not happen at import time; main() calls
+        _install_signal_handlers(). The autouse mock_signal fixture patches
+        cg.signal, so this records calls without touching real handlers.
+        """
         import backend.generator.continuous_generator as cg
 
-        assert callable(cg._graceful_shutdown)
+        cg._install_signal_handlers()
+
+        assert cg.signal.signal.call_count == 2
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +121,7 @@ class TestBackfillShutdown:
         assert tick_count > 0
         assert cg._shutdown_requested is True
 
-    def test_backfill_sets_in_backfill_flag(self):
+    def test_backfill_does_not_set_dead_flag(self):
         from backend.generator.continuous_generator import backfill
 
         producer = MagicMock()
@@ -134,7 +139,7 @@ class TestBackfillShutdown:
                     ):
                         backfill(producer, 1)
 
-        assert cg._in_backfill is False
+        assert not hasattr(cg, "_in_backfill")
 
     def test_backfill_exception_in_tick_continues(self):
         from backend.generator.continuous_generator import backfill
@@ -158,7 +163,7 @@ class TestBackfillShutdown:
                         # Should not raise
                         backfill(producer, 1)
 
-        assert cg._in_backfill is False
+        assert not hasattr(cg, "_in_backfill")
 
 
 # ---------------------------------------------------------------------------

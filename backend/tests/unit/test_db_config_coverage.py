@@ -23,24 +23,15 @@ class TestDBConfigPortConversion:
     """Test int() conversion edge cases for POSTGRES_PORT."""
 
     def test_float_string_port_raises_or_falls_back(self):
-        """Float string '5432.0' raises ValueError during reload."""
+        """Float string '5432.0' falls back to the default via _int_env (L1)."""
         with patch(
             "backend.src.database.config.os.getenv",
             side_effect=lambda k, d=None: "5432.0" if k == "POSTGRES_PORT" else d,
         ):
             import backend.src.database.config as cfg
 
-            try:
-                reload(cfg)
-                # If reload succeeds, the int() conversion raised and was not caught,
-                # meaning the module crashed — which is the actual behavior.
-                # But since we're testing the code path, if it didn't crash,
-                # verify the value was converted somehow.
-                # Actually, int("5432.0") raises ValueError, so reload should fail.
-                # If we get here, the module somehow handled it.
-            except (ValueError, SystemError):
-                # Expected: int("5432.0") raises ValueError at module level
-                pass
+            reload(cfg)
+            assert cfg.DB_CONFIG["port"] == 5432
 
     def test_valid_integer_port(self):
         """Valid integer port string converts correctly."""
@@ -160,10 +151,21 @@ class TestDBConfigKeyCount:
     """Test that DB_CONFIG has the expected keys."""
 
     def test_db_config_has_five_keys(self):
-        """DB_CONFIG contains host, port, dbname, user, password."""
+        """DB_CONFIG contains the psycopg2 connection keys plus timeouts."""
         import backend.src.database.config as cfg
 
-        expected_keys = {"host", "port", "dbname", "user", "password"}
+        expected_keys = {
+            "host",
+            "port",
+            "dbname",
+            "user",
+            "password",
+            "connect_timeout",
+            "keepalives",
+            "keepalives_idle",
+            "keepalives_interval",
+            "keepalives_count",
+        }
         assert set(cfg.DB_CONFIG.keys()) == expected_keys
 
     def test_db_config_port_is_int(self):

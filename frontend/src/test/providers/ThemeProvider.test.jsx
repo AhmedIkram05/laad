@@ -8,7 +8,7 @@ describe("ThemeProvider", () => {
     matchMediaMock = vi.fn().mockImplementation((query) => ({
       matches: query === "(prefers-color-scheme: dark)" ? false : false,
       media: query,
-      addEventListener: vi.fn((_, handler) => {}),
+      addEventListener: vi.fn((_, _handler) => {}),
       removeEventListener: vi.fn(),
     }));
     window.matchMedia = matchMediaMock;

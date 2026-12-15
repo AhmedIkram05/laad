@@ -118,7 +118,13 @@ class TestChromaBuffer:
         buf._buffers["ATM-9"] = [
             {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
         ]
-        buf._flush_atm_once("ATM-9")
+        result = buf._flush_atm_once("ATM-9")
+        # Audit KAF-49: a failed upsert must retain events for retry,
+        # not silently discard the window.
+        assert result is False
+        assert buf._buffers["ATM-9"] == [
+            {"text": "x", "timestamp": "t", "severity": None, "anomaly_tag": None}
+        ]
 
     def test_dominant_severity(self):
         buf = self._buffer()
@@ -400,11 +406,23 @@ class TestConsumerHelpers:
                 inst.end_headers = MagicMock()
                 inst.wfile = MagicMock()
                 inst.do_GET()
-                inst.wfile.write.assert_called_once_with(b'{"status":"ok"}')
+                # Audit KAF-33: healthy payload carries status ok plus
+                # pipeline fields; degraded state returns 503.
+                import json as _json
+
+                assert inst.send_response.call_args[0][0] == 200
+                written = inst.wfile.write.call_args[0][0]
+                payload = _json.loads(written)
+                assert payload["status"] == "ok"
+                assert "last_flush_ok" in payload
                 inst.path = "/nope"
                 inst.do_GET()
 
         with patch("backend.kafka.consumer.HTTPServer", FakeServer):
+            consumer._consumer_health["dedup"] = None
+            consumer._consumer_health["redis_available"] = True
+            consumer._consumer_health["last_flush_ok"] = True
+            consumer._consumer_health["last_poll_at"] = None
             consumer._start_health_server()
 
 
@@ -536,11 +554,12 @@ class TestHandlers:
         buf = MagicMock()
         with (
             patch.object(eh, "get_cursor", return_value=_ctx()),
-            patch.object(eh, "increment_event_counter"),
-            patch.object(eh, "track_unique_atm") as track,
+            patch.object(eh, "increment_event_counter") as inc,
         ):
             assert eh.handle_event(msg, buf) is True
-            track.assert_called_once_with("ATM-1")
+            # API-41: dead HyperLogLog tracking removed from handlers.
+            assert not hasattr(eh, "track_unique_atm")
+            inc.assert_called_once()
 
     def test_event_route_failure_swallowed(self):
         from backend.kafka.handlers import event_handler as eh
@@ -575,10 +594,9 @@ class TestHandlers:
         with (
             patch.object(mh, "get_cursor", return_value=_ctx()),
             patch("backend.kafka.handlers.metric_handler.increment_event_counter"),
-            patch("backend.kafka.handlers.metric_handler.track_unique_atm") as track,
         ):
             assert mh.handle_metric(dict(good)) is True
-            track.assert_called_once_with("ATM-1")
+            assert not hasattr(mh, "track_unique_atm")
         with patch.object(mh, "get_cursor", side_effect=RuntimeError("db")):
             mh._route_to_ingestion_errors("S", "d", "r")
 
@@ -611,7 +629,8 @@ class TestConnectionInitDb:
         pool = MagicMock()
         with patch.object(conn_mod, "_get_pool", return_value=pool):
             conn_mod.release_conn(bad)
-            pool.putconn.assert_called_once_with(bad)
+            # API-46: rollback failure discards the connection.
+            pool.putconn.assert_called_once_with(bad, close=True)
 
     def test_get_cursor_commit_and_rollback(self):
         import backend.src.database.connection as conn_mod
@@ -711,7 +730,10 @@ class TestAdminLeftovers:
         out = ar.get_ingestion_errors(conn=conn)
         assert out["total"] == 5 and len(out["data"]) == 1
         conn2, _ = self._conn(rowcount=4)
-        assert ar.clear_ingestion_errors(conn=conn2) == {"deleted": 4}
+        # clear_ingestion_errors delegates to batched_delete_all (API-47),
+        # which loops until a batch deletes 0 rows — make the mock drain.
+        conn2.cursor.return_value.__enter__.return_value.rowcount = 0
+        assert ar.clear_ingestion_errors(conn=conn2) == {"deleted": 0}
 
     def test_wipe_cleanup(self):
         import backend.src.admin.admin_router as ar
@@ -835,19 +857,19 @@ class TestSmallRagModules:
         from backend.src.rag import cache
 
         with patch.object(cache, "get_redis_client", return_value=None):
-            assert cache.get_cached_response("q") is None
-            assert cache.set_cached_response("q", {}) is None
+            assert cache.get_cached_response("q", scope="test-user") is None
+            assert cache.set_cached_response("q", {}, scope="test-user") is None
         bad = MagicMock()
         bad.get.side_effect = RuntimeError("redis")
         bad.set.side_effect = RuntimeError("redis")
         with patch.object(cache, "get_redis_client", return_value=bad):
-            assert cache.get_cached_response("q") is None
-            assert cache.set_cached_response("q", {}) is None
+            assert cache.get_cached_response("q", scope="test-user") is None
+            assert cache.set_cached_response("q", {}, scope="test-user") is None
         client = MagicMock()
         client.get.return_value = "not-json{"
         with patch.object(cache, "get_redis_client", return_value=client):
-            assert cache.get_cached_response("q") is None
-        assert len(cache.get_query_hash("  Hello ")) == 16
+            assert cache.get_cached_response("q", scope="test-user") is None
+        assert len(cache.get_query_hash("  Hello ", scope="test-user")) == 16
 
     def test_rate_limiter(self):
         from backend.src.rag.llm_client import RateLimiter
@@ -1188,13 +1210,15 @@ class TestGapClosers:
         client = MagicMock()
         client.get.return_value = _json.dumps({"answer": "cached!"})
         with patch.object(cache, "get_redis_client", return_value=client):
-            assert cache.get_cached_response("q") == {"answer": "cached!"}
-            cache.set_cached_response("q", {"answer": "cached!"})
+            assert cache.get_cached_response("q", scope="test-user") == {
+                "answer": "cached!"
+            }
+            cache.set_cached_response("q", {"answer": "cached!"}, scope="test-user")
             client.set.assert_called_once()
         miss_client = MagicMock()
         miss_client.get.return_value = None
         with patch.object(cache, "get_redis_client", return_value=miss_client):
-            assert cache.get_cached_response("nope") is None
+            assert cache.get_cached_response("nope", scope="test-user") is None
         env = {
             k: v
             for k, v in os.environ.items()

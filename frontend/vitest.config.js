@@ -36,6 +36,14 @@ export default defineConfig({
         "src/test/**",
         "src/main.jsx",
       ],
+      // Floor set just below the 2026-12 baseline (Stmts 97.49, Branch 90.9,
+      // Funcs 97.61, Lines 98.81) so coverage cannot silently regress (FE-32).
+      thresholds: {
+        statements: 95,
+        branches: 88,
+        functions: 96,
+        lines: 97,
+      },
     },
   },
   resolve: {

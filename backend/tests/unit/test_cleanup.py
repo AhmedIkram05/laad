@@ -40,15 +40,17 @@ def _insert_sample_rows(
                     (new_ts, Json({})),
                 )
 
+            # API-21: NULLS NOT DISTINCT dedup index — rows need distinct
+            # detected_at values or (A1, NULL, ts) duplicates violate it.
             for i in range(old_count):
                 cur.execute(
                     "INSERT INTO anomalies (detected_at, anomaly_type, severity, title, explanation, is_active) VALUES (%s, 'A1', 'HIGH', %s, %s, 0)",
-                    (old_ts, f"old anomaly {i}", "ex"),
+                    (old_ts + timedelta(seconds=i), f"old anomaly {i}", "ex"),
                 )
             for i in range(new_count):
                 cur.execute(
                     "INSERT INTO anomalies (detected_at, anomaly_type, severity, title, explanation) VALUES (%s, 'A1', 'HIGH', %s, %s)",
-                    (new_ts, f"new anomaly {i}", "ex"),
+                    (new_ts + timedelta(seconds=i), f"new anomaly {i}", "ex"),
                 )
 
             for i in range(old_count):
@@ -170,3 +172,22 @@ def test_batched_delete_commits_between_batches(monkeypatch):
 
     result = cleanup_mod.run_cleanup()
     assert result["deleted"]["events"] == 7
+
+
+def test_run_wipe_deletes_active_anomalies():
+    """API-29: a full wipe removes active anomalies (retention cleanup
+    would keep them); every cleanup table ends empty."""
+    reset_test_db()
+    _insert_sample_rows(retention_days=1, old_count=1, new_count=2)
+
+    result = cleanup_mod.run_wipe()
+
+    assert result["deleted"]["anomalies"] == 3
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            for table in ("events", "metrics", "anomalies", "ingestion_errors"):
+                cur.execute(f"SELECT COUNT(*) FROM {table}")
+                assert cur.fetchone()[0] == 0, table
+    finally:
+        release_conn(conn)

@@ -333,8 +333,8 @@ class TestProcessQueryErrors:
         ):
             result = process_query("query")
 
-        assert "error" in result
-        assert "DB connection lost" in result["error"]
+        assert result["error"] == "internal_error"  # RAG-54: no raw exception text
+        assert "DB connection lost" not in str(result)
         assert result["answer"] == "I encountered an error processing your request."
 
     def test_generator_exception_returns_fallback(self):
@@ -361,7 +361,8 @@ class TestProcessQueryErrors:
             result = process_query("query")
 
         assert "error" in result
-        assert "LLM timeout" in result["error"]
+        assert result["error"] == "internal_error"
+        assert "LLM timeout" not in str(result)
         assert result["answer"] == "I encountered an error processing your request."
 
     def test_uncertainty_estimator_exception_returns_fallback(self):
@@ -394,7 +395,8 @@ class TestProcessQueryErrors:
             result = process_query("query", include_uncertainty=True)
 
         assert "error" in result
-        assert "Estimator crashed" in result["error"]
+        assert result["error"] == "internal_error"
+        assert "Estimator crashed" not in str(result)
         assert result["answer"] == "I encountered an error processing your request."
 
     def test_retriever_raises_type_error(self):
@@ -412,4 +414,4 @@ class TestProcessQueryErrors:
             result = process_query("query")
 
         assert "error" in result
-        assert "runtime" in result["error"]
+        assert result["error"] == "internal_error"

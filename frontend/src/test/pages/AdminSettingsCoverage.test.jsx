@@ -798,11 +798,8 @@ describe("AdminSettings - extended coverage", () => {
       timestamp: "2025-01-01T12:00:00",
     }));
 
-    let currentOffset = 0;
     mockFetch((url, opts) => {
       if (url.includes("/api/admin/ingestion-errors")) {
-        const urlObj = new URL(url, "http://localhost");
-        currentOffset = parseInt(urlObj.searchParams.get("offset") || "0");
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve({ data: errors, total: 25 }),
@@ -1003,10 +1000,10 @@ describe("AdminSettings - extended coverage", () => {
 
   // ─── fetch failure console.error ────────────────────────
 
-  it("console.error called when retention fetch fails", async () => {
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("toasts an error when retention fetch fails (FE-39)", async () => {
+    const { toast } = await import("sonner");
 
-    mockFetch((url, opts) => {
+    mockFetch((url, _opts) => {
       if (url.includes("/api/admin/retention")) {
         return Promise.reject(new Error("Network error"));
       }
@@ -1022,14 +1019,12 @@ describe("AdminSettings - extended coverage", () => {
     await renderPage();
 
     await waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith("Failed to load retention settings");
     });
-
-    consoleSpy.mockRestore();
   });
 
-  it("console.error called when ingestion errors fetch fails", async () => {
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("toasts an error when ingestion errors fetch fails (FE-39)", async () => {
+    const { toast } = await import("sonner");
 
     mockFetch((url, opts) => {
       if (url.includes("/api/admin/ingestion-errors")) {
@@ -1041,10 +1036,8 @@ describe("AdminSettings - extended coverage", () => {
     await renderPage();
 
     await waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith("Failed to load ingestion errors");
     });
-
-    consoleSpy.mockRestore();
   });
 
   // ─── retention updated_at display ──────────────────────

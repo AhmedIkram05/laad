@@ -37,27 +37,34 @@ module "secrets" {
   environment         = var.environment
   mlflow_db_host      = var.mlflow_db_host
   mlflow_tracking_uri = var.mlflow_tracking_uri
+  openrouter_api_key  = var.openrouter_api_key
+  ollama_api_key      = var.ollama_api_key
+  cors_origins        = var.cors_origins
 }
 
 # Batch 2a: RDS module
 module "rds" {
   source = "./modules/rds"
 
-  project_name       = var.project_name
-  environment        = var.environment
-  vpc_id             = module.vpc.vpc_id
-  private_subnet_ids = module.vpc.private_subnet_ids
-  rds_sg_id          = module.vpc.rds_sg_id
+  project_name            = var.project_name
+  environment             = var.environment
+  vpc_id                  = module.vpc.vpc_id
+  private_subnet_ids      = module.vpc.private_subnet_ids
+  rds_sg_id               = module.vpc.rds_sg_id
+  multi_az                = var.rds_multi_az
+  backup_retention_period = var.rds_backup_retention_period
 }
 
 # Batch 2a: EC2 Kafka module
 module "kafka" {
   source = "./modules/kafka"
 
-  project_name      = var.project_name
-  environment       = var.environment
-  private_subnet_id = module.vpc.private_subnet_ids[0]
-  kafka_sg_id       = module.vpc.kafka_sg_id
+  project_name           = var.project_name
+  environment            = var.environment
+  private_subnet_id      = module.vpc.private_subnet_ids[0]
+  kafka_sg_id            = module.vpc.kafka_sg_id
+  kafka_sasl_ssl_enabled = var.kafka_sasl_ssl_enabled
+  kafka_tls_secret_arn   = var.kafka_tls_secret_arn
 }
 
 # Batch 2a: ECS module
@@ -92,15 +99,24 @@ module "ecs" {
   aws_region                 = var.aws_region
   cors_origins               = var.cors_origins
   allow_open_registration    = var.allow_open_registration
+  allowed_hosts              = var.allowed_hosts
+  api_image_tag              = var.api_image_tag
+  consumer_image_tag         = var.api_image_tag
+  generator_image_tag        = var.api_image_tag
+  kafka_security_protocol    = module.kafka.kafka_security_protocol
+  kafka_sasl_secret_arn      = var.kafka_tls_secret_arn
+  kafka_ssl_cafile           = var.kafka_ssl_cafile
+  alb_waf_web_acl_arn        = var.alb_waf_web_acl_arn
 }
 
 # Batch 2a: Frontend infra module (S3 + CloudFront)
 module "frontend" {
   source = "./modules/frontend"
 
-  project_name = var.project_name
-  environment  = var.environment
-  alb_dns_name = module.ecs.alb_dns_name
+  project_name          = var.project_name
+  environment           = var.environment
+  alb_dns_name          = module.ecs.alb_dns_name
+  create_cloudfront_waf = var.create_cloudfront_waf
 }
 
 # Batch 2a: Monitoring module (budget alerts + alarms)

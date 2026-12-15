@@ -15,6 +15,34 @@ import pytest
 from backend.src.ingestion.write_helper import write_batch
 
 
+class _CodedOperationalError(psycopg2.OperationalError):
+    _code = None
+
+    @property
+    def pgcode(self):
+        return self._code
+
+
+class _CodedDatabaseError(psycopg2.DatabaseError):
+    _code = None
+
+    @property
+    def pgcode(self):
+        return self._code
+
+
+def _operr(code, msg="boom"):
+    err = _CodedOperationalError(msg)
+    err._code = code
+    return err
+
+
+def _dberr(code, msg="boom"):
+    err = _CodedDatabaseError(msg)
+    err._code = code
+    return err
+
+
 def _conn():
     conn = MagicMock()
     cur = MagicMock()
@@ -56,7 +84,7 @@ class TestRollbackSwallowing:
     def test_transient_rollback_failure_still_retries(self):
         conn, cur = _conn()
         cur.execute.side_effect = [
-            psycopg2.OperationalError("deadlock detected"),
+            _operr("40P01", "deadlock detected"),
             None,
         ]
         conn.rollback.side_effect = [RuntimeError("rb fail"), None]
@@ -76,7 +104,7 @@ class TestDatabaseErrorVariants:
     def test_database_error_lock_transient_retries(self):
         conn, cur = _conn()
         cur.execute.side_effect = [
-            psycopg2.DatabaseError("could not obtain lock on row"),
+            _dberr("55P03", "could not obtain lock on row"),
             None,
         ]
         with patch("time.sleep", return_value=None):
@@ -86,7 +114,7 @@ class TestDatabaseErrorVariants:
     def test_database_error_cancel_transient(self):
         conn, cur = _conn()
         cur.execute.side_effect = [
-            psycopg2.DatabaseError("canceling statement due to user request"),
+            _dberr("57014", "canceling statement due to user request"),
             None,
         ]
         with patch("time.sleep", return_value=None):
@@ -101,7 +129,7 @@ class TestDatabaseErrorVariants:
 
     def test_zero_retries_no_retry(self):
         conn, cur = _conn()
-        cur.execute.side_effect = psycopg2.OperationalError("deadlock detected")
+        cur.execute.side_effect = _operr("40P01", "deadlock detected")
         with patch("time.sleep") as mock_sleep:
             with pytest.raises(psycopg2.OperationalError):
                 write_batch(conn, "INSERT INTO t (a) VALUES %s", [("x",)], retries=0)
@@ -136,7 +164,7 @@ class TestSqlSelection:
 
     def test_backoff_capped_at_max(self):
         conn, cur = _conn()
-        cur.execute.side_effect = psycopg2.OperationalError("deadlock detected")
+        cur.execute.side_effect = _operr("40P01", "deadlock detected")
         seen = []
         with patch("time.sleep", side_effect=lambda s: seen.append(s)):
             with pytest.raises(psycopg2.OperationalError):

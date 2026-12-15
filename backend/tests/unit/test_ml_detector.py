@@ -71,6 +71,44 @@ class TestLoadModels:
         assert detector._clf is mock_clf
         assert detector._le is mock_le
         assert detector._scaler is mock_scaler
+        # ML-20: metadata without confidence_threshold -> 0.70 fallback
+        assert detector._confidence_threshold == CONFIDENCE_THRESHOLD == 0.70
+
+    def test_loads_calibrated_confidence_threshold_from_metadata(self, tmp_path):
+        import json
+
+        mock_scaler = MagicMock()
+        mock_scaler.n_features_in_ = FEATURE_COUNT
+        mock_le = MagicMock()
+        mock_le.classes_ = np.array(
+            ["NORMAL", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+        )
+        (tmp_path / "training_metadata.json").write_text(
+            json.dumps(
+                {
+                    "window_seconds": WINDOW_SECONDS,
+                    "step_seconds": WINDOW_SECONDS // 2,
+                    "feature_count": FEATURE_COUNT,
+                    "confidence_threshold": 0.42,
+                }
+            )
+        )
+        (tmp_path / "if_unknown_threshold.json").write_text(
+            json.dumps({"threshold": -0.5})
+        )
+        (tmp_path / "if_feature_indices.json").write_text(json.dumps([0, 1, 2]))
+
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.ARTIFACT_DIR", tmp_path
+        ):
+            with patch(
+                "backend.src.anomaly_detection.ml.ml_detector.joblib.load",
+                side_effect=[MagicMock(), MagicMock(), mock_le, mock_scaler],
+            ):
+                detector = MLAnomalyDetector()
+
+        assert detector._loaded is True
+        assert detector._confidence_threshold == 0.42
 
     def test_label_encoder_wrong_classes_returns_false(self, tmp_path):
         import json
@@ -427,6 +465,37 @@ class TestMLEnsembleResilience:
         assert saved == 1
         assert detections == {("A1", "ATM-B")}
         detector._save_anomaly.assert_called_once()
+        # ML-40: anomaly flag derives from one score_samples call, never predict
+        detector._iso.predict.assert_not_called()
+
+    def test_calibrated_confidence_threshold_gates_saving(self):
+        # ML-20: a 0.60-confidence A1 is saved only when the calibrated
+        # threshold (from metadata) is at/below it.
+        detector = self._detector()
+        detector._iso.score_samples.return_value = np.array([-0.9])
+        detector._clf.predict_proba.return_value = np.array([[0.4, 0.6]])
+        detector._le.inverse_transform.return_value = np.array(["A1"])
+        groups = {"ATM-A": [{}, {}, {}]}
+
+        detector._confidence_threshold = 0.42
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.extract_features",
+            return_value=np.ones(FEATURE_COUNT),
+        ):
+            saved, detections = detector._run_ml_ensemble(groups, in_warmup=False)
+        assert saved == 1
+        assert detections == {("A1", "ATM-A")}
+
+        detector._save_anomaly.reset_mock()
+        detector._confidence_threshold = 0.90
+        with patch(
+            "backend.src.anomaly_detection.ml.ml_detector.extract_features",
+            return_value=np.ones(FEATURE_COUNT),
+        ):
+            saved, detections = detector._run_ml_ensemble(groups, in_warmup=False)
+        assert saved == 0
+        assert detections == set()
+        detector._save_anomaly.assert_not_called()
 
     def test_non_finite_features_skip_entity(self):
         detector = self._detector()
@@ -470,21 +539,33 @@ class TestQueryWindow:
             mock_cur = MagicMock()
             mock_cur.__enter__ = MagicMock(return_value=mock_cur)
             mock_cur.__exit__ = MagicMock(return_value=None)
-            mock_cur.fetchall.return_value = [dict(r) for r in mock_rows]
+            mock_cur.fetchall.side_effect = [
+                [dict(r) for r in mock_rows],
+                [],
+            ]
             mock_gc.return_value = mock_cur
 
             rows, window_start, window_end = detector._query_window()
 
         assert len(rows) == 1
         assert rows[0]["source"] == "ATM_APP"
-        # ML-23: query is upper-bounded and capped
-        sql, params = (
-            mock_cur.execute.call_args.args[0],
-            mock_cur.execute.call_args.args[1],
+        # ML-23: query is upper-bounded and capped; ML-41: the fallback
+        # (primary < 5 rows) fetches only the older disjoint slice and
+        # merges, never re-fetching/discarding the primary rows.
+        first_sql, first_params = (
+            mock_cur.execute.call_args_list[0].args[0],
+            mock_cur.execute.call_args_list[0].args[1],
         )
-        assert "timestamp <= %s" in sql
-        assert "LIMIT 10000" in sql
-        assert params == (window_start, window_end)
+        assert "timestamp <= %s" in first_sql
+        assert "LIMIT 10000" in first_sql
+        assert first_params[1] == window_end
+        assert first_params[0] > window_start
+        second_sql, second_params = (
+            mock_cur.execute.call_args_list[1].args[0],
+            mock_cur.execute.call_args_list[1].args[1],
+        )
+        assert "timestamp < %s" in second_sql
+        assert second_params == (window_start, first_params[0])
         assert isinstance(window_start, datetime)
         assert isinstance(window_end, datetime)
 
@@ -1077,80 +1158,6 @@ class TestConstants:
             assert len(RECOMMENDED_ACTIONS_MAP[atype]) > 10
 
 
-class TestAttribution:
-    def test_returns_mode_for_unknown_type(self):
-        detector = MLAnomalyDetector()
-        rows = [
-            {"atm_id": "ATM-GB-0001"},
-            {"atm_id": "ATM-GB-0001"},
-            {"atm_id": "ATM-GB-0002"},
-        ]
-        result = detector._attribution_for("A1", rows)
-        assert result == "ATM-GB-0001"
-
-    def test_returns_atm_from_pod_for_a3(self):
-        detector = MLAnomalyDetector()
-        rows = [
-            {
-                "atm_id": "ATM-GB-0001",
-                "raw_payload": {"pod_name": "terminal-handler-atm-gb-0001"},
-            },
-            {
-                "atm_id": "ATM-GB-0002",
-                "raw_payload": {"pod_name": "terminal-handler-atm-gb-0001"},
-            },
-        ]
-        result = detector._attribution_for("A3", rows)
-        assert result == "ATM-GB-0001"
-
-    def test_returns_atm_from_pod_for_a4(self):
-        detector = MLAnomalyDetector()
-        rows = [
-            {
-                "atm_id": "ATM-GB-0001",
-                "raw_payload": {"pod_name": "terminal-handler-atm-gb-0003"},
-            },
-        ]
-        result = detector._attribution_for("A4", rows)
-        assert result == "ATM-GB-0003"
-
-    def test_returns_atm_mode_for_a7(self):
-        detector = MLAnomalyDetector()
-        rows = [
-            {"atm_id": "ATM-GB-0001"},
-            {"atm_id": "ATM-GB-0001"},
-            {"atm_id": "ATM-GB-0002"},
-        ]
-        result = detector._attribution_for("A7", rows)
-        assert result == "ATM-GB-0001"
-
-    def test_returns_mode_when_no_pod(self):
-        detector = MLAnomalyDetector()
-        rows = [
-            {"atm_id": "ATM-GB-0003"},
-            {"atm_id": "ATM-GB-0003"},
-            {"atm_id": "ATM-GB-0003"},
-        ]
-        result = detector._attribution_for("A3", rows)
-        assert result == "ATM-GB-0003"
-
-    def test_returns_none_when_empty(self):
-        detector = MLAnomalyDetector()
-        result = detector._attribution_for("A1", [])
-        assert result is None
-
-    def test_parses_string_payload_for_atm(self):
-        detector = MLAnomalyDetector()
-        rows = [
-            {
-                "atm_id": "ATM-GB-0001",
-                "raw_payload": '{"pod_name": "terminal-handler-atm-gb-0005", "atm_id": "ATM-GB-0005"}',
-            },
-        ]
-        result = detector._attribution_for("A3", rows)
-        assert result == "ATM-GB-0005"
-
-
 class TestQueryWindowFallback:
     def test_min_rows_threshold(self):
         detector = MLAnomalyDetector()
@@ -1204,10 +1211,11 @@ class TestQueryWindowFallback:
         all_rows = recent + older
 
         class _RangeCursor:
-            """Serves rows filtered by the window start passed to execute()."""
+            """Serves rows filtered by the [start, end) range passed to execute()."""
 
             def __init__(self):
                 self._start = None
+                self._end = None
 
             def __enter__(self):
                 return self
@@ -1216,10 +1224,15 @@ class TestQueryWindowFallback:
                 return None
 
             def execute(self, _sql, params):
-                self._start = params[0]
+                self._start, self._end = params
 
             def fetchall(self):
-                return [r for r in all_rows if r["timestamp"] >= self._start]
+                # Exclusive end matches both queries for these fixtures:
+                # the primary end is `now` (all rows predate it) and the
+                # older-slice end is the primary start.
+                return [
+                    r for r in all_rows if self._start <= r["timestamp"] < self._end
+                ]
 
         with patch(
             "backend.src.anomaly_detection.ml.ml_detector.get_cursor",
@@ -1239,7 +1252,7 @@ class TestRollingBaseline:
         from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
 
         rb = RollingBaseline(window_size=5)
-        feat = np.zeros(47, dtype=np.float32)
+        feat = np.zeros(FEATURE_COUNT, dtype=np.float32)
         for i in range(4):
             rb.update(feat + i)
             assert rb.ready is False, f"Should not be ready after {i + 1} windows"
@@ -1250,7 +1263,7 @@ class TestRollingBaseline:
         from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
 
         rb = RollingBaseline(window_size=5)
-        feat = np.ones(47, dtype=np.float32)
+        feat = np.ones(FEATURE_COUNT, dtype=np.float32)
         z = rb.compute_z_scores(feat)
         assert np.allclose(z, 0.0)
 
@@ -1258,23 +1271,13 @@ class TestRollingBaseline:
         from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
 
         rb = RollingBaseline(window_size=5)
-        base = np.array([100.0] * 47, dtype=np.float32)
+        base = np.array([100.0] * FEATURE_COUNT, dtype=np.float32)
         for i in range(5):
-            rb.update(base + np.random.randn(47).astype(np.float32) * 0.1)
+            rb.update(base + np.random.randn(FEATURE_COUNT).astype(np.float32) * 0.1)
         feat_outlier = base + 50.0
         z = rb.compute_z_scores(feat_outlier)
         max_z = float(np.max(np.abs(z)))
         assert max_z > 3.0, f"Outlier should have z > 3, got {max_z}"
-
-    def test_baseline_features_shape(self):
-        from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
-
-        rb = RollingBaseline(window_size=5)
-        feat = np.zeros(47, dtype=np.float32)
-        for i in range(5):
-            rb.update(feat + i * 10)
-        bf = rb.compute_baseline_features(feat + 100)
-        assert len(bf) == 13
 
     def test_z_scores_do_not_let_large_magnitude_feature_dominate(self):
         from sklearn.preprocessing import StandardScaler
@@ -1335,24 +1338,6 @@ class TestRollingBaseline:
         assert np.allclose(z, 0.0)
         z = rb.compute_z_scores(constant)
         assert np.allclose(z, 0.0)
-
-    def test_compute_baseline_features_accepts_scaler(self):
-        from sklearn.preprocessing import StandardScaler
-
-        from backend.src.anomaly_detection.ml.ml_detector import RollingBaseline
-
-        rb = RollingBaseline(window_size=5)
-        base = (
-            np.tile(np.array([1e8, 30.0], dtype=np.float32), (5, 1))
-            + np.array([1e6, 0.3], dtype=np.float32)
-            * np.array([1.0, -1.0, 0.5, -0.5, 0.25], dtype=np.float32)[:, None]
-        )
-        for h in base:
-            rb.update(h)
-        scaler = StandardScaler().fit(base)
-        bf = rb.compute_baseline_features(np.array([1.1e8, 60.0]), scaler=scaler)
-        assert len(bf) == 13
-        assert np.all(np.isfinite(bf))
 
     def test_sustained_anomaly_triggers_zscore_across_full_window(self):
         detector = MLAnomalyDetector()

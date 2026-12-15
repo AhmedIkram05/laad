@@ -23,10 +23,23 @@ W_CONSISTENCY = 0.25
 W_VERBALIZED = 0.25
 W_GROUNDING = 0.20
 
-# Gate Decision thresholds — single source of truth for _classify_confidence
-# and the rag.gate span-event projection below.
+# Gate Decision thresholds — defaults; the live values come from RAG
+# config (CONF_HIGH/CONF_MEDIUM) so operator tuning actually takes effect
+# (RAG-46). Module constants kept for backwards-compatible imports.
 CONFIDENCE_HIGH_THRESHOLD = 0.8
 CONFIDENCE_MEDIUM_THRESHOLD = 0.5
+
+
+def _thresholds() -> tuple[float, float]:
+    try:
+        from backend.src.rag.config import config
+
+        return (
+            float(config.confidence_high_threshold),
+            float(config.confidence_medium_threshold),
+        )
+    except Exception:
+        return CONFIDENCE_HIGH_THRESHOLD, CONFIDENCE_MEDIUM_THRESHOLD
 
 
 @dataclass
@@ -122,7 +135,7 @@ class UncertaintyEstimator:
 
         final_confidence = round(max(0.0, min(1.0, fused)), 3)
         confidence_level = self._classify_confidence(final_confidence)
-        is_uncertain = final_confidence < 0.5
+        is_uncertain = final_confidence < _thresholds()[1]
         recommendation = self._get_recommendation(final_confidence, confidence_level)
 
         logger.info(
@@ -153,10 +166,11 @@ class UncertaintyEstimator:
         )
 
     def _classify_confidence(self, confidence: float) -> str:
-        """Classify confidence into level."""
-        if confidence >= CONFIDENCE_HIGH_THRESHOLD:
+        """Classify confidence into level (config thresholds, RAG-46)."""
+        high, medium = _thresholds()
+        if confidence >= high:
             return "high"
-        elif confidence >= CONFIDENCE_MEDIUM_THRESHOLD:
+        elif confidence >= medium:
             return "medium"
         else:
             return "low"
@@ -208,8 +222,8 @@ def emit_gate_event(estimate: UncertaintyEstimate, span=None) -> None:
     span.add_event(
         "rag.gate",
         attributes={
-            "laad.gate.conf_high": CONFIDENCE_HIGH_THRESHOLD,
-            "laad.gate.conf_medium": CONFIDENCE_MEDIUM_THRESHOLD,
+            "laad.gate.conf_high": _thresholds()[0],
+            "laad.gate.conf_medium": _thresholds()[1],
             "laad.gate.decision": estimate.confidence_level,
             "laad.gate.confidence": estimate.final_confidence,
             "laad.gate.recommendation": estimate.recommendation,

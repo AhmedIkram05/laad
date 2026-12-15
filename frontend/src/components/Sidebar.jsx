@@ -65,7 +65,12 @@ export function Sidebar({ collapsed, onToggle, isMobile }) {
 
       <nav className="flex-1 py-4 px-2 space-y-1 overflow-y-auto">
         {navItems.map((item) => {
-          const isActive = location.pathname === item.path;
+          // /data/:type detail pages are reached from the dashboard, so
+          // they highlight Dashboard; nested paths highlight their parent (FE-46).
+          const isActive =
+            location.pathname === item.path ||
+            location.pathname.startsWith(item.path + "/") ||
+            (item.path === "/dashboard" && location.pathname.startsWith("/data/"));
           return (
             <button
               key={item.path}
@@ -95,9 +100,10 @@ export function Sidebar({ collapsed, onToggle, isMobile }) {
           <button
             onClick={() => handleNav("/admin/settings")}
             aria-label="Admin Settings"
+            aria-current={location.pathname.startsWith("/admin/") ? "page" : undefined}
             className={cn(
               "w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",
-              location.pathname === "/admin/settings"
+              location.pathname === "/admin/settings" || location.pathname.startsWith("/admin/")
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
             )}

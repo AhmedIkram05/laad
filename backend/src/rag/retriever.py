@@ -6,6 +6,7 @@ import heapq
 import logging
 import math
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -14,6 +15,13 @@ import chromadb
 from chromadb.config import Settings
 
 from backend.src.rag.config import config
+
+try:
+    from opentelemetry import trace as _otel_trace
+
+    _tracer = _otel_trace.get_tracer("laad.rag")
+except Exception:  # pragma: no cover - tracing optional
+    _tracer = None
 
 try:
     from sentence_transformers import CrossEncoder
@@ -29,6 +37,9 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _MAX_HYBRID_DOCS = 5000
 _SPARSE_CACHE_MAX = 5
 _TOKEN_CACHE_MAX = 5000
+# Guards _sparse_cache/_token_cache mutation + iteration (RAG-27).
+_CACHE_LOCK = threading.RLock()
+_RETRIEVER_LOCK = threading.Lock()
 
 
 @dataclass
@@ -171,14 +182,33 @@ class RAGRetriever:
             )
             return chunks
 
-        for i, chunk in enumerate(chunks):
-            ce_score = float(scores[i])
-            chunk.distance = max(0.0, 1.0 - ce_score)
-            chunk.confidence_score = self._calculate_confidence(chunk.distance)
-            chunk.cross_encoder_used = True
+        def _apply() -> list[RetrievedChunk]:
+            for i, chunk in enumerate(chunks):
+                try:
+                    logit = float(scores[i])
+                except (TypeError, ValueError):
+                    logit = float("-inf")
+                # RAG-20: CE scores are unbounded logits, not probabilities.
+                # Map through a sigmoid so distance/confidence stay graded
+                # (monotonic in the logit) instead of collapsing to 0/1.
+                if math.isnan(logit):
+                    prob = 0.0
+                elif logit >= 0:
+                    prob = 1.0 / (1.0 + math.exp(-logit))
+                else:
+                    exp_logit = math.exp(logit)
+                    prob = exp_logit / (1.0 + exp_logit)
+                chunk.distance = max(0.0, min(1.0, 1.0 - prob))
+                chunk.confidence_score = self._calculate_confidence(chunk.distance)
+                chunk.cross_encoder_used = True
+            chunks.sort(key=lambda c: c.distance)
+            return chunks
 
-        chunks.sort(key=lambda c: c.distance)
-        return chunks
+        if _tracer is not None:
+            with _tracer.start_as_current_span("rag.cross_encoder") as span:
+                span.set_attribute("rag.cross_encoder.chunk_count", len(chunks))
+                return _apply()
+        return _apply()
 
     def _build_client(self) -> chromadb.HttpClient:
         """Build ChromaDB client."""
@@ -189,7 +219,12 @@ class RAGRetriever:
         )
 
     def _get_collection(self) -> chromadb.Collection:
-        """Get or create the ATM logs collection."""
+        """Get or create the ATM logs collection.
+
+        Only an explicit not-found creates a new collection (RAG-45);
+        transport/permission errors propagate so __init__ disables retrieval
+        instead of silently serving an empty shadow collection.
+        """
         try:
             collection = self.client.get_collection(name=config.chroma_collection)
             logger.info(
@@ -197,6 +232,24 @@ class RAGRetriever:
             )
             return collection
         except Exception as e:
+            not_found_type = (
+                getattr(chromadb.errors, "NotFoundError", None)
+                if hasattr(chromadb, "errors")
+                else None
+            )
+            is_not_found = (
+                (not_found_type is not None and isinstance(e, not_found_type))
+                or "notfound" in type(e).__name__.lower().replace("_", "")
+                or "not found" in str(e).lower()
+                or "does not exist" in str(e).lower()
+            )
+            if not is_not_found:
+                logger.error(
+                    "ChromaDB get_collection failed (not a missing-collection "
+                    "error); retrieval disabled: %s",
+                    e,
+                )
+                raise
             logger.warning(
                 f"Collection {config.chroma_collection} not found, creating: {e}"
             )
@@ -208,13 +261,14 @@ class RAGRetriever:
     def _tokens_for(self, cid: str, doc: str) -> list[str]:
         """Tokenized doc body for cid, cached by doc id and size-capped so each
         document is tokenized once instead of once per query."""
-        toks = self._token_cache.get(cid)
-        if toks is None:
-            toks = _tokenize(doc)
-            self._token_cache[cid] = toks
-            while len(self._token_cache) > _TOKEN_CACHE_MAX:
-                self._token_cache.pop(next(iter(self._token_cache)))
-        return toks
+        with _CACHE_LOCK:
+            toks = self._token_cache.get(cid)
+            if toks is None:
+                toks = _tokenize(doc)
+                self._token_cache[cid] = toks
+                while len(self._token_cache) > _TOKEN_CACHE_MAX:
+                    self._token_cache.pop(next(iter(self._token_cache)))
+            return toks
 
     def _sparse_pool(self, where_filter: Any) -> tuple[list, list, list, dict, float]:
         try:
@@ -299,7 +353,9 @@ class RAGRetriever:
                 vanished = [cid for cid in entry.ids if cid not in live_set]
                 if vanished:
                     kept_elsewhere = set(live_ids)
-                    for other in self._sparse_cache.values():
+                    with _CACHE_LOCK:
+                        _other_pools = list(self._sparse_cache.values())
+                    for other in _other_pools:
                         if other is not entry:
                             kept_elsewhere.update(other.ids)
                     for cid in vanished:
@@ -315,11 +371,12 @@ class RAGRetriever:
                 if pool_tokens
                 else 0.0
             )
-            self._sparse_cache[key] = _SparsePool(
-                ids=ids, docs=docs, metas=metas, df=df, avgdl=avgdl
-            )
-            while len(self._sparse_cache) > _SPARSE_CACHE_MAX:
-                self._sparse_cache.pop(next(iter(self._sparse_cache)))
+            with _CACHE_LOCK:
+                self._sparse_cache[key] = _SparsePool(
+                    ids=ids, docs=docs, metas=metas, df=df, avgdl=avgdl
+                )
+                while len(self._sparse_cache) > _SPARSE_CACHE_MAX:
+                    self._sparse_cache.pop(next(iter(self._sparse_cache)))
             return ids, docs, metas, df, avgdl
         except Exception as e:
             logger.debug("Sparse pool fetch failed: %s", e)
@@ -386,7 +443,7 @@ class RAGRetriever:
             )
         return out or dense_chunks
 
-    def retrieve(
+    def _retrieve_impl(
         self,
         query: str,
         atm_id: Optional[str] = None,
@@ -440,14 +497,23 @@ class RAGRetriever:
                     filter_parts.append({"_anomaly_tag": anomaly_type})
 
             if error_only:
-                severity_filter = {
-                    "$or": [
-                        {"severity": "ERROR"},
-                        {"severity": "FATAL"},
-                        {"_anomaly_tag": {"$in": config.anomaly_types}},
-                    ]
-                }
-                filter_parts.append(severity_filter)
+                # RAG-28: NORMAL/UNKNOWN are not faults; including them made
+                # error_only a no-op. Expand A7 to its sub-tags like the
+                # anomaly_type branch above.
+                fault_tags = [
+                    t
+                    for t in config.anomaly_types
+                    if t.strip().upper() not in {"NORMAL", "UNKNOWN"}
+                ]
+                expanded: list[str] = []
+                for tag in fault_tags:
+                    expanded.append(tag)
+                    if tag == "A7":
+                        expanded.extend(["A7_OUT_OF_ORDER", "A7_MALFORMED"])
+                or_parts = [{"severity": "ERROR"}, {"severity": "FATAL"}]
+                if expanded:
+                    or_parts.append({"_anomaly_tag": {"$in": expanded}})
+                filter_parts.append({"$or": or_parts})
 
             if len(filter_parts) > 1:
                 where_filter = {"$and": filter_parts}
@@ -492,12 +558,14 @@ class RAGRetriever:
                 except Exception as e:
                     logger.warning("Hybrid fusion failed, using dense results: %s", e)
 
-            if temporal_boost and chunks:
-                chunks = self._apply_temporal_boost(chunks)
-
             if config.cross_encoder_enabled and chunks:
                 self._load_cross_encoder()
                 chunks = self._rerank_with_cross_encoder(query, chunks)
+
+            # RAG-21: apply recency after reranking so the cross-encoder
+            # cannot overwrite the temporal boost.
+            if temporal_boost and chunks:
+                chunks = self._apply_temporal_boost(chunks)
 
             if most_recent_first and chunks:
                 chunks = self._sort_by_most_recent(chunks)
@@ -513,6 +581,50 @@ class RAGRetriever:
         except Exception as e:
             logger.error(f"Retrieval failed: {e}")
             return []
+
+    def retrieve(
+        self,
+        query: str,
+        atm_id: Optional[str] = None,
+        top_k: Optional[int] = None,
+        anomaly_type: Optional[str] = None,
+        temporal_boost: bool = True,
+        error_only: Optional[bool] = None,
+        most_recent_first: Optional[bool] = None,
+        enable_hybrid: bool = True,
+    ) -> list[RetrievedChunk]:
+        """Retrieve relevant chunks (rag.retrieve span around _retrieve_impl)."""
+        if _tracer is None:
+            return self._retrieve_impl(
+                query,
+                atm_id=atm_id,
+                top_k=top_k,
+                anomaly_type=anomaly_type,
+                temporal_boost=temporal_boost,
+                error_only=error_only,
+                most_recent_first=most_recent_first,
+                enable_hybrid=enable_hybrid,
+            )
+        with _tracer.start_as_current_span("rag.retrieve") as span:
+            span.set_attribute("rag.retrieve.top_k", top_k or config.retrieval_top_k)
+            span.set_attribute("rag.retrieve.atm_id", atm_id or "")
+            span.set_attribute("rag.retrieve.error_only", bool(error_only))
+            chunks = self._retrieve_impl(
+                query,
+                atm_id=atm_id,
+                top_k=top_k,
+                anomaly_type=anomaly_type,
+                temporal_boost=temporal_boost,
+                error_only=error_only,
+                most_recent_first=most_recent_first,
+                enable_hybrid=enable_hybrid,
+            )
+            span.set_attribute("rag.retrieve.chunk_count", len(chunks))
+            span.set_attribute(
+                "rag.retrieve.cross_encoder_used",
+                bool(chunks and chunks[0].cross_encoder_used),
+            )
+            return chunks
 
     def _calculate_confidence(self, distance: float) -> float:
         """Calculate confidence score from distance metric."""
@@ -654,10 +766,11 @@ class RAGRetriever:
                 name=config.chroma_collection,
                 metadata={"hnsw:space": "cosine"},
             )
-            if isinstance(getattr(self, "_sparse_cache", None), dict):
-                self._sparse_cache.clear()
-            if isinstance(getattr(self, "_token_cache", None), dict):
-                self._token_cache.clear()
+            with _CACHE_LOCK:
+                if isinstance(getattr(self, "_sparse_cache", None), dict):
+                    self._sparse_cache.clear()
+                if isinstance(getattr(self, "_token_cache", None), dict):
+                    self._token_cache.clear()
             logger.warning(
                 "Cleared and recreated ChromaDB collection: %s",
                 config.chroma_collection,
@@ -689,10 +802,11 @@ class RAGRetriever:
                 name=config.chroma_collection,
                 metadata={"hnsw:space": "cosine"},
             )
-            if isinstance(getattr(self, "_sparse_cache", None), dict):
-                self._sparse_cache.clear()
-            if isinstance(getattr(self, "_token_cache", None), dict):
-                self._token_cache.clear()
+            with _CACHE_LOCK:
+                if isinstance(getattr(self, "_sparse_cache", None), dict):
+                    self._sparse_cache.clear()
+                if isinstance(getattr(self, "_token_cache", None), dict):
+                    self._token_cache.clear()
             logger.info("Rebuilt ChromaDB collection: %s", config.chroma_collection)
             return {
                 "success": True,
@@ -707,14 +821,17 @@ _retriever: Optional[RAGRetriever] = None
 
 
 def get_retriever() -> RAGRetriever:
-    """Get singleton retriever instance."""
+    """Get singleton retriever instance (thread-safe double-checked lock)."""
     global _retriever
     if _retriever is None:
-        _retriever = RAGRetriever()
+        with _RETRIEVER_LOCK:
+            if _retriever is None:
+                _retriever = RAGRetriever()
     return _retriever
 
 
 def reset_retriever() -> None:
     """Reset the retriever singleton (useful for testing or after ChromaDB restart)."""
     global _retriever
-    _retriever = None
+    with _RETRIEVER_LOCK:
+        _retriever = None

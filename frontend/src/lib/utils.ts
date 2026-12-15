@@ -43,22 +43,6 @@ export function formatUKDateTime(dateStr: string | null | undefined): string {
   }
 }
 
-export function formatUKDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return "N/A";
-  try {
-    const normalized = typeof dateStr === "string" ? dateStr.replace(" ", "T") : dateStr;
-    const date = new Date(normalized);
-    if (isNaN(date.getTime())) return "N/A";
-    return date.toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  } catch {
-    return "N/A";
-  }
-}
-
 export function formatUKTime(dateStr: string | null | undefined): string {
   if (!dateStr) return "N/A";
   try {

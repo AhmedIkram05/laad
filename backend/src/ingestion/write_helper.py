@@ -25,6 +25,25 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["write_batch", "get_cursor"]
 
+# SQLSTATEs that are safe to retry: serialization failure (40001),
+# deadlock detected (40P01), lock not available (55P03) and query
+# canceled (57014), plus the whole connection-exception class 08xxx.
+# Classification is by pgcode/diag.sqlstate only (audit KAF-39) -- never
+# by English message substrings, which are locale/version brittle and
+# can misclassify permanent errors as transient.
+TRANSIENT_SQLSTATES = frozenset({"40001", "40P01", "55P03", "57014"})
+
+
+def _is_transient(exc: BaseException) -> bool:
+    code = getattr(exc, "pgcode", None)
+    if not code:
+        diag = getattr(exc, "diag", None)
+        code = getattr(diag, "sqlstate", None) if diag is not None else None
+    if not code:
+        return False
+    code = str(code)
+    return code in TRANSIENT_SQLSTATES or code.startswith("08")
+
 
 def write_batch(
     conn: psycopg2.extensions.connection,
@@ -56,17 +75,7 @@ def write_batch(
             conn.commit()
             return
         except (psycopg2.OperationalError, psycopg2.DatabaseError) as e:
-            msg = str(e).lower()
-            transient = any(
-                k in msg
-                for k in (
-                    "deadlock",
-                    "could not serialize",
-                    "could not obtain lock",
-                    "canceling statement due to user request",
-                    "lock",
-                )
-            )
+            transient = _is_transient(e)
             if transient and attempt < retries:
                 try:
                     conn.rollback()

@@ -106,48 +106,32 @@ def _to_datetime(value):
 
 
 def rank_algorithm(anomalies):
-    """
-    these are the other key analysis i could think of that would help (I discarded previous ones, don't think we need them)
-    1) ranked critical issue that needs to be resolved
-    2) list of atm's that got operations affected
+    """Rank anomalies by issue score.
 
-    How i would approah this
-    1) i would have an algorithm to rank critical issues based on this factors(atm-anomaly frequency, operation_affected_gravity, severity breakdown,
-     is_transaction_ip)
-    2) operation_affected_gravity ranking: A1 - A4 - A3 - A2 - A6 - A5 - A7
-    3) send all unique atm-ids for the list of atm's that got affected
+    Score = operation gravity (A1=7, A4=6, A3=5, A2=4, A6=3, A5=2, A7=1)
+    + canonical severity rank (CRITICAL=5 > MAJOR=4 > HIGH=3 > MEDIUM=2 >
+    LOW=1 > WARNING/other=0; API-44, matching anomalies_router grouped
+    queries) + age bonus (>=48h=3, >=24h=2, >=6h=1). Each returned row
+    gains ``issue_score``; rows are returned highest score first.
     """
-
-    """
-    ranked anomaly would contain all the normal fields and i have added an issue score and atm score which is basically for the frontend to use to rank
-    the issues in an atm, so like the overall system ranked by atm's(you can put the score beside, also put the frequency of issues/anomalies),
-    then when you click view it now shows all the anomalies ranked. I have ranked the anomalies by putting atms with higher frequency at top
-    rank because i feel an atm with huge anomalies is worse than 1 system with critical anomaly.
-    for the frontend, addie would give you the anomaly in the ranked order so as you receive it you want to use it like a fifo setup.
-    addie you should probably not change the order, just receive the ranked anomaly(main passes the args to you already) and then add those fields,
-    don't tweak the order.
-    """
-
-    # get the atm anomaly frequency(this gives us the frequecy of anomaly each atm has)
-    # atm_counts = {}
-    # for a in anomalies:
-    #     aid = a['atm_id']
-    #     atm_counts[aid] = atm_counts.get(aid, 0) + 1
-
-    # implement the operation affected gravity mapping
+    # operation affected gravity mapping
     operation_ranking = {"A1": 7, "A4": 6, "A3": 5, "A2": 4, "A6": 3, "A5": 2, "A7": 1}
 
-    # severity breakdown mapping
-    severity_map = {"CRITICAL": 3, "HIGH": 2, "MAJOR": 1, "WARNING": 0}
+    # canonical severity mapping (API-44)
+    severity_map = {
+        "CRITICAL": 5,
+        "MAJOR": 4,
+        "HIGH": 3,
+        "MEDIUM": 2,
+        "LOW": 1,
+        "WARNING": 0,
+    }
 
     # transaction in progress mapping
     transaction_map = {"is_transaction_t": 1, "is_transaction_f": 0}
 
     combined_weights = {}
     reference_time = get_reference_now(anomalies)
-
-    # to improve performance, i would create kv pair of anomaly so i can get a better search time
-    # anomaly_map = {}
     counter_id = 0
     atm_tracker = {}
 
@@ -170,21 +154,10 @@ def rank_algorithm(anomalies):
             + time_score
         )
 
-        # just did a little testing with the weight, the weight currently makes a little difference which i think is fine since we need balance
-        # print(inner_score - time_score)
-
         # rank anomaly by score
         a["issue_score"] = inner_score
         combined_weights[counter_id] = inner_score
         atm_tracker[counter_id] = a
-        # calculate score with frequency to rank atm
-        # total_contribution = inner_score + atm_counts.get(unique_id, 0)
-        # combined_weights[unique_id] = combined_weights.get(unique_id, 0) + total_contribution
-
-        # list of all issues in atm
-        # if unique_id not in anomaly_map:
-        #     anomaly_map[unique_id] = []
-        # anomaly_map[unique_id].append(a)
 
     # get ranked atms from critical to less critical
     ranked_dict = sorted(combined_weights.items(), key=lambda x: x[1], reverse=True)
@@ -194,17 +167,6 @@ def rank_algorithm(anomalies):
 
     for id, _ in ranked_dict:
         ranked_anomaly.append(atm_tracker.get(id))
-
-        # sort the atm issues
-        # atm_issues.sort(key = lambda x: x['issue_score'], reverse = True )
-
-        # rank the atm issues and append it in order
-        # for issues in atm_issues:
-        #     issues['atm_score'] = total_score
-        #     ranked_anomaly.append(issues)
-
-    # unique affected atms
-    # affected_atms = set(a['atm_id'] for a in anomalies)
 
     return ranked_anomaly
 
@@ -230,23 +192,7 @@ def get_reference_now(anomalies):
 def get_age_score(detected_at, reference_time):
     dt = _to_datetime(detected_at)
 
-    """
-    get the current date and subtract it to get the hour difference (wait on second thought use a static date,
-    because i want to cap it at 48 hours to balance it)
-    """
-    # now = datetime.now(timezone.utc)
-
-    """
-    using static data (maybe 2026 4 of, okay now that i think about it i might want automated static time instead,
-    detected at looks to recent, i suspect the system regenrates new timestamp every run)
-    """
-    # reference_now = datetime.fromisoformat("2026-04-01T12:00:00+00:00")
-
-    """
-    calculate total hours (2 days - 48 hours)
-    (reference time is the 2 days after max detected at in anomalie set)
-    (okay, after final run i think ref time is best to be max detected at time so it gets more balanced)
-    """
+    # Age relative to the newest anomaly in the set, capped at 48h.
     age_hours = (reference_time - dt).total_seconds() / 3600
 
     # create conditional mapping for total age
@@ -424,10 +370,37 @@ def time_window(endtime_arg, time_delta):
     return start_time, end_time
 
 
-"""
-I have to delete the queries and field logic since i need too deliver the code quickly to the frontend,
-most of those fields don't exist so i just have to go with what evidence gives even if some key fields might be missing
-"""
+def _append_detailed_row(
+    detailed_rows,
+    a,
+    atm_id,
+    A_code,
+    start_time,
+    end_time,
+    explanation,
+    operation_impact,
+    recommendation,
+    exp,
+):
+    """Append one detailed-table row (API-43: single construction site)."""
+    detailed_rows.append(
+        {
+            "id": a.get("id"),
+            "ATM_ID": atm_id,
+            "Anomaly": A_code,
+            "Severity": a["severity"],
+            "Score": a["issue_score"],
+            "Event_Time": f"{start_time} - {end_time}",
+            "Title": a["title"],
+            "root_cause": explanation,
+            "operations": operation_impact,
+            "Recommended_Action": recommendation,
+            "recommended_action": a.get("recommended_action") or recommendation,
+            "model_confidence_score": a.get("model_confidence_score"),
+            "sources_involved": a.get("sources_involved") or [],
+            "detection_source": exp.get("source") if isinstance(exp, dict) else None,
+        }
+    )
 
 
 def build_detailed_table(anomalies):
@@ -438,10 +411,16 @@ def build_detailed_table(anomalies):
         atm_id = a.get("atm_id")
         raw = a.get("explanation")
 
-        # Safely parse explanation JSON with fallback to empty dict
+        # Safely parse explanation JSON with fallback to empty dict.
+        # API-28: json.loads can yield a list/scalar ("[1,2]", "3"); coerce
+        # any non-dict to {} once, before any .get() call below.
         try:
             exp = json.loads(raw) if raw else {}
         except (json.JSONDecodeError, TypeError):
+            exp = {}
+        if isinstance(raw, dict):
+            exp = raw
+        if not isinstance(exp, dict):
             exp = {}
 
         if A_code == "A1":
@@ -461,35 +440,34 @@ def build_detailed_table(anomalies):
                 False,
             )
 
-            # use explanation to get keys
-            error_seen = exp.get("error_code_correct", False)
+            # use explanation to get keys. The detector's A1 state emits
+            # network_disconnect/terminal_network_error (API-36); the
+            # legacy error_code_correct/terminal_timeout keys are kept as
+            # fallbacks for older rows.
+            error_seen = exp.get("error_code_correct", False) or exp.get(
+                "network_disconnect", False
+            )
             max_timeout = 30000 if exp.get("timeout") else max_timeout
             kafka_offline = exp.get("kafka_offline", False)
-            terminal_timeout = exp.get("terminal_timeout", False)
+            terminal_timeout = exp.get("terminal_timeout", False) or exp.get(
+                "terminal_network_error", False
+            )
 
             explanation, operation_impact, recommendation = A1(
                 atm_id, error_seen, max_timeout, kafka_offline, terminal_timeout
             )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "A2":
@@ -521,25 +499,17 @@ def build_detailed_table(anomalies):
                 atm_id, low_count, empty_count, out_of_service, dispense_error, zero_tps
             )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "A3":
@@ -588,25 +558,17 @@ def build_detailed_table(anomalies):
                     mem_start, mem_end, gc_start, gc_end, high_cpu, oom_seen
                 )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "A4":
@@ -644,25 +606,17 @@ def build_detailed_table(anomalies):
                     max_restart, fatal_count, startup_count
                 )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "A5":
@@ -713,25 +667,17 @@ def build_detailed_table(anomalies):
                     atm_id, max_rt5, min_success, max_failures, timeout_seen
                 )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "A6":
@@ -779,25 +725,17 @@ def build_detailed_table(anomalies):
                     atm_id, mem_start, mem_max, cpu_max, net_error_max, timeout_seen
                 )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "A7":
@@ -821,37 +759,39 @@ def build_detailed_table(anomalies):
                     _build_classifier_description(A_code, atm_id, confidence, if_score)
                 )
             else:
+                # API-27: the out-of-order/missing-field A7 producer emits
+                # kafka_missing_count/out_of_order/prom_malformed_count/
+                # offset_minus_one; the paired-ingestion-error producer
+                # emits prom_err_id/kafka_err_id. Read both schemas.
+                missing_field_count += int(exp.get("kafka_missing_count") or 0)
                 if exp.get("prom_err_id"):
                     missing_field_count += 1
                     malformed_metric = True
-
                 if exp.get("kafka_err_id"):
                     missing_field_count += 1
+                    ooo = True
+                if (exp.get("prom_malformed_count") or 0) > 0 or exp.get(
+                    "issue"
+                ) == "prometheus_malformed":
+                    malformed_metric = True
+                if exp.get("out_of_order") or exp.get("offset_minus_one"):
                     ooo = True
 
                 explanation, operation_impact, recommendation = A7(
                     atm_id, missing_field_count, malformed_metric, ooo
                 )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
         elif A_code == "UNKNOWN":
@@ -884,25 +824,17 @@ def build_detailed_table(anomalies):
                 "If pattern recurs, consider adding it to the training dataset."
             )
 
-            detailed_rows.append(
-                {
-                    "id": a.get("id"),
-                    "ATM_ID": atm_id,
-                    "Anomaly": A_code,
-                    "Severity": a["severity"],
-                    "Score": a["issue_score"],
-                    "Event_Time": f"{start_time} - {end_time}",
-                    "Title": a["title"],
-                    "root_cause": explanation,
-                    "operations": operation_impact,
-                    "Recommended_Action": recommendation,
-                    "recommended_action": a.get("recommended_action") or recommendation,
-                    "model_confidence_score": a.get("model_confidence_score"),
-                    "sources_involved": a.get("sources_involved") or [],
-                    "detection_source": exp.get("source")
-                    if isinstance(exp, dict)
-                    else None,
-                }
+            _append_detailed_row(
+                detailed_rows,
+                a,
+                atm_id,
+                A_code,
+                start_time,
+                end_time,
+                explanation,
+                operation_impact,
+                recommendation,
+                exp,
             )
 
     return detailed_rows

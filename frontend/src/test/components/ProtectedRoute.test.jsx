@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
+
+function LoginStub() {
+  const location = useLocation();
+  return <div>Login Page from={location.state?.from?.pathname || ""}</div>;
+}
 
 describe("ProtectedRoute", () => {
   beforeEach(() => {
@@ -17,21 +22,22 @@ describe("ProtectedRoute", () => {
             <Route element={<ProtectedRoute />}>
               <Route path="/protected" element={<div>Protected Content</div>} />
             </Route>
-            <Route path="/login" element={<div>Login Page</div>} />
+            <Route path="/login" element={<LoginStub />} />
           </Routes>
         </MemoryRouter>
       </AuthContext.Provider>
     );
   }
 
-  it("renders null while loading", async () => {
-    const { container } = await renderProtected({ user: null, loading: true });
-    expect(container.innerHTML).toBe("");
+  it("renders a loading spinner while loading (FE-42)", async () => {
+    await renderProtected({ user: null, loading: true });
+    expect(screen.getByRole("status")).toBeDefined();
   });
 
-  it("redirects to /login when no user", async () => {
+  it("redirects to /login when no user, preserving the destination", async () => {
     const { container } = await renderProtected({ user: null, loading: false });
     expect(container.innerHTML).toContain("Login Page");
+    expect(container.innerHTML).toContain("from=/protected");
   });
 
   it("renders Outlet when authenticated", async () => {

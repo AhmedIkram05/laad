@@ -7,6 +7,15 @@ frontend/node_modules/
 data/
 .DS_Store
 Thumbs.db
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+mlruns/
+*.tfplan
+tfplan
 .opencode/
 .agents/
 *.png

@@ -100,6 +100,14 @@ run "test_frontend_outputs_apply" {
     condition     = can(module.frontend.cloudfront_distribution_arn)
     error_message = "Frontend module: cloudfront_distribution_arn output must be present"
   }
+  assert {
+    condition     = can(module.frontend.cloudfront_log_bucket_name) && module.frontend.cloudfront_log_bucket_name != ""
+    error_message = "INF-34: CloudFront log bucket must be created (logging_config sink)"
+  }
+  assert {
+    condition     = module.frontend.cloudfront_waf_enabled == false
+    error_message = "INF-34: CloudFront WAF must default off (cost-gated)"
+  }
 }
 
 run "test_frontend_variable_overrides" {

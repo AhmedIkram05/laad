@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
-
 from backend.src.ingestion.utils import parse_to_utc_iso
 
 
@@ -45,39 +42,14 @@ class TestParseToUtcIso:
         assert result is not None
         assert "+00:00" in result or result.endswith("+00:00")
 
-    def test_dateutil_available(self, monkeypatch):
-        """When dateutil is available it should be preferred."""
-        from unittest.mock import MagicMock
+    def test_ambiguous_inputs_rejected_not_guessed(self):
+        # Audit KAF-34: dateutil leniency turned these into plausible
+        # but wrong instants; strict ISO parsing must reject them.
+        assert parse_to_utc_iso("2026") is None
+        assert parse_to_utc_iso("09:15") is None
+        assert parse_to_utc_iso("03/05/2026") is None
+        assert parse_to_utc_iso("05/03/2026") is None
 
-        mock_parser = MagicMock()
-        mock_parser.parse.return_value = datetime(
-            2026, 3, 5, 9, 15, 0, tzinfo=timezone.utc
-        )
-        mock_tz = MagicMock()
-        mock_tz.UTC = timezone.utc
-
-        import backend.src.ingestion.utils as utils
-
-        monkeypatch.setattr(utils, "_dateutil_parser", mock_parser)
-        monkeypatch.setattr(utils, "_dateutil_tz", mock_tz)
-
-        result = parse_to_utc_iso("2026-03-05T09:15:00Z")
-        assert result is not None
-        assert mock_parser.parse.called
-
-    def test_dateutil_parses_naive_and_adds_utc(self, monkeypatch):
-        """When dateutil returns a naive datetime, UTC should be added."""
-        from unittest.mock import MagicMock
-
-        mock_parser = MagicMock()
-        mock_parser.parse.return_value = datetime(2026, 3, 5, 9, 15, 0)
-        mock_tz = MagicMock()
-        mock_tz.UTC = timezone.utc
-
-        import backend.src.ingestion.utils as utils
-
-        monkeypatch.setattr(utils, "_dateutil_parser", mock_parser)
-        monkeypatch.setattr(utils, "_dateutil_tz", mock_tz)
-
+    def test_naive_iso_treated_as_utc(self):
         result = parse_to_utc_iso("2026-03-05T09:15:00")
-        assert result is not None
+        assert result == "2026-03-05T09:15:00+00:00"

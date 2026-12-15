@@ -76,6 +76,73 @@ class TestAnalyticsEventsEndpoint:
         assert data["parameters"]["hours"] == 0
         assert data["parameters"]["bucket_minutes"] >= 1440
 
+    def test_events_all_time_with_sparse_old_data(self, auth_headers):
+        """API-52: all-time over a non-empty DB stays bounded (<=1000
+        buckets) and still surfaces a years-old event bucket."""
+        from datetime import datetime, timezone
+
+        from backend.src.database.connection import get_conn, release_conn
+
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO events (timestamp, source, message) "
+                    "VALUES (%s, 'ATM_APP', 'api52-sparse-marker')",
+                    (datetime(2020, 1, 1, tzinfo=timezone.utc),),
+                )
+            conn.commit()
+            with TestClient(app) as client:
+                resp = client.get("/api/analytics/events?hours=0", headers=auth_headers)
+            assert resp.status_code == 200
+            series = resp.json()["time_series"]
+            assert len(series) <= 1000
+            assert any(bucket.get("sources", {}).get("ATM_APP") for bucket in series)
+        finally:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM events WHERE message = 'api52-sparse-marker'")
+            conn.commit()
+            release_conn(conn)
+
+    def test_anomaly_marker_bucket_without_events(self, auth_headers):
+        """API-30: an anomaly in an hour with no events still appears as
+        a marker bucket instead of being silently dropped."""
+        from datetime import datetime, timezone
+
+        from backend.src.database.connection import get_conn, release_conn
+
+        conn = get_conn()
+        anomaly_id = None
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO anomalies "
+                    "(detected_at, anomaly_type, atm_id, severity, title, "
+                    " explanation, is_active) "
+                    "VALUES (%s, 'A7', NULL, 'HIGH', 'api30 marker', '{}', 1) "
+                    "RETURNING id",
+                    (datetime.now(timezone.utc),),
+                )
+                anomaly_id = cur.fetchone()[0]
+            conn.commit()
+            with TestClient(app) as client:
+                resp = client.get(
+                    "/api/analytics/events?hours=24", headers=auth_headers
+                )
+            assert resp.status_code == 200
+            markers = [
+                marker
+                for bucket in resp.json()["time_series"]
+                for marker in bucket.get("anomaly_markers", [])
+            ]
+            assert {"type": "A7", "severity": "HIGH"} in markers
+        finally:
+            if anomaly_id is not None:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM anomalies WHERE id = %s", (anomaly_id,))
+                conn.commit()
+            release_conn(conn)
+
     def test_events_with_bucket_and_source(self, auth_headers):
         """Custom bucket size and source filter."""
         with TestClient(app) as client:

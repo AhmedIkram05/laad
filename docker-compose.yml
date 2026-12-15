@@ -1,5 +1,8 @@
 services:
   postgres:
+    networks:
+      - app
+      - data
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -19,6 +22,9 @@ services:
       start_period: 10s
 
   kafka:
+    networks:
+      - app
+      - data
     image: confluentinc/cp-kafka:7.5.0
     restart: unless-stopped
     user: root
@@ -43,7 +49,7 @@ services:
       CLUSTER_ID: "80CbQ_gJS-qyg-JUs8tqZg"
       ALLOW_PLAINTEXT_LISTENER: "yes"
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     volumes:
       - kafka_data:/bitnami/kafka
     healthcheck:
@@ -54,6 +60,9 @@ services:
       start_period: 30s
 
   kafka-init:
+    networks:
+      - app
+      - data
     image: confluentinc/cp-kafka:7.5.0
     depends_on:
       kafka:
@@ -69,14 +78,26 @@ services:
     restart: "no"
 
   chromadb:
-    image: chromadb/chroma:latest
+    networks:
+      - app
+      - data
+    image: chromadb/chroma:1.5.9
     restart: unless-stopped
     ports:
       - "127.0.0.1:8001:8000"
     volumes:
       - chroma_data:/chroma/chroma
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/heartbeat', timeout=3)\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   redis:
+    networks:
+      - app
+      - data
     image: redis:7-alpine
     restart: unless-stopped
     # Required: clients authenticate with REDIS_PASSWORD (see .env.example).
@@ -85,8 +106,16 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} --no-auth-warning ping | grep -q PONG || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   otel-collector:
+    networks:
+      - app
     image: otel/opentelemetry-collector-contrib:0.160.0
     restart: unless-stopped
     command: ["--config=/etc/otel-collector-config.yaml"]
@@ -94,21 +123,32 @@ services:
       - ./backend/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
     depends_on:
       jaeger:
-        condition: service_started
+        condition: service_healthy
     # No host ports: OTLP is internal-only (compose network), per plan §7.
 
   jaeger:
+    networks:
+      - app
     image: jaegertracing/jaeger:2.21.0
     restart: unless-stopped
     ports:
       # UI is dev-only, bound to localhost (plan §7)
       - "127.0.0.1:16686:16686"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<> /dev/tcp/127.0.0.1/16686 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   ollama:
+    networks:
+      - app
+      - data
     image: ollama/ollama:latest
     restart: unless-stopped
     ports:
-      - "11435:11434"
+      - "127.0.0.1:11435:11434"
     volumes:
       - ollama_data:/root/.ollama
     environment:
@@ -121,6 +161,9 @@ services:
       start_period: 30s
 
   ollama-init:
+    networks:
+      - app
+      - data
     image: ollama/ollama:latest
     restart: "no"
     entrypoint: ["sh", "-c"]
@@ -140,6 +183,9 @@ services:
         condition: service_healthy
 
   kafka-consumer:
+    networks:
+      - app
+      - data
     build: ./backend
     command: python -m backend.kafka.consumer
     environment:
@@ -163,7 +209,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
       - DB_POOL_MIN=${DB_POOL_MIN:-2}
       - DB_POOL_MAX=${DB_POOL_MAX:-10}
-      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-}
       - GIT_COMMIT_SHA=${GIT_COMMIT_SHA:-}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
@@ -186,16 +232,22 @@ services:
         condition: service_healthy
       ollama-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
       otel-collector:
         condition: service_started
     restart: unless-stopped
-    volumes:
-      - ./backend:/app/backend
 
   backend:
+    networks:
+      - frontend
+      - app
+      - data
     build: ./backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - POSTGRES_HOST=${POSTGRES_HOST:-postgres}
       - POSTGRES_PORT=5432
@@ -216,7 +268,7 @@ services:
       - ADMIN_BOOTSTRAP_PASSWORD=${ADMIN_BOOTSTRAP_PASSWORD:-}
       # Set true only when running behind a trusted proxy that overwrites XFF.
       - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-false}
-      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-}
       - GIT_COMMIT_SHA=${GIT_COMMIT_SHA:-}
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
@@ -261,6 +313,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
       otel-collector:
         condition: service_started
     healthcheck:
@@ -271,16 +327,18 @@ services:
       start_period: 20s
     restart: unless-stopped
     volumes:
-      - ./backend:/app/backend
       - ./data:/app/data
 
   mcp-server:
+    networks:
+      - app
+      - data
     build: ./backend
     command: python -m backend.src.mcp.server --transport http
     ports:
       # Host port 8001 is taken by chromadb (8001:8000); the server stays on
       # container port 8001, so internal MCP_SERVER_URL=http://mcp-server:8001/mcp is unchanged.
-      - "8002:8001"
+      - "127.0.0.1:8002:8001"
     environment:
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
@@ -300,14 +358,20 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set (see .env.example)}
       - OTEL_SERVICE_NAME=atm-mcp
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
-      - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
+      # INF-29: token is required for the network transport (fail fast in
+      # compose); the server also fails closed when LAAD_ENV=production.
+      - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:?MCP_AUTH_TOKEN must be set for mcp-server (openssl rand -hex 32)}
       # OpenLLMetry emits gen_ai.task.input/output with full prompts/tool
       # outputs by default — plan §7 forbids bodies in spans (ADR-0002 paths,
       # honest attributes only).
       - TRACELOOP_TRACE_CONTENT=false
     depends_on:
       chromadb:
-        condition: service_started
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
       ollama:
         condition: service_healthy
       otel-collector:
@@ -319,10 +383,11 @@ services:
       retries: 5
       start_period: 20s
     restart: unless-stopped
-    volumes:
-      - ./backend:/app/backend
 
   generator:
+    networks:
+      - app
+      - data
     build: ./backend
     command: python -m backend.generator.continuous_generator
     environment:
@@ -354,15 +419,15 @@ services:
       otel-collector:
         condition: service_started
     restart: unless-stopped
-    volumes:
-      - ./backend:/app/backend
 
   mlflow:
+    networks:
+      - app
     build: ./mlflow
     profiles:
       - ml
     ports:
-      - "5001:5000"
+      - "127.0.0.1:5001:5000"
     command: >
       mlflow server
       --backend-store-uri ${MLFLOW_BACKEND_STORE_URI:-sqlite:////mlflow/artifacts/mlflow.db}
@@ -381,15 +446,20 @@ services:
     restart: unless-stopped
 
   frontend:
+    networks:
+      - frontend
     build: ./frontend
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:8080"
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
 
   postgres_test:
+    networks:
+      - app
+      - data
     image: postgres:16-alpine
     profiles:
       - test
@@ -398,18 +468,26 @@ services:
       POSTGRES_USER: ${TEST_POSTGRES_USER:-atm_user}
       POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:-your_password_here}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TEST_POSTGRES_USER:-atm_user} -d ${TEST_POSTGRES_DB:-atm_platform_test}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     volumes:
       - postgres_test_data:/var/lib/postgresql/data
       - ./backend/src/database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
 
   pytest:
+    networks:
+      - app
+      - data
     build: ./backend
     profiles:
       - test
     command: >
-      sh -c "sleep 3 &&
-      python -c 'from backend.src.database.init_db import init_db; init_db(force=True)' &&
+      sh -c "python -c 'from backend.src.database.init_db import init_db; init_db(force=True)' &&
       python -m pytest backend/tests/ -v
       --tb=short
       --ignore=backend/tests/stress
@@ -425,7 +503,7 @@ services:
       - POSTGRES_DB=${TEST_POSTGRES_DB:-atm_platform_test}
       - POSTGRES_USER=${TEST_POSTGRES_USER:-atm_user}
       - POSTGRES_PASSWORD=${TEST_POSTGRES_PASSWORD:-your_password_here}
-      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-}
       - ML_HEURISTICS_ENABLED=true
       - ML_RULES_DETECTION_ENABLED=true
       - REDIS_HOST=redis
@@ -471,11 +549,11 @@ services:
       - RAG_JUDGE_MODEL=${RAG_JUDGE_MODEL:-Qwen/Qwen3-30B-A3B-Instruct-2507}
     depends_on:
       postgres_test:
-        condition: service_started
+        condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       chromadb:
-        condition: service_started
+        condition: service_healthy
       ollama:
         condition: service_healthy
       ollama-init:
@@ -487,6 +565,8 @@ services:
       - ./backend/custom_synthetic_data_sources:/app/backend/custom_synthetic_data_sources
 
   frontend-test:
+    networks:
+      - app
     image: node:22-alpine
     profiles:
       - test
@@ -497,6 +577,9 @@ services:
       - ./frontend:/src
 
   playwright:
+    networks:
+      - frontend
+      - app
     image: mcr.microsoft.com/playwright:v1.52.0-jammy
     profiles:
       - test
@@ -516,7 +599,17 @@ services:
       - ./frontend/playwright.config.js:/workspace/playwright.config.js
       - ./frontend/e2e:/workspace/e2e
     environment:
-      BASE_URL: http://frontend:80
+      BASE_URL: http://frontend:8080
+
+# INF-41: segmented networks. `data` is internal-only (no outbound, no host
+# port publishing reaches it except via the explicit localhost binds on the
+# datastores themselves); `frontend` only joins frontend+backend;
+# `app` carries service-to-service traffic.
+networks:
+  frontend:
+  app:
+  data:
+    internal: true
 
 volumes:
   postgres_data:

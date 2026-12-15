@@ -183,6 +183,74 @@ class BaseParser(ABC):
                 pass
 
 
+def _flush_with_row_fallback(parser, sql, params, error_label, default_source):
+    """Write buffered params as one batch; on failure fall back per-row.
+
+    Delivered rows are removed from ``parser._buffer``; rows that still
+    fail are retained in the buffer (audit KAF-38) and reported to
+    ingestion_errors, so a single bad row neither loses the whole batch
+    nor is silently discarded. If no connection can be obtained at all,
+    every row is retained.
+    """
+    from backend.src.database.connection import get_conn, release_conn
+    from backend.src.ingestion.write_helper import write_batch
+
+    rows = list(parser._buffer)
+    conn = None
+    try:
+        conn = get_conn()
+        try:
+            write_batch(conn, sql, params)
+            parser._buffer.clear()
+            return
+        except Exception:
+            logger.exception(
+                "Batch flush failed (%s); falling back to row-by-row inserts",
+                error_label,
+            )
+        failed_rows = []
+        failed_params = []
+        for row, param in zip(rows, params):
+            try:
+                write_batch(conn, sql, [param])
+            except Exception:
+                logger.exception(
+                    "Row-by-row flush failed for one row (%s)", error_label
+                )
+                failed_rows.append(row)
+                failed_params.append(param)
+        for row in failed_rows:
+            try:
+                parser.insert_ingestion_error(
+                    error_label, str(row), source=row.get("source", default_source)
+                )
+            except Exception:
+                logger.exception("Failed to write ingestion error during flush failure")
+        parser._buffer[:] = failed_rows
+    except Exception:
+        logger.exception(
+            "Failed to flush %s buffer; retaining %d rows", error_label, len(rows)
+        )
+        for row in rows:
+            try:
+                parser.insert_ingestion_error(
+                    error_label, str(row), source=row.get("source", default_source)
+                )
+            except Exception:
+                logger.exception("Failed to write ingestion error during flush failure")
+        # Buffer retained unchanged for a later retry.
+    finally:
+        if conn is not None:
+            try:
+                parser._flush_ref_buffer(conn)
+            except Exception:
+                logger.exception("Failed to flush ATM reference buffer")
+            try:
+                release_conn(conn)
+            except Exception:
+                pass
+
+
 class EventDataParser(BaseParser):
     """Parser base for inserting into the `events` table.
 
@@ -194,50 +262,25 @@ class EventDataParser(BaseParser):
     def flush(self) -> None:
         if not self._buffer:
             return
-        try:
-            from backend.src.database.connection import get_conn, release_conn
-            from backend.src.ingestion.write_helper import write_batch
-
-            conn = get_conn()
-            sql = (
-                "INSERT INTO events (timestamp, source, atm_id, correlation_id, transaction_id,"
-                " event_type, severity, message, payload) VALUES %s"
+        sql = (
+            "INSERT INTO events (timestamp, source, atm_id, correlation_id, transaction_id,"
+            " event_type, severity, message, payload) VALUES %s"
+        )
+        params = [
+            (
+                row.get("timestamp"),
+                row.get("source"),
+                row.get("atm_id"),
+                row.get("correlation_id"),
+                row.get("transaction_id"),
+                row.get("event_type"),
+                row.get("severity"),
+                row.get("message"),
+                row.get("payload"),
             )
-            params = [
-                (
-                    row.get("timestamp"),
-                    row.get("source"),
-                    row.get("atm_id"),
-                    row.get("correlation_id"),
-                    row.get("transaction_id"),
-                    row.get("event_type"),
-                    row.get("severity"),
-                    row.get("message"),
-                    row.get("payload"),
-                )
-                for row in self._buffer
-            ]
-            write_batch(conn, sql, params)
-        except Exception:
-            logger.exception("Failed to flush EventDataParser buffer")
-            # On failure, write ingestion_errors for visibility
-            for row in self._buffer:
-                try:
-                    self.insert_ingestion_error(
-                        "flush_failed", str(row), source=row.get("source", "ATM_APP")
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to write ingestion error during flush failure"
-                    )
-        finally:
-            if "conn" in locals() and conn:
-                self._flush_ref_buffer(conn)
-                try:
-                    release_conn(conn)
-                except Exception:
-                    pass
-            self._buffer.clear()
+            for row in self._buffer
+        ]
+        _flush_with_row_fallback(self, sql, params, "flush_failed", "ATM_APP")
 
 
 class MetricDataParser(BaseParser):
@@ -250,45 +293,19 @@ class MetricDataParser(BaseParser):
     def flush(self) -> None:
         if not self._buffer:
             return
-        try:
-            from backend.src.database.connection import get_conn, release_conn
-            from backend.src.ingestion.write_helper import write_batch
-
-            conn = get_conn()
-            sql = (
-                "INSERT INTO metrics (timestamp, source, entity_id, metric_name, metric_value, payload)"
-                " VALUES %s"
+        sql = (
+            "INSERT INTO metrics (timestamp, source, entity_id, metric_name, metric_value, payload)"
+            " VALUES %s"
+        )
+        params = [
+            (
+                row.get("timestamp"),
+                row.get("source"),
+                row.get("entity_id"),
+                row.get("metric_name"),
+                row.get("metric_value"),
+                row.get("payload"),
             )
-            params = [
-                (
-                    row.get("timestamp"),
-                    row.get("source"),
-                    row.get("entity_id"),
-                    row.get("metric_name"),
-                    row.get("metric_value"),
-                    row.get("payload"),
-                )
-                for row in self._buffer
-            ]
-            write_batch(conn, sql, params)
-        except Exception:
-            logger.exception("Failed to flush MetricDataParser buffer")
-            for row in self._buffer:
-                try:
-                    self.insert_ingestion_error(
-                        "metrics_flush_failed",
-                        str(row),
-                        source=row.get("source", "METRIC"),
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to write ingestion error during metrics flush failure"
-                    )
-        finally:
-            if "conn" in locals() and conn:
-                self._flush_ref_buffer(conn)
-                try:
-                    release_conn(conn)
-                except Exception:
-                    pass
-            self._buffer.clear()
+            for row in self._buffer
+        ]
+        _flush_with_row_fallback(self, sql, params, "metrics_flush_failed", "METRIC")

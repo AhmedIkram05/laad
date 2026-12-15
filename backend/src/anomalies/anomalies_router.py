@@ -435,13 +435,16 @@ def listAnomalies(
     total = countRow[0] if countRow else 0
 
     # Build ORDER BY clause based on sort_by parameter
-    # Score calculation: operation gravity (A1=7..A7=1, UNKNOWN=0) + severity (CRITICAL=3..) + age bonus
+    # Score calculation: operation gravity (A1=7..A7=1, UNKNOWN=0) + severity (CRITICAL=5..LOW=1, aligned with the grouped/sort_by=severity CASEs above) + age bonus
+    # Canonical severity order (API-44, matching the grouped queries above):
+    # CRITICAL > MAJOR > HIGH > MEDIUM > LOW > WARNING/other.
     if sort_by == "detected_at":
         order_clause = "detected_at DESC"
     elif sort_by == "severity":
         order_clause = """CASE UPPER(severity)
-            WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
-            WHEN 'MAJOR' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
+            WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+            WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+            WHEN 'LOW' THEN 1 ELSE 0
         END DESC, detected_at DESC"""
     else:  # sort_by == "score" (default)
         # Score = operation_gravity + severity_rank + age_score
@@ -453,8 +456,9 @@ def listAnomalies(
                 WHEN 'A7' THEN 1 ELSE 0
             END +
             CASE UPPER(severity)
-                WHEN 'CRITICAL' THEN 3 WHEN 'HIGH' THEN 2
-                WHEN 'MAJOR' THEN 1 ELSE 0
+                WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                WHEN 'LOW' THEN 1 ELSE 0
             END +
             CASE
                 WHEN detected_at < NOW() - INTERVAL '48 hours' THEN 3
@@ -593,10 +597,11 @@ def setFeedback(
 ):
     """Record feedback (LIKE=confirm, DISLIKE=false positive) on an anomaly.
 
-    DISLIKE marks the anomaly as a false positive. Each user's feedback is
-    recorded once (UNIQUE(user_id, anomaly_id, feedback_type) in
-    anomaly_feedback); the false_positive_count is only incremented the first
-    time a given user DISLIKEs the same anomaly.
+    Each user holds at most one current rating per anomaly: submitting
+    the opposite rating deletes the prior row (API-31). The stored
+    ``feedback_rating``/``false_positive_count`` are then recomputed from
+    the per-user ``anomaly_feedback`` rows — LIKE only when LIKEs are at
+    least DISLIKEs, otherwise DISLIKE — instead of last-writer-wins.
     """
     rating = body.rating.upper()
     if rating not in ("LIKE", "DISLIKE"):
@@ -617,6 +622,14 @@ def setFeedback(
         raise HTTPException(status_code=403, detail="Authenticated user not found")
 
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        # One current rating per user: drop the opposite-type row first.
+        cur.execute(
+            """
+            DELETE FROM anomaly_feedback
+            WHERE user_id = %s AND anomaly_id = %s AND feedback_type <> %s
+            """,
+            (user_row["id"], anomalyId, rating),
+        )
         cur.execute(
             """
             INSERT INTO anomaly_feedback (user_id, anomaly_id, feedback_type)
@@ -626,16 +639,30 @@ def setFeedback(
             (user_row["id"], anomalyId, rating),
         )
         new_feedback = cur.rowcount == 1
-        fp_inc = 1 if (rating == "DISLIKE" and new_feedback) else 0
+        # Recompute the stored aggregates from per-user rows (API-31).
+        cur.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE feedback_type = 'LIKE') AS likes,
+                COUNT(*) FILTER (WHERE feedback_type = 'DISLIKE') AS dislikes
+            FROM anomaly_feedback
+            WHERE anomaly_id = %s
+            """,
+            (anomalyId,),
+        )
+        agg = cur.fetchone()
+        likes = agg["likes"] or 0
+        fp_count = agg["dislikes"] or 0
+        stored_rating = "LIKE" if likes >= fp_count and likes > 0 else "DISLIKE"
         cur.execute(
             """
             UPDATE anomalies
             SET feedback_rating = %s,
-                false_positive_count = COALESCE(false_positive_count, 0) + %s
+                false_positive_count = %s
             WHERE id = %s
             RETURNING false_positive_count
             """,
-            (rating, fp_inc, anomalyId),
+            (stored_rating, fp_count, anomalyId),
         )
         fp_count = cur.fetchone()["false_positive_count"]
     conn.commit()

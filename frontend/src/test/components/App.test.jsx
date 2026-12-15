@@ -27,24 +27,31 @@ describe("App", () => {
   });
 
   it("redirects root to /dashboard", async () => {
-    // Verify the dashboard page renders (App routes / to /dashboard)
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ entities: [] }),
+    // Render the real <App /> router at "/" (FE-35): the / -> /dashboard
+    // Navigate and the ProtectedRoute gate must carry the user to the
+    // dashboard heading, not just render Dashboard directly.
+    global.fetch = vi.fn().mockImplementation((url) => {
+      if (String(url).includes("/auth/me")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ username: "admin", role: "admin" }),
+        });
+      }
+      if (String(url).includes("/api/anomalies")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) });
+      }
+      if (String(url).includes("/api/analytics/entities")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ entities: [] }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
     });
 
-    const { default: Dashboard } = await import("../../pages/Dashboard");
-    render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
-        <SearchProvider>
-          <Dashboard />
-        </SearchProvider>
-      </MemoryRouter>
-    );
+    const { default: App } = await import("../../App");
+    window.history.pushState({}, "", "/");
+    render(<App />);
 
-    await vi.waitFor(() => {
-      expect(screen.getByText("Anomalies Detected")).toBeDefined();
-    }, { timeout: 3000 });
+    await screen.findByText("Anomalies Detected", {}, { timeout: 5000 });
+    expect(window.location.pathname).toBe("/dashboard");
   });
 
   it("renders dashboard for authenticated users", async () => {

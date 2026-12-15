@@ -150,3 +150,72 @@ class TestRunWipe:
         assert "deleted" in result
         for t_config in TABLE_CONFIG:
             assert t_config[0] in result["deleted"]
+
+    def test_run_wipe_ignores_retention_extra_condition(self):
+        """API-29: wipe deletes active anomalies too — no is_active
+        predicate may be passed for any table."""
+        mock_conn = MagicMock()
+        cursor = MagicMock()
+        cursor.fetchone.return_value = (True,)  # advisory lock acquired
+        mock_conn.cursor.return_value = cursor
+        mock_conn.cursor.return_value.__enter__.return_value = cursor
+
+        with (
+            patch("backend.src.admin.cleanup.get_conn", return_value=mock_conn),
+            patch("backend.src.admin.cleanup.release_conn"),
+            patch(
+                "backend.src.admin.cleanup.batched_delete_all", return_value=0
+            ) as delete_all,
+        ):
+            run_wipe()
+
+        assert delete_all.call_count == len(TABLE_CONFIG)
+        for call in delete_all.call_args_list:
+            assert call.args[2] == ""
+
+    def test_run_wipe_raises_when_lock_held(self):
+        """API-35: a second wipe/cleanup while one runs is refused."""
+        from backend.src.admin.cleanup import CleanupInProgress
+
+        mock_conn = MagicMock()
+        cursor = MagicMock()
+        cursor.fetchone.return_value = (False,)  # pg_try_advisory_lock lost
+        mock_conn.cursor.return_value = cursor
+        mock_conn.cursor.return_value.__enter__.return_value = cursor
+
+        with (
+            patch("backend.src.admin.cleanup.get_conn", return_value=mock_conn),
+            patch("backend.src.admin.cleanup.release_conn"),
+        ):
+            with pytest.raises(CleanupInProgress):
+                run_wipe()
+
+
+class TestAdminCleanupEndpoints:
+    def test_wipe_conflict_returns_409(self):
+        from fastapi import HTTPException
+
+        from backend.src.admin import admin_router
+        from backend.src.admin.cleanup import CleanupInProgress
+
+        with patch.object(
+            admin_router,
+            "run_wipe",
+            side_effect=CleanupInProgress("A cleanup or wipe is already running"),
+        ):
+            with pytest.raises(HTTPException) as exc_info:
+                admin_router.trigger_wipe()
+        assert exc_info.value.status_code == 409
+
+    def test_clear_ingestion_errors_uses_batched_delete(self):
+        """API-47: chunked batched delete instead of one DELETE statement."""
+        from backend.src.admin import admin_router
+
+        conn = MagicMock()
+        with patch.object(
+            admin_router, "batched_delete_all", return_value=7
+        ) as delete_all:
+            result = admin_router.clear_ingestion_errors(conn=conn)
+
+        assert result == {"deleted": 7}
+        delete_all.assert_called_once_with(conn, "ingestion_errors")

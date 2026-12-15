@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 from io import StringIO
 from typing import Optional, Dict, Any
+import math
 from .base_parser import MetricDataParser
 from ..utils import parse_to_utc_iso
 
@@ -50,6 +51,14 @@ class WindowsOSParser(MetricDataParser):
         if len(row) < len(WINDOWS_HEADERS):
             raise ValueError("incomplete row")
 
+        # Reject extra non-empty fields (audit KAF-28): an unquoted comma
+        # shifts every later column. The committed samples carry one
+        # trailing empty "_anomaly" field, which is tolerated and dropped.
+        if len(row) > len(WINDOWS_HEADERS):
+            if any(field.strip() for field in row[len(WINDOWS_HEADERS) :]):
+                raise ValueError("too many fields")
+            row = row[: len(WINDOWS_HEADERS)]
+
         data = dict(zip(WINDOWS_HEADERS, row))
 
         ts = parse_to_utc_iso(data.get("timestamp"))
@@ -60,6 +69,8 @@ class WindowsOSParser(MetricDataParser):
             metric_value = float(data.get("cpu_usage_percent"))
         except Exception:
             raise ValueError("invalid metric_value")
+        if not math.isfinite(metric_value):
+            raise ValueError("non-finite metric_value")
 
         entity = data.get("atm_id")
 

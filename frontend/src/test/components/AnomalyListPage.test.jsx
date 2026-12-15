@@ -109,7 +109,6 @@ describe("AnomalyListPage", () => {
     await renderList();
 
     await waitFor(() => {
-      const loginText = screen.queryByText(/sign in/i);
       // Should handle error gracefully without crashing
       expect(document.querySelector(".animate-pulse") || document.querySelector(".text-muted-foreground")).toBeDefined();
     }, { timeout: 3000 });

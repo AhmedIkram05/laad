@@ -305,6 +305,7 @@ def get_error_context(
     correlation_id: str | None = None,
     transaction_id: str | None = None,
     limit: int = 100,
+    atm_id: str | None = None,
 ) -> dict:
     """Return all events sharing a correlation or transaction id.
 
@@ -315,21 +316,37 @@ def get_error_context(
         correlation_id: Trace this correlation id.
         transaction_id: Trace this transaction id.
         limit: Max rows (1-500, default 100).
+        atm_id: Optional ATM scope filter (RAG-55).
 
     Returns:
         {"rows": [event rows newest first], "count": N}
     """
     if not (correlation_id or transaction_id) or (correlation_id and transaction_id):
         return {"error": "exactly one of correlation_id or transaction_id required"}
+    # RAG-55: match only the supplied column (the old OR matched both,
+    # pulling unrelated events), optionally ATM-scoped, messages truncated.
+    if correlation_id:
+        column, key = "correlation_id", correlation_id
+    else:
+        column, key = "transaction_id", transaction_id
     sql = (
         "SELECT id, timestamp, source, atm_id, event_type, severity, message FROM events "
-        "WHERE correlation_id = %s OR transaction_id = %s "
-        "ORDER BY timestamp DESC LIMIT %s"
+        f"WHERE {column} = %s "
     )
-    key = correlation_id or transaction_id
+    params: list = [key]
+    if atm_id:
+        sql += "AND atm_id = %s "
+        params.append(atm_id)
+    sql += "ORDER BY timestamp DESC LIMIT %s"
+    params.append(max(1, min(limit, 500)))
     with get_cursor() as cur:
-        cur.execute(sql, (key, key, max(1, min(limit, 500))))
-        rows = _rows(cur)
+        cur.execute(sql, params)
+        rows = []
+        for r in cur.fetchall():
+            row = _json_safe(dict(r))
+            if row.get("message") and len(row["message"]) > 500:
+                row["message"] = row["message"][:500] + "..."
+            rows.append(row)
     return {"rows": rows, "count": len(rows)}
 
 

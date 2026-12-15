@@ -279,7 +279,8 @@ class TestEventFlush:
         ):
             p.flush()
             mock_err.assert_called()
-            assert p._buffer == []
+            # Failed rows are retained for retry, not silently cleared.
+            assert p._buffer == [{"timestamp": "t", "source": "ATM_APP"}]
 
     def test_failure_inner_insert_raises_is_swallowed(self):
         p = _EventParser()
@@ -294,7 +295,7 @@ class TestEventFlush:
             ),
         ):
             p.flush()  # must not raise
-            assert p._buffer == []
+            assert p._buffer == [{"timestamp": "t", "source": "ATM_APP"}]
 
     def test_release_failure_swallowed(self):
         p = _EventParser()
@@ -355,7 +356,7 @@ class TestMetricFlush:
         ):
             p.flush()
             mock_err.assert_called()
-            assert p._buffer == []
+            assert p._buffer == [{"timestamp": "t", "source": "METRIC"}]
 
     def test_failure_inner_insert_raises_swallowed(self):
         p = _MetricParser()
@@ -368,7 +369,7 @@ class TestMetricFlush:
             patch.object(p, "insert_ingestion_error", side_effect=RuntimeError("x")),
         ):
             p.flush()
-            assert p._buffer == []
+            assert p._buffer == [{"timestamp": "t"}]
 
     def test_release_failure_swallowed(self):
         p = _MetricParser()
@@ -401,4 +402,4 @@ class TestMetricFlush:
                 "source",
                 mock_err.call_args[0][2] if len(mock_err.call_args[0]) > 2 else None,
             ) in (None, "METRIC")
-            assert p._buffer == []
+            assert p._buffer == [{"timestamp": "t"}]

@@ -1,11 +1,16 @@
 # Checkov IaC compliance configuration for LAAD
 #
 # Suppresses all known/accepted dev-environment baseline failures.
+# INF-20: the root environment default is "dev"; a production deploy must
+# delete the dev-only suppressions below and fix the findings instead.
+# INF-21/07/34: RDS deletion protection/PI, ALB logs/deletion protection and
+# CloudFront logging are now implemented, so their check IDs were removed
+# from this list and must stay green.
 # Any NEW check ID not in this list is a regression — the CI pipeline's
 # pytest test (test_checkov_compliance.py) enforces this.
 #
 # Inline # checkov:skip= comments exist in module files for documentation
-# but are NOT honoured by checkov 3.3.0 (confirmed via test). This config
+# but are NOT honoured by checkov 3.4.15 (confirmed via test). This config
 # file is the actual suppression mechanism.
 
 skip-path:
@@ -20,23 +25,34 @@ skip-check:
   - CKV_AWS_51
   - CKV_AWS_136
 
-  # ── ECS: CloudWatch log groups, ALB, task definitions (dev) ──
+  # ── ECS: CloudWatch log groups, ALB listener, task definitions (dev) ──
+  # (ALB access logs + deletion protection are implemented, INF-07: CKV_AWS_91,
+  # CKV_AWS_131 and CKV_AWS_150 deliberately NOT suppressed. CKV2_AWS_20 IS
+  # suppressed below: the HTTP->HTTPS redirect is a cert-gated dynamic block
+  # checkov's graph cannot resolve statically.)
   - CKV_AWS_2
-  - CKV_AWS_91
-  - CKV_AWS_131
-  - CKV_AWS_150
   - CKV_AWS_158
   - CKV_AWS_336
   - CKV_AWS_338
   - CKV_AWS_378
-  - CKV2_AWS_20
   - CKV2_AWS_28
   - CKV_AWS_103
+  # No ALB WAF by default (alb_waf_web_acl_arn is operator-gated, INF-07);
+  # the CloudFront WAF carries the Log4j managed rule (CKV2_AWS_76).
+  - CKV2_AWS_76
+  # ALB HTTP->HTTPS redirect is a cert-gated dynamic block checkov's graph
+  # cannot resolve statically (see aws_lb_listener.main in modules/ecs).
+  - CKV2_AWS_20
+  # Chroma EFS is encrypted at rest with the AWS-managed key; a CMK is not
+  # required for the dev stack (CKV_AWS_184).
+  - CKV_AWS_184
 
   # ── Frontend: CloudFront / S3 (dev, behind OAC) ──
-  - CKV_AWS_68
-  - CKV_AWS_86
+  # CKV_AWS_174: Cloudfront default certificate in use until a custom domain
+  # + ACM cert is provisioned (INF-07 operator step); TLSv1.2_2021 minimum
+  # protocol is enforced on the distribution.
   - CKV_AWS_174
+  - CKV_AWS_68
   - CKV_AWS_310
   - CKV_AWS_374
   - CKV2_AWS_32
@@ -65,15 +81,19 @@ skip-check:
   # ── Monitoring: SNS (dev budget alerts, no encryption needed) ──
   - CKV_AWS_26
 
-  # ── RDS: dev t4g.micro, no deletion protection / multi-AZ / perf insights ──
-  - CKV_AWS_16
+  # ── RDS: dev t4g.micro (INF-21: deletion protection=true, 7-day backups,
+  # Performance Insights + Enhanced Monitoring on; only Multi-AZ remains a
+  # documented cost decision) ──
   - CKV_AWS_118
-  - CKV_AWS_129
+  # Multi-AZ is a documented cost decision (var.multi_az, default false);
+  # CKV_AWS_157 stays suppressed only until that var is flipped true.
   - CKV_AWS_157
+  # Performance Insights is enabled but encrypted with the AWS-managed key,
+  # not a CMK, for dev (CKV_AWS_354).
+  - CKV_AWS_354
+  - CKV_AWS_129
   - CKV_AWS_161
   - CKV_AWS_353
-  - CKV2_AWS_60
-  - CKV2_AWS_69
 
   # ── SageMaker: dev endpoint, no KMS ──
   - CKV_AWS_98

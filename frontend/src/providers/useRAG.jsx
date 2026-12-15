@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { RAGContext } from "./RAGProvider";
+import { RAGContext } from "./RAGContext";
 
 export function useRAG() {
   const ctx = useContext(RAGContext);

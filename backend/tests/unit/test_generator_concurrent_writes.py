@@ -1,7 +1,10 @@
-"""Concurrency tests for generator writes (Kafka producer-based).
+"""Interface smoke tests for generator writes (audit KAF-48).
 
-Simulates multiple emitters running concurrently, verifying that the
-producer interface handles concurrent calls gracefully.
+NOT real-broker concurrency/backpressure tests: a MagicMock producer
+stands in for ATMProducer, so this only checks that emit_tick tolerates
+concurrent calls against the producer interface (flush once per tick).
+Real-broker ATMProducer thread-safety/backpressure coverage does not
+exist yet (no broker-backed suite).
 """
 
 from __future__ import annotations
@@ -31,3 +34,6 @@ def test_concurrent_writes():
         th.join()
 
     assert mock.flush.call_count == 5
+    # Every tick produced at least one message through the interface.
+    produced = mock.send_event.call_count + mock.send_metric.call_count
+    assert produced >= 5

@@ -12,6 +12,32 @@ logger = logging.getLogger(__name__)
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
+def _env_int(name: str, default: int) -> int:
+    """Parse one int env var; a bad value falls back for that var only."""
+    try:
+        return int(os.getenv(name, str(default)))
+    except (ValueError, TypeError):
+        logger.warning("Invalid %s, defaulting to %s", name, default)
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    """Parse one float env var; bad/non-finite falls back for that var only."""
+    try:
+        value = float(os.getenv(name, str(default)))
+    except (ValueError, TypeError):
+        logger.warning("Invalid %s, defaulting to %s", name, default)
+        return default
+    if not math.isfinite(value):
+        logger.warning("Invalid %s, defaulting to %s", name, default)
+        return default
+    return value
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    return os.getenv(name, "true" if default else "false").lower() == "true"
+
+
 class RAGConfig:
     """Configuration for RAG diagnostic assistant."""
 
@@ -38,100 +64,46 @@ class RAGConfig:
             self.llm_request_budget_s = 120.0
 
         self.chroma_host: str = os.getenv("CHROMA_HOST", "localhost")
-        try:
-            self.chroma_port: int = int(os.getenv("CHROMA_PORT", "8001"))
-        except (ValueError, TypeError):
-            logger.warning("Invalid CHROMA_PORT, defaulting to 8001")
-            self.chroma_port = 8001
+        self.chroma_port: int = _env_int("CHROMA_PORT", 8001)
         self.chroma_collection: str = os.getenv("CHROMA_COLLECTION", "atm_logs")
 
-        try:
-            self.retrieval_top_k: int = int(os.getenv("RAG_TOP_K", "10"))
-            self.self_consistency_samples: int = int(os.getenv("RAG_SAMPLES", "3"))
-            self.temperature: float = float(os.getenv("RAG_TEMPERATURE", "0.6"))
-            self.confidence_high_threshold: float = float(os.getenv("CONF_HIGH", "0.8"))
-            self.confidence_medium_threshold: float = float(
-                os.getenv("CONF_MEDIUM", "0.5")
-            )
-            self.chunk_truncate_length: int = int(
-                os.getenv("RAG_CHUNK_TRUNCATE", "800")
-            )
-            self.error_only: bool = (
-                os.getenv("RAG_ERROR_ONLY", "true").lower() == "true"
-            )
-            self.anomaly_types: list[str] = [
-                t.strip()
-                for t in os.getenv(
-                    "RAG_ANOMALY_TYPES", "A1,A2,A3,A4,A5,A6,A7,UNKNOWN,NORMAL"
-                ).split(",")
-                if t.strip()
-            ]
-            self.most_recent_first: bool = (
-                os.getenv("RAG_MOST_RECENT_FIRST", "true").lower() == "true"
-            )
-
-            self.reflexion_enabled: bool = (
-                os.getenv("RAG_REFLEXION", "true").lower() == "true"
-            )
-            self.citation_grounding_enabled: bool = (
-                os.getenv("RAG_CITATION_GROUNDING", "true").lower() == "true"
-            )
-            self.self_consistency_enabled: bool = (
-                os.getenv("RAG_SELF_CONSISTENCY", "true").lower() == "true"
-            )
-            self.cross_encoder_enabled: bool = (
-                os.getenv("RAG_CROSS_ENCODER", "true").lower() == "true"
-            )
-            self.cross_encoder_model: str = os.getenv(
-                "RAG_CROSS_ENCODER_MODEL", "cross-encoder/ms-marco-MiniLM-L-2-v2"
-            )
-            self.agent_max_rounds: int = int(os.getenv("AGENT_MAX_ROUNDS", "2"))
-            self.agent_max_retries: int = int(os.getenv("AGENT_MAX_RETRIES", "1"))
-            self.agent_grounding_retry_threshold: float = float(
-                os.getenv("AGENT_GROUNDING_RETRY_THRESHOLD", "0.6")
-            )
-            self.agent_max_llm_calls: int = int(os.getenv("AGENT_MAX_LLM_CALLS", "24"))
-            self.hybrid_top_k: int = int(os.getenv("RAG_HYBRID_TOP_K", "5"))
-            self.champion: str = os.getenv("RAG_CHAMPION", "agentic").lower()
-            self.champion_fallback: bool = (
-                os.getenv("RAG_CHAMPION_FALLBACK", "true").lower() == "true"
-            )
-            # 0 disables the client-side global rate limiter (eval runs).
-            self.rate_limit_per_min: int = int(os.getenv("RAG_RATE_LIMIT", "20"))
-        except (ValueError, TypeError):
-            logger.warning("Invalid numeric config value, using defaults")
-            self.retrieval_top_k = 10
-            self.self_consistency_samples = 1
-            self.temperature = 0.6
-            self.confidence_high_threshold = 0.8
-            self.confidence_medium_threshold = 0.5
-            self.chunk_truncate_length = 800
-            self.error_only = True
-            self.anomaly_types = [
-                "A1",
-                "A2",
-                "A3",
-                "A4",
-                "A5",
-                "A6",
-                "A7",
-                "UNKNOWN",
-                "NORMAL",
-            ]
-            self.most_recent_first = True
-            self.reflexion_enabled = True
-            self.citation_grounding_enabled = True
-            self.self_consistency_enabled = True
-            self.cross_encoder_enabled = True
-            self.cross_encoder_model = "cross-encoder/ms-marco-MiniLM-L-2-v2"
-            self.agent_max_rounds = 2
-            self.agent_max_retries = 1
-            self.agent_grounding_retry_threshold = 0.6
-            self.agent_max_llm_calls = 24
-            self.hybrid_top_k = 5
-            self.champion = "agentic"
-            self.champion_fallback = True
-            self.rate_limit_per_min = 20
+        self.retrieval_top_k: int = _env_int("RAG_TOP_K", 10)
+        # RAG-58: clamp sample count so 0/negative/huge values cannot crash
+        # ThreadPoolExecutor or fan out unbounded LLM calls.
+        self.self_consistency_samples: int = max(1, min(5, _env_int("RAG_SAMPLES", 3)))
+        self.temperature: float = _env_float("RAG_TEMPERATURE", 0.6)
+        self.confidence_high_threshold: float = _env_float("CONF_HIGH", 0.8)
+        self.confidence_medium_threshold: float = _env_float("CONF_MEDIUM", 0.5)
+        self.chunk_truncate_length: int = _env_int("RAG_CHUNK_TRUNCATE", 800)
+        self.error_only: bool = _env_bool("RAG_ERROR_ONLY", True)
+        self.anomaly_types: list[str] = [
+            t.strip()
+            for t in os.getenv(
+                "RAG_ANOMALY_TYPES", "A1,A2,A3,A4,A5,A6,A7,UNKNOWN,NORMAL"
+            ).split(",")
+            if t.strip()
+        ]
+        self.most_recent_first: bool = _env_bool("RAG_MOST_RECENT_FIRST", True)
+        self.reflexion_enabled: bool = _env_bool("RAG_REFLEXION", True)
+        self.citation_grounding_enabled: bool = _env_bool(
+            "RAG_CITATION_GROUNDING", True
+        )
+        self.self_consistency_enabled: bool = _env_bool("RAG_SELF_CONSISTENCY", True)
+        self.cross_encoder_enabled: bool = _env_bool("RAG_CROSS_ENCODER", True)
+        self.cross_encoder_model: str = os.getenv(
+            "RAG_CROSS_ENCODER_MODEL", "cross-encoder/ms-marco-MiniLM-L-2-v2"
+        )
+        self.agent_max_rounds: int = _env_int("AGENT_MAX_ROUNDS", 2)
+        self.agent_max_retries: int = _env_int("AGENT_MAX_RETRIES", 1)
+        self.agent_grounding_retry_threshold: float = _env_float(
+            "AGENT_GROUNDING_RETRY_THRESHOLD", 0.6
+        )
+        self.agent_max_llm_calls: int = _env_int("AGENT_MAX_LLM_CALLS", 24)
+        self.hybrid_top_k: int = _env_int("RAG_HYBRID_TOP_K", 5)
+        self.champion: str = os.getenv("RAG_CHAMPION", "agentic").lower()
+        self.champion_fallback: bool = _env_bool("RAG_CHAMPION_FALLBACK", True)
+        # 0 disables the client-side global rate limiter (eval runs).
+        self.rate_limit_per_min: int = _env_int("RAG_RATE_LIMIT", 20)
 
         # OpenRouter serves the Jev decision endpoint and is the chat-LLM
         # fallback when no W&B key is present. Key resolves OPENROUTER_API_KEY
@@ -147,19 +119,11 @@ class RAGConfig:
         self.decision_provider: str = os.getenv(
             "RAG_DECISION_PROVIDER", "heuristic"
         ).lower()
-        try:
-            self.jev_model: str = os.getenv("RAG_JEV_MODEL", "typesafe/jev-1.13")
-            self.jev_escalation_threshold: float = float(
-                os.getenv("RAG_JEV_ESCALATION_THRESHOLD", "0.7")
-            )
-            self.jev_timeout_seconds: float = float(
-                os.getenv("RAG_JEV_TIMEOUT_SECONDS", "15")
-            )
-        except (ValueError, TypeError):
-            logger.warning("Invalid Jev config value, using defaults")
-            self.jev_model = "typesafe/jev-1.13"
-            self.jev_escalation_threshold = 0.7
-            self.jev_timeout_seconds = 15.0
+        self.jev_model: str = os.getenv("RAG_JEV_MODEL", "typesafe/jev-1.13")
+        self.jev_escalation_threshold: float = _env_float(
+            "RAG_JEV_ESCALATION_THRESHOLD", 0.7
+        )
+        self.jev_timeout_seconds: float = _env_float("RAG_JEV_TIMEOUT_SECONDS", 15.0)
         # Optional Jev secondary citation verifier (default OFF: the
         # entity-overlap check is free and deterministic; Jev adds cost +
         # latency per query). After the try/except so a bad numeric env value

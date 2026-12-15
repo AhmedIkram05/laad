@@ -742,8 +742,7 @@ describe("AnomalyData Coverage", () => {
     });
   });
 
-  it("logs error when star toggle fails", async () => {
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("toasts an error when star toggle fails (FE-39)", async () => {
     await renderComponent();
     mockToggleStar.mockRejectedValue(new Error("API error"));
 
@@ -754,10 +753,8 @@ describe("AnomalyData Coverage", () => {
     fireEvent.click(screen.getByText("Star"));
 
     await waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalled();
+      expect(toastMock.error).toHaveBeenCalledWith("Failed to update starred status");
     });
-
-    consoleSpy.mockRestore();
   });
 
   it("does not call toggleStar when dbAnomaly is null", async () => {

@@ -338,6 +338,21 @@ def _cost_quality(scores: dict, metrics: dict) -> str:
 # --- main render -------------------------------------------------------------
 
 
+def _merge_per_query_scores(scores: dict, cached: dict) -> None:
+    """Merge _per_query RAGAS scores into cached rows by position (RAG-34).
+
+    Both lists follow golden order, so zip by index when lengths match.
+    """
+    per_query = (scores or {}).get("_per_query") or {}
+    for system in SYSTEMS:
+        rows = per_query.get(system) or []
+        cached_rows = (cached or {}).get(system) or []
+        if rows and len(rows) == len(cached_rows):
+            for row, score_row in zip(cached_rows, rows):
+                if isinstance(score_row, dict):
+                    row["score"] = score_row
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render RAG evaluation report.")
     parser.add_argument(
@@ -386,6 +401,8 @@ def main(argv: list[str] | None = None) -> int:
             "Global scores (4 RAGAS metrics x 3 systems)",
         )
     )
+
+    _merge_per_query_scores(scores, cached)
 
     # (b) per-category table
     cat_rows = []

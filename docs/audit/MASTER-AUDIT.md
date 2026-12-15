@@ -5892,46 +5892,46 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
 - [x] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
 - [x] **API-20** `Medium` — Password length is unbounded; bcrypt silently truncates at 72 bytes
-- [ ] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
-- [ ] **API-22** `Medium` — Migrations are never applied automatically
-- [ ] **API-23** `Medium` — `init_db` runs DDL and seeding concurrently in every worker
-- [ ] **API-24** `Medium` — Missing indexes for timestamp-range analytics
-- [ ] **API-25** `Medium` — Redis client singleton is not thread-safe
-- [ ] **API-26** `Medium` — `get_conn` does not retry pool creation and has no connect timeout
-- [ ] **API-27** `Medium` — A7 detail builder reads keys the detector no longer emits
-- [ ] **API-28** `Medium` — `build_detailed_table` assumes explanation JSON is an object
-- [ ] **API-29** `Medium` — `run_wipe` leaves active anomalies behind
-- [ ] **API-30** `Medium` — Anomaly markers disappear for buckets with no events/metrics
-- [ ] **API-31** `Medium` — Global `feedback_rating` is last-writer-wins; false-positive counts go stale
-- [ ] **API-32** `Medium` — Secure cookie defaults to false; production only logs a warning
-- [ ] **API-33** `Medium` — No rate limiting on expensive authenticated endpoints
-- [ ] **API-34** `Medium` — `/health/ready` is not exempt from TrustedHost validation
-- [ ] **API-35** `Medium` — Cleanup/wipe triggers can overlap with the hourly scheduler
-- [ ] **API-36** `Low` — A1 analysis keys do not match the detector state
-- [ ] **API-37** `Low` — Timeseries cutoff uses a naive datetime
-- [ ] **API-38** `Low` — Logout returns 500 on Redis errors and on tokens without `exp`
-- [ ] **API-39** `Low` — JWT decode does not require `exp` or `sub`
-- [ ] **API-40** `Low` — Counter increments are non-atomic
-- [ ] **API-41** `Low` — HyperLogLog unique-ATM tracking is dead; `unique_atms` ignores it
-- [ ] **API-42** `Low` — Large commented-out blocks and stale design notes in analysis
-- [ ] **API-43** `Low` — Repeated row-dict construction in `build_detailed_table`
-- [ ] **API-44** `Low` — Inconsistent severity ordering (HIGH vs MAJOR)
-- [ ] **API-45** `Low` — CORS/ALLOWED_HOSTS env parsing has no trim or wildcard guard
-- [ ] **API-46** `Low` — `release_conn` can leak a broken connection
-- [ ] **API-47** `Low` — `clear_ingestion_errors` deletes the whole table in one statement
-- [ ] **API-48** `Low` — Cleanup docstring claims VACUUM but the code skips it
-- [ ] **API-49** `Low` — Retention-seed test asserts only the INSERT text
-- [ ] **API-50** `Low` — No test that production seeding does not create default credentials
-- [ ] **API-51** `Low` — Resolve endpoint is tested in only one direction
-- [ ] **API-52** `Low` — All-time analytics is only tested on an empty database
-- [ ] **API-53** `Low` — Summary filter behavior is untested
-- [ ] **API-54** `Low` — Rate-limit tests never exercise proxy/forwarded IP mapping
-- [ ] **API-55** `Nit` — Redis singleton race is untested
+- [x] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
+- [x] **API-22** `Medium` — Migrations are never applied automatically
+- [x] **API-23** `Medium` — `init_db` runs DDL and seeding concurrently in every worker
+- [x] **API-24** `Medium` — Missing indexes for timestamp-range analytics
+- [x] **API-25** `Medium` — Redis client singleton is not thread-safe (already fixed: threading.Lock double-checked init, redis_client.py:34,95)
+- [x] **API-26** `Medium` — `get_conn` does not retry pool creation and has no connect timeout
+- [x] **API-27** `Medium` — A7 detail builder reads keys the detector no longer emits
+- [x] **API-28** `Medium` — `build_detailed_table` assumes explanation JSON is an object
+- [x] **API-29** `Medium` — `run_wipe` leaves active anomalies behind
+- [x] **API-30** `Medium` — Anomaly markers disappear for buckets with no events/metrics
+- [x] **API-31** `Medium` — Global `feedback_rating` is last-writer-wins; false-positive counts go stale
+- [x] **API-32** `Medium` — Secure cookie defaults to false; production only logs a warning (already fixed: _resolve_cookie_secure fail-closed in prod, auth_router.py:86-95)
+- [x] **API-33** `Medium` — No rate limiting on expensive authenticated endpoints
+- [x] **API-34** `Medium` — `/health/ready` is not exempt from TrustedHost validation
+- [x] **API-35** `Medium` — Cleanup/wipe triggers can overlap with the hourly scheduler
+- [x] **API-36** `Low` — A1 analysis keys do not match the detector state
+- [x] **API-37** `Low` — Timeseries cutoff uses a naive datetime
+- [x] **API-38** `Low` — Logout returns 500 on Redis errors and on tokens without `exp` (already fixed: logout degrades gracefully, auth_router.py:253-272,556-583)
+- [x] **API-39** `Low` — JWT decode does not require `exp` or `sub` (already fixed: decode requires exp/sub/role, auth_router.py:359-364)
+- [x] **API-40** `Low` — Counter increments are non-atomic
+- [x] **API-41** `Low` — HyperLogLog unique-ATM tracking is dead; `unique_atms` ignores it
+- [x] **API-42** `Low` — Large commented-out blocks and stale design notes in analysis
+- [x] **API-43** `Low` — Repeated row-dict construction in `build_detailed_table`
+- [x] **API-44** `Low` — Inconsistent severity ordering (HIGH vs MAJOR)
+- [x] **API-45** `Low` — CORS/ALLOWED_HOSTS env parsing has no trim or wildcard guard
+- [x] **API-46** `Low` — `release_conn` can leak a broken connection
+- [x] **API-47** `Low` — `clear_ingestion_errors` deletes the whole table in one statement
+- [x] **API-48** `Low` — Cleanup docstring claims VACUUM but the code skips it
+- [x] **API-49** `Low` — Retention-seed test asserts only the INSERT text
+- [x] **API-50** `Low` — No test that production seeding does not create default credentials
+- [x] **API-51** `Low` — Resolve endpoint is tested in only one direction
+- [x] **API-52** `Low` — All-time analytics is only tested on an empty database
+- [x] **API-53** `Low` — Summary filter behavior is untested (already covered: test_filters_threaded_into_all_summary_queries)
+- [x] **API-54** `Low` — Rate-limit tests never exercise proxy/forwarded IP mapping
+- [x] **API-55** `Nit` — Redis singleton race is untested
 
 ### RAG — RAG / MCP / LLM
 
 - [x] **RAG-01** `Critical` — Anomaly-type keyword map uses a different taxonomy than the platform
-- [ ] **RAG-02** `Critical` — MCP server exposes unauthenticated DB/vector tools with no tenant scoping
+- [x] **RAG-02** `Critical` — MCP server exposes unauthenticated DB/vector tools with no tenant scoping
 - [x] **RAG-03** `Critical` — Agent/hybrid evidence drops vector distance, so retrieval confidence is always ~1.0
 - [x] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
 - [x] **RAG-05** `High` — Prompt sanitization only affects retrieval/cache; raw query and unsanitized retrieved text reach the LLM
@@ -5949,45 +5949,45 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **RAG-17** `High` — Agent post-loop generation never passes `query_type`, so every answer uses the diagnostic prompt
 - [x] **RAG-18** `High` — Telemetry silently drops token, cost and provider accounting
 - [x] **RAG-19** `High` — `/agent` response never returns `query_id`, so clients cannot submit feedback
-- [ ] **RAG-20** `Medium` — Cross-encoder logits are mapped to distance as `1 - score`, collapsing confidence to 0/1
-- [ ] **RAG-21** `Medium` — Temporal boost is overwritten by cross-encoder reranking
-- [ ] **RAG-22** `Medium` — Error payloads without `chunks`/`rows` become empty evidence rows
-- [ ] **RAG-23** `Medium` — Citation grounding uses substring matching, so unrelated ids ground a claim
-- [ ] **RAG-24** `Medium` — Self-consistency uses the first completed sample, not a majority vote
-- [ ] **RAG-25** `Medium` — Jev throttle sleeps while holding the client-wide lock
-- [ ] **RAG-26** `Medium` — A new `httpx.Client` is created per `get_decision_provider()` call and never closed
-- [ ] **RAG-27** `Medium` — Retriever caches and singleton are not thread-safe
-- [ ] **RAG-28** `Medium` — `error_only` filter includes NORMAL/UNKNOWN anomaly tags, making it effectively a no-op
-- [ ] **RAG-29** `Medium` — MCP adapter singleton is racy and bound to the first event loop
-- [ ] **RAG-30** `Medium` — Agent/hybrid graph singletons are not lock-protected
-- [ ] **RAG-31** `Medium` — RAGAS shard merge weights each metric by total rows, not by its non-NaN count
-- [ ] **RAG-32** `Medium` — RAGAS cache signature ignores the golden set, code and system mix
-- [ ] **RAG-33** `Medium` — No-key mode makes the RAGAS gate exit 0, silently disabling CI regression checks
-- [ ] **RAG-34** `Medium` — Report's per-category RAGAS table reads a `score` key that is never populated
-- [ ] **RAG-35** `Medium` — Benchmark cost accounting and cascade simulation disagree on missing Jev data
-- [ ] **RAG-36** `Medium` — Jev decision cost is mislabelled as provider “jev” even when the LLM path paid
-- [ ] **RAG-37** `Medium` — Sync DB calls remain in async feedback/history/stats endpoints
-- [ ] **RAG-38** `Medium` — Redis rate-limit failure is unhandled and returns 500
-- [ ] **RAG-39** `Medium` — One bad numeric env var resets every numeric setting
-- [ ] **RAG-40** `Medium` — Rerank failures are swallowed with `pass`
-- [ ] **RAG-41** `Medium` — Generation/retrieval are not covered by tracing spans
-- [ ] **RAG-42** `Medium` — Tool arguments (including user queries and correlation ids) are persisted in telemetry
-- [ ] **RAG-43** `Medium` — A fallback-template answer is still critiqued, regenerated and confidence-scored
-- [ ] **RAG-44** `Medium` — `finish_reason` is ignored, so truncated generations are treated as complete
-- [ ] **RAG-45** `Medium` — Any Chroma `get_collection` error is treated as “collection missing” and a new empty collection is created
-- [ ] **RAG-46** `Medium` — Config confidence thresholds are dead; uncertainty hardcodes 0.8/0.5
-- [ ] **RAG-47** `Medium` — Jev intent routing thresholds on `.confidence`, not `.probability` (semantics unverified)
-- [ ] **RAG-48** `Medium` — Evidence fusion is unbounded across tool rounds
-- [ ] **RAG-49** `Medium` — `_CapMiddleware` may not stop the tool calls it counts; cap vs recursion limit ambiguous
-- [ ] **RAG-50** `Medium` — Guardrail/offload tests provide false confidence
-- [ ] **RAG-51** `Low` — Decision span attributes are overwritten per question
-- [ ] **RAG-52** `Low` — Decision answer probabilities are not range-validated
-- [ ] **RAG-53** `Low` — Response cache is not user/tenant scoped and reuses another user's `query_id`
-- [ ] **RAG-54** `Low` — `rag_pipeline` returns raw exception text
-- [ ] **RAG-55** `Low` — `get_error_context` matches the key against both columns and is not ATM-scoped; messages are untruncated
-- [ ] **RAG-56** `Low` — `_get_query_by_id` falls back to a global lookup for anonymous users
-- [ ] **RAG-57** `Low` — `sanitize_query` uses a fragile denylist (including a non-ASCII literal) and is inconsistently applied
-- [ ] **RAG-58** `Low` — `RAG_SAMPLES=0/negative` crashes the self-consistency executor
+- [x] **RAG-20** `Medium` — Cross-encoder logits are mapped to distance as `1 - score`, collapsing confidence to 0/1
+- [x] **RAG-21** `Medium` — Temporal boost is overwritten by cross-encoder reranking
+- [x] **RAG-22** `Medium` — Error payloads without `chunks`/`rows` become empty evidence rows
+- [x] **RAG-23** `Medium` — Citation grounding uses substring matching, so unrelated ids ground a claim
+- [x] **RAG-24** `Medium` — Self-consistency uses the first completed sample, not a majority vote
+- [x] **RAG-25** `Medium` — Jev throttle sleeps while holding the client-wide lock
+- [x] **RAG-26** `Medium` — A new `httpx.Client` is created per `get_decision_provider()` call and never closed
+- [x] **RAG-27** `Medium` — Retriever caches and singleton are not thread-safe
+- [x] **RAG-28** `Medium` — `error_only` filter includes NORMAL/UNKNOWN anomaly tags, making it effectively a no-op
+- [x] **RAG-29** `Medium` — MCP adapter singleton is racy and bound to the first event loop
+- [x] **RAG-30** `Medium` — Agent/hybrid graph singletons are not lock-protected
+- [x] **RAG-31** `Medium` — RAGAS shard merge weights each metric by total rows, not by its non-NaN count
+- [x] **RAG-32** `Medium` — RAGAS cache signature ignores the golden set, code and system mix
+- [x] **RAG-33** `Medium` — No-key mode makes the RAGAS gate exit 0, silently disabling CI regression checks
+- [x] **RAG-34** `Medium` — Report's per-category RAGAS table reads a `score` key that is never populated
+- [x] **RAG-35** `Medium` — Benchmark cost accounting and cascade simulation disagree on missing Jev data
+- [x] **RAG-36** `Medium` — Jev decision cost is mislabelled as provider “jev” even when the LLM path paid
+- [x] **RAG-37** `Medium` — Sync DB calls remain in async feedback/history/stats endpoints
+- [x] **RAG-38** `Medium` — Redis rate-limit failure is unhandled and returns 500
+- [x] **RAG-39** `Medium` — One bad numeric env var resets every numeric setting
+- [x] **RAG-40** `Medium` — Rerank failures are swallowed with `pass`
+- [x] **RAG-41** `Medium` — Generation/retrieval are not covered by tracing spans
+- [x] **RAG-42** `Medium` — Tool arguments (including user queries and correlation ids) are persisted in telemetry
+- [x] **RAG-43** `Medium` — A fallback-template answer is still critiqued, regenerated and confidence-scored
+- [x] **RAG-44** `Medium` — `finish_reason` is ignored, so truncated generations are treated as complete
+- [x] **RAG-45** `Medium` — Any Chroma `get_collection` error is treated as “collection missing” and a new empty collection is created
+- [x] **RAG-46** `Medium` — Config confidence thresholds are dead; uncertainty hardcodes 0.8/0.5
+- [x] **RAG-47** `Medium` — Jev intent routing thresholds on `.confidence`, not `.probability` (semantics unverified)
+- [x] **RAG-48** `Medium` — Evidence fusion is unbounded across tool rounds
+- [x] **RAG-49** `Medium` — `_CapMiddleware` may not stop the tool calls it counts; cap vs recursion limit ambiguous
+- [x] **RAG-50** `Medium` — Guardrail/offload tests provide false confidence
+- [x] **RAG-51** `Low` — Decision span attributes are overwritten per question
+- [x] **RAG-52** `Low` — Decision answer probabilities are not range-validated
+- [x] **RAG-53** `Low` — Response cache is not user/tenant scoped and reuses another user's `query_id`
+- [x] **RAG-54** `Low` — `rag_pipeline` returns raw exception text
+- [x] **RAG-55** `Low` — `get_error_context` matches the key against both columns and is not ATM-scoped; messages are untruncated
+- [x] **RAG-56** `Low` — `_get_query_by_id` falls back to a global lookup for anonymous users
+- [x] **RAG-57** `Low` — `sanitize_query` uses a fragile denylist (including a non-ASCII literal) and is inconsistently applied
+- [x] **RAG-58** `Low` — `RAG_SAMPLES=0/negative` crashes the self-consistency executor
 
 ### KAF — Kafka / Ingestion / Generator
 
@@ -6002,44 +6002,44 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-09** `High` — `AnomalySyncer` only ever queries the latest 100 rows, starving older unsynced anomalies
 - [x] **KAF-10** `High` — Producer discards the send Future; asynchronous failures are dropped
 - [x] **KAF-11** `High` — A3/A6 injectors emit 90/120 minutes of backdated metrics on every live call
-- [ ] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
+- [x] **KAF-12** `High` — Dead Letter Queue is never used; failed messages are committed and dropped
 - [x] **KAF-13** `High` — `backoff` is unbound on the first failed tick, crashing the generator
 - [x] **KAF-14** `High` — Chroma embedding/upsert runs inline in the poll loop with no timeout
 - [x] **KAF-15** `High` — Producer sends without a message key, so per-ATM ordering is not preserved
-- [ ] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
+- [x] **KAF-16** `Medium` — Dedup check and mark are separate, non-atomic Redis operations
 - [x] **KAF-17** `Medium` — A crash between flush and commit duplicates the batch; the sink has no idempotency key
 - [x] **KAF-18** `Medium` — Dedup key namespace, type coercion, TTL and fallback weaknesses
 - [x] **KAF-19** `Medium` — Detection lock TTL equals the trigger interval and can expire mid-sweep
 - [x] **KAF-20** `Medium` — `consumer.commit()` is unguarded; a rebalance raises and terminates the consumer
 - [x] **KAF-21** `Medium` — Producer singleton creation is not thread-safe
 - [x] **KAF-22** `Medium` — Live-loop shutdown never flushes/closes the producer
-- [ ] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
+- [x] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
 - [x] **KAF-24** `Medium` — The "exponential" backoff never grows
-- [ ] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
-- [ ] **KAF-26** `Medium` — `transaction_success_rate` uses inconsistent units
-- [ ] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
-- [ ] **KAF-28** `Medium` — CSV parsers silently shift columns on unquoted commas
-- [ ] **KAF-29** `Medium` — NaN/inf accepted as metric values
+- [x] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
+- [x] **KAF-26** `Medium` — `transaction_success_rate` uses inconsistent units
+- [x] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
+- [x] **KAF-28** `Medium` — CSV parsers silently shift columns on unquoted commas
+- [x] **KAF-29** `Medium` — NaN/inf accepted as metric values
 - [x] **KAF-30** `Medium` — `ingestion_errors.raw_input` is unbounded
-- [ ] **KAF-31** `Medium` — Unbounded payload text is embedded into Chroma/RAG context
-- [ ] **KAF-32** `Medium` — Anomaly sync state does N+1 Redis calls and grows without bound
-- [ ] **KAF-33** `Medium` — Health endpoint reports healthy regardless of pipeline state
-- [ ] **KAF-34** `Medium` — Lenient/ambiguous dateutil timestamp parsing in the parsers
+- [x] **KAF-31** `Medium` — Unbounded payload text is embedded into Chroma/RAG context
+- [x] **KAF-32** `Medium` — Anomaly sync state does N+1 Redis calls and grows without bound
+- [x] **KAF-33** `Medium` — Health endpoint reports healthy regardless of pipeline state
+- [x] **KAF-34** `Medium` — Lenient/ambiguous dateutil timestamp parsing in the parsers
 - [x] **KAF-35** `Medium` — `sync_once` reports buffered anomalies as synced
-- [ ] **KAF-36** `Medium` — A non-string severity drops the whole Chroma window
-- [ ] **KAF-37** `Medium` — The offline parsers are not wired into any production path
-- [ ] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
-- [ ] **KAF-39** `Medium` — `write_helper` classifies transients by substring matching
-- [ ] **KAF-40** `Low` — Module-level `signal.signal` in the generator
-- [ ] **KAF-41** `Low` — Dead `_in_backfill` flag and `BACKFILL_MODE` config
-- [ ] **KAF-42** `Low` — Dead progressive-anomaly state in the injectors
-- [ ] **KAF-43** `Low` — `config.py` crashes at import on malformed numeric env vars
-- [ ] **KAF-44** `Low` — `training_dataset` writes non-atomically and uses duplicated/inconsistent constants
-- [ ] **KAF-45** `Nit` — Stale/misleading docstrings and docs
+- [x] **KAF-36** `Medium` — A non-string severity drops the whole Chroma window
+- [x] **KAF-37** `Medium` — The offline parsers are not wired into any production path
+- [x] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
+- [x] **KAF-39** `Medium` — `write_helper` classifies transients by substring matching
+- [x] **KAF-40** `Low` — Module-level `signal.signal` in the generator
+- [x] **KAF-41** `Low` — Dead `_in_backfill` flag and `BACKFILL_MODE` config
+- [x] **KAF-42** `Low` — Dead progressive-anomaly state in the injectors
+- [x] **KAF-43** `Low` — `config.py` crashes at import on malformed numeric env vars
+- [x] **KAF-44** `Low` — `training_dataset` writes non-atomically and uses duplicated/inconsistent constants
+- [x] **KAF-45** `Nit` — Stale/misleading docstrings and docs
 - [ ] **KAF-46** `Nit` — Test fixture globally replaces the `kafka` module with a MagicMock
-- [ ] **KAF-47** `Nit` — A test encodes the generator `backoff` crash as expected behaviour
+- [x] **KAF-47** `Nit` — A test encodes the generator `backoff` crash as expected behaviour
 - [ ] **KAF-48** `Nit` — "Stress"/concurrency tests use mocked producers and in-memory dedup only
-- [ ] **KAF-49** `Nit` — Chroma/parser tests lock in lossy behaviour and count-only assertions
+- [x] **KAF-49** `Nit` — Chroma/parser tests lock in lossy behaviour and count-only assertions
 
 ### ML — ML / Observability / Alerts
 
@@ -6062,9 +6062,9 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
 - [x] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
 - [x] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
-- [ ] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
+- [x] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
 - [x] **ML-21** `Medium` — Every successful training run is promoted to `champion` with no quality gate
-- [ ] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
+- [x] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
 - [x] **ML-23** `Medium` — `_query_window` has no upper time bound or `LIMIT`; fallback re-queries and discards the first result
 - [x] **ML-24** `Medium` — `detected_at` is persistence time, not the incident/window time
 - [x] **ML-25** `Medium` — `eval_external` crashes on an unseen label and does not validate feature compatibility
@@ -6072,7 +6072,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
 - [x] **ML-28** `Medium` — Per-cycle INFO logs from the SageMaker path; no inference latency/score metrics
 - [x] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
-- [ ] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
+- [x] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
 - [x] **ML-31** `Medium` — Pub/Sub helper can fail on non-JSON-serialisable payloads and is not atomic
 - [x] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
 - [x] **ML-33** `Medium` — `a3_detection` treats any FATAL-defined event as an OOM event
@@ -6080,14 +6080,14 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-35** `Medium` — `_temporal_split` yields an empty train mask when timestamps are tied/too close, then `clf.fit` gets an empty set
 - [x] **ML-36** `Medium` — Upload script has no error handling, timeouts, or deterministic packaging
 - [x] **ML-37** `Medium` — Model artifacts live in the source tree and are loaded from a possibly read-only package directory
-- [ ] **ML-38** `Low` — Dead code: `_attribution_for` and `RollingBaseline.compute_baseline_features` are unused in production
-- [ ] **ML-39** `Low` — `assert FEATURE_COUNT == len(FEATURE_NAMES)` is tautological
-- [ ] **ML-40** `Low` — Double `_iso` call per entity (`predict` + `score_samples`)
-- [ ] **ML-41** `Low` — `_query_window` fallback doubles DB work even when the primary window already returned usable rows
-- [ ] **ML-42** `Low` — `window_end` is computed and returned but never used as a filter
-- [ ] **ML-43** `Low` — Duplicate `timedelta` import inside a method; redundant `_loaded` assignment
-- [ ] **ML-44** `Nit` — `RollingBaseline` tests use 47-wide vectors while `FEATURE_COUNT` is 48
-- [ ] **ML-45** `Nit` — Test suite locks in the permanent-dedupe and zero-subscriber behaviours as correct
+- [x] **ML-38** `Low` — Dead code: `_attribution_for` and `RollingBaseline.compute_baseline_features` are unused in production
+- [x] **ML-39** `Low` — `assert FEATURE_COUNT == len(FEATURE_NAMES)` is tautological
+- [x] **ML-40** `Low` — Double `_iso` call per entity (`predict` + `score_samples`)
+- [x] **ML-41** `Low` — `_query_window` fallback doubles DB work even when the primary window already returned usable rows
+- [x] **ML-42** `Low` — `window_end` is computed and returned but never used as a filter
+- [x] **ML-43** `Low` — Duplicate `timedelta` import inside a method; redundant `_loaded` assignment
+- [x] **ML-44** `Nit` — `RollingBaseline` tests use 47-wide vectors while `FEATURE_COUNT` is 48
+- [x] **ML-45** `Nit` — Test suite locks in the permanent-dedupe and zero-subscriber behaviours as correct
 
 ### FE — Frontend
 
@@ -6120,28 +6120,28 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
 - [x] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
 - [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
-- [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers
-- [ ] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports
-- [ ] **FE-32** `Medium` — Coverage has no thresholds, so the suite can regress silently
-- [ ] **FE-33** `Low` — RAG localStorage shape is trusted; a valid-JSON non-array crashes the Diagnostic page
-- [ ] **FE-34** `Low` — `fetchEntities` contract test asserts the wrong response shape
-- [ ] **FE-35** `Low` — "Redirects root to /dashboard" test renders Dashboard directly, not the router
-- [ ] **FE-36** `Low` — Auth routing test only asserts a fetch call, not the redirect
-- [ ] **FE-37** `Low` — Missing tests for the highest-risk paths
-- [ ] **FE-38** `Low` — Dead API exports and a dead date helper
-- [ ] **FE-39** `Low` — `console.error` left in production paths
-- [ ] **FE-40** `Low` — Google Fonts loaded at runtime from a third-party origin
-- [ ] **FE-41** `Low` — `navigate(-1)` can exit the app or loop on deep links
-- [ ] **FE-42** `Low` — ProtectedRoute/AdminRoute render `null` while loading and drop the intended destination
-- [ ] **FE-43** `Low` — Query params are double-encoded
-- [ ] **FE-44** `Low` — Deselecting all event sources sends an empty `sources=` and shows all data
-- [ ] **FE-45** `Low` — RAGProvider cannot abort an in-flight query and writes after unmount
-- [ ] **FE-46** `Low` — Sidebar never marks `/data/:type` or `/admin/settings` consistently
-- [ ] **FE-47** `Low` — AdminSettings form labels are not associated with inputs
-- [ ] **FE-48** `Low` — RAG/diagnostic history uses array index as a fallback key
-- [ ] **FE-49** `Nit` — Password minimum length differs between Signup and backend
-- [ ] **FE-50** `Nit` — Many installed Radix/UI dependencies are never imported
-- [ ] **FE-51** `Nit` — `selectedMetricSources` is state with no setter
+- [x] **FE-30** `Medium` — nginx serves the SPA with no security headers
+- [x] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports
+- [x] **FE-32** `Medium` — Coverage has no thresholds, so the suite can regress silently
+- [x] **FE-33** `Low` — RAG localStorage shape is trusted; a valid-JSON non-array crashes the Diagnostic page
+- [x] **FE-34** `Low` — `fetchEntities` contract test asserts the wrong response shape
+- [x] **FE-35** `Low` — "Redirects root to /dashboard" test renders Dashboard directly, not the router
+- [x] **FE-36** `Low` — Auth routing test only asserts a fetch call, not the redirect
+- [x] **FE-37** `Low` — Missing tests for the highest-risk paths
+- [x] **FE-38** `Low` — Dead API exports and a dead date helper
+- [x] **FE-39** `Low` — `console.error` left in production paths
+- [x] **FE-40** `Low` — Google Fonts loaded at runtime from a third-party origin
+- [x] **FE-41** `Low` — `navigate(-1)` can exit the app or loop on deep links
+- [x] **FE-42** `Low` — ProtectedRoute/AdminRoute render `null` while loading and drop the intended destination
+- [x] **FE-43** `Low` — Query params are double-encoded
+- [x] **FE-44** `Low` — Deselecting all event sources sends an empty `sources=` and shows all data
+- [x] **FE-45** `Low` — RAGProvider cannot abort an in-flight query and writes after unmount
+- [x] **FE-46** `Low` — Sidebar never marks `/data/:type` or `/admin/settings` consistently
+- [x] **FE-47** `Low` — AdminSettings form labels are not associated with inputs
+- [x] **FE-48** `Low` — RAG/diagnostic history uses array index as a fallback key
+- [x] **FE-49** `Nit` — Password minimum length differs between Signup and backend
+- [x] **FE-50** `Nit` — Many installed Radix/UI dependencies are never imported
+- [x] **FE-51** `Nit` — `selectedMetricSources` is state with no setter
 
 ### INF — Security / Infra / CI / Config
 
@@ -6158,41 +6158,41 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **INF-11** `High` — CI deletes the Terraform state lock unconditionally before plan/apply
 - [x] **INF-12** `High` — Compose ships insecure defaults and exposes every datastore on all interfaces
 - [x] **INF-13** `High` — Redis has no authentication and is published to the host
-- [ ] **INF-14** `High` — GitHub Actions are pinned to mutable tags, not commit SHAs
-- [ ] **INF-15** `High` — Backend dependencies are unpinned (`>=`) with no lockfile
-- [ ] **INF-16** `High` — RAG eval workflow executes PR code with live LLM secrets
-- [ ] **INF-17** `High` — ECS runs one task per service with no autoscaling or rollback
+- [x] **INF-14** `High` — GitHub Actions are pinned to mutable tags, not commit SHAs
+- [x] **INF-15** `High` — Backend dependencies are unpinned (`>=`) with no lockfile
+- [x] **INF-16** `High` — RAG eval workflow executes PR code with live LLM secrets
+- [x] **INF-17** `High` — ECS runs one task per service with no autoscaling or rollback
 - [x] **INF-18** `Medium` — Terraform plan/apply jobs override `permissions` and lose `contents: read`
-- [ ] **INF-19** `Medium` — Checkov is soft-fail everywhere while comments claim it is enforced
-- [ ] **INF-20** `Medium` — Environment defaults to "production" but prod controls are suppressed as "dev"
+- [x] **INF-19** `Medium` — Checkov is soft-fail everywhere while comments claim it is enforced
+- [x] **INF-20** `Medium` — Environment defaults to "production" but prod controls are suppressed as "dev"
 - [ ] **INF-21** `Medium` — RDS has one-day backups, single-AZ and no performance/monitoring
 - [ ] **INF-22** `Medium` — Kafka is a single broker with replication factor 1
-- [ ] **INF-23** `Medium` — ECS images use mutable `:latest` tags
-- [ ] **INF-24** `Medium` — Secrets module commits PLACEHOLDER values and a hardcoded RDS endpoint
-- [ ] **INF-25** `Medium` — No per-service `.dockerignore`; 778 MB backend build context
-- [ ] **INF-26** `Medium` — Frontend/MLflow images are unpinned, run as root, and lack HEALTHCHECK
-- [ ] **INF-27** `Medium` — nginx has no security headers, proxy timeouts, or gzip
-- [ ] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
-- [ ] **INF-29** `Medium` — MCP server is published on the host with no authentication
+- [x] **INF-23** `Medium` — ECS images use mutable `:latest` tags
+- [x] **INF-24** `Medium` — Secrets module commits PLACEHOLDER values and a hardcoded RDS endpoint
+- [x] **INF-25** `Medium` — No per-service `.dockerignore`; 778 MB backend build context
+- [x] **INF-26** `Medium` — Frontend/MLflow images are unpinned, run as root, and lack HEALTHCHECK
+- [x] **INF-27** `Medium` — nginx has no security headers, proxy timeouts, or gzip
+- [x] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
+- [x] **INF-29** `Medium` — MCP server is published on the host with no authentication
 - [x] **INF-30** `Medium` — Production deploy has no environment approval gate
 - [x] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
-- [ ] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
-- [ ] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
-- [ ] **INF-34** `Medium` — CloudFront has no logging or WAF
-- [ ] **INF-35** `Medium` — CI installs audit/scanner tooling unpinned
-- [ ] **INF-36** `Low` — `.env.example` contains AWS's canonical example access keys
-- [ ] **INF-37** `Low` — A Terraform plan binary sits in the repo working tree
-- [ ] **INF-38** `Low` — `.gitignore` has gaps for env variants, plans, keys and mlruns
-- [ ] **INF-39** `Low` — `MLFLOW_TRACKING_URI` points at the profile-gated `mlflow` service
-- [ ] **INF-40** `Low` — Root `package.json` is dead configuration
-- [ ] **INF-41** `Low` — Compose has a single implicit network — no service segmentation
-- [ ] **INF-42** `Low` — `ALLOWED_HOSTS`/CORS trust wildcards spanning all AWS hosts
+- [x] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
+- [x] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
+- [x] **INF-34** `Medium` — CloudFront has no logging or WAF
+- [x] **INF-35** `Medium` — CI installs audit/scanner tooling unpinned
+- [x] **INF-36** `Low` — `.env.example` contains AWS's canonical example access keys
+- [x] **INF-37** `Low` — A Terraform plan binary sits in the repo working tree
+- [x] **INF-38** `Low` — `.gitignore` has gaps for env variants, plans, keys and mlruns
+- [x] **INF-39** `Low` — `MLFLOW_TRACKING_URI` points at the profile-gated `mlflow` service
+- [x] **INF-40** `Low` — Root `package.json` is dead configuration
+- [x] **INF-41** `Low` — Compose has a single implicit network — no service segmentation
+- [x] **INF-42** `Low` — `ALLOWED_HOSTS`/CORS trust wildcards spanning all AWS hosts
 - [x] **INF-43** `Low` — No `timeout-minutes` on most CI jobs
-- [ ] **INF-44** `Nit` — Dependabot does not cover `terraform/bootstrap` or the root npm manifest
-- [ ] **INF-45** `Nit` — Terraform provider versions drift across directories
-- [ ] **INF-46** `Nit` — Pre-commit checkov rev is stale and its comment contradicts CI
+- [x] **INF-44** `Nit` — Dependabot does not cover `terraform/bootstrap` or the root npm manifest
+- [x] **INF-45** `Nit` — Terraform provider versions drift across directories
+- [x] **INF-46** `Nit` — Pre-commit checkov rev is stale and its comment contradicts CI
 - [ ] **INF-47** `Nit` — No `.dockerignore` entry for `.env` / secrets and no secret scanning pre-commit hook
-- [ ] **INF-48** `Nit` — Compose bind-mounts mask the built image code
+- [x] **INF-48** `Nit` — Compose bind-mounts mask the built image code
 
 ---
 

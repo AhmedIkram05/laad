@@ -199,7 +199,7 @@ flowchart TD
   class SM,CC sagemaker;
 ```
 
-**Pipeline flow:** 7 log sources → continuous Kafka producer (gzip, acks=all) → 2 topics (3 partitions each) → consumer deduplicates (Redis SET NX EX 3600 primary, 10K LRU fallback only when Redis is unavailable), routes events/metrics through live handlers and validation to PostgreSQL + ChromaDB. It pushes failures to a Redis Stream DLQ for store-and-inspect (no retry/replay worker). A 3-layer detection engine runs inline in the consumer poll loop at intervals of 30s or more, under a Redis lock that fails open (the sweep proceeds without the lock when Redis is unavailable), against time-windowed data. FastAPI serves [30 endpoints](api-reference.md) consumed by the React dashboard and Agentic Hybrid RAG assistant. An XGBoost model was deployed on AWS SageMaker for cross-check inference during the Jun 2026 commissioning capture.
+**Pipeline flow:** 7 log sources → continuous Kafka producer (gzip, acks=all) → 2 topics (3 partitions each) → consumer deduplicates (Redis SET NX EX 3600 primary, 10K LRU fallback only when Redis is unavailable), routes events/metrics through live handlers and validation to PostgreSQL + ChromaDB. It pushes failures to a Redis Stream DLQ before committing offsets; replay is a library-level `replay_dlq` entrypoint (`python -m backend.kafka.dlq`) that re-injects a bounded batch and deletes entries only after broker ack -- it is not run automatically by the consumer loop. A 3-layer detection engine runs inline in the consumer poll loop at intervals of 30s or more, under a Redis lock that fails open (the sweep proceeds without the lock when Redis is unavailable), against time-windowed data. FastAPI serves [30 endpoints](api-reference.md) consumed by the React dashboard and Agentic Hybrid RAG assistant. An XGBoost model was deployed on AWS SageMaker for cross-check inference during the Jun 2026 commissioning capture.
 
 ---
 
@@ -307,7 +307,7 @@ CD-SHOULD-DEPLOY - path-based filter skips infra when only docs change | Terrafo
 
 <video width="760" src="https://github.com/user-attachments/assets/faf59298-5710-4a79-84d8-fbdafdcf789d" title="Kafka pipeline animation showing message flow through deduplication, processing, and dead letter queue" controls></video>
 
-> **Kafka Pipeline** - gzip-compressed messages on `atm-events`/`atm-metrics` topics → deduplicator (Redis SET NX EX 3600 primary, 10K LRU fallback when Redis is unavailable) → batch processing (max.poll.records=500) → failed messages pushed to a Redis Stream DLQ (store-and-inspect, no replay worker).
+> **Kafka Pipeline** - gzip-compressed messages on `atm-events`/`atm-metrics` topics → deduplicator (Redis SET NX EX 3600 primary, 10K LRU fallback when Redis is unavailable) → batch processing (max.poll.records=500) → failed messages pushed to a Redis Stream DLQ before commit, with a library-level `replay_dlq` entrypoint for bounded operator-run replay (not auto-run in the consumer loop).
 
 ### MLflow on AWS
 
@@ -364,7 +364,7 @@ Apache Kafka (KRaft mode, no ZooKeeper) serves as the central message bus, decou
 3. **Hybrid Deduplication** - Each `message_id` (UUID4) is checked against Redis SET NX EX 3600 (primary). The in-memory 10K LRU is a fallback only when Redis is unavailable. Marks are deferred until after the batch flush succeeds.
 4. **Topic Routing** - `atm-events` → `event_handler.py` (live path: handlers + validation, writes to PostgreSQL `events` table + ChromaDB buffer; parser classes exist for tests, see [Data Dictionary](Data Dictionary/) for schema definitions). `atm-metrics` → `metric_handler.py` (writes to PostgreSQL `metrics` table)
 5. **Manual Commit** - Only after both handler writes succeed. If the handler fails, the consumer does NOT commit, and the message is reprocessed on next poll
-6. **Dead Letter Queue** - Failed messages are pushed to a Redis Stream (`retry_count` 0, store-and-inspect; there is no DLQ replay/retry worker) for manual inspection. The 5-retry 0.1s→2.0s exponential backoff belongs to the database `write_batch` path, not to the DLQ.
+6. **Dead Letter Queue** - Failed messages are pushed to a Redis Stream (`retry_count` 0) before offsets commit. Replay is library-level only: `replay_dlq` in `backend/kafka/dlq.py` (also `python -m backend.kafka.dlq`) re-injects a bounded batch onto the original topic and XDELs each entry only after broker ack; it is not auto-run by the consumer loop and there is no in-process retry budget. The 5-retry 0.1s→2.0s exponential backoff belongs to the database `write_batch` path, not to the DLQ.
 
 **Error Handling Flow:**
 
@@ -389,7 +389,7 @@ flowchart TD
     SUCCESS -->|"No"| RETRY{"Handler/batch<br/>retry left?"}
 
     RETRY -->|"Yes"| REQUEUE["Re-queue to<br/>next poll()<br/>Handler retry<br/>before DLQ"]
-    RETRY -->|"No"| DLQ_RETRY["XADD to dlq stream<br/>push to DLQ stream (no replay worker)"]
+    RETRY -->|"No"| DLQ_RETRY["XADD to dlq stream<br/>push to DLQ stream (operator replay_dlq)"]
     DLQ_RETRY --> COMMIT_DLQ2["commit()<br/>Don't block on<br/>poison messages"]
 
     COMMIT_OK --> FAIL_COMMIT{"Commit<br/>succeeded?"}
@@ -1034,7 +1034,7 @@ flowchart TD
 | 4 | **Distributed Lock** | String | `SET lock:detection 1 NX EX 25` | Lock failure → proceed without lock. Risk of concurrent detection cycles (both consumers run simultaneously) - duplicate anomaly writes are deduped downstream. |
 | 5 | **Pub/Sub Streaming** | Pub/Sub + Sorted Set | `PUBLISH channel msg` + `SUBSCRIBE` | No subscriber → message silently dropped. The anomaly is already persisted in PostgreSQL - Pub/Sub is real-time notification only, not data delivery. |
 | 6 | **Response Caching** | String | `GET cache:{key}` + `SETEX` | Cache miss → query PostgreSQL directly. API still responds at DB speed (typically <100ms). |
-| 7 | **Dead Letter Queue** | Stream | `XADD ingestion:dlq * {payload}` (maxlen 10000, `retry_count` 0; no replay worker, store-and-inspect) | On Redis failure the push fails and the failure is logged; there is no DLQ retry worker. |
+| 7 | **Dead Letter Queue** | Stream | `XADD ingestion:dlq * {payload}` (maxlen 10000, `retry_count` 0; library-level `replay_dlq` entrypoint, not auto-run) | On Redis failure the push fails and the failure is logged; replay deletes an entry only after broker ack. |
 | 8 | **Analytics Counters** | `INCR` + `PFADD` + `ZINCRBY` | Per-source event counts, HyperLogLog for unique ATMs, sorted-by-hour for time-series | Falls back to returning zeros - analytics charts show no data until Redis recovers. No data loss since raw events persist in PostgreSQL. |
 | - | **Additional mechanisms** | Various | Anomaly-sync state, ATM-rank sorted set, anomaly-list cache (15s), login limiter, RAG response cache, RAG limiter | Each degrades to its PostgreSQL / in-memory fallback. |
 
