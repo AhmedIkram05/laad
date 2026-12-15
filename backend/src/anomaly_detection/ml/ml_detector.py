@@ -32,7 +32,6 @@ import json
 import logging
 import math
 import os
-import re
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -223,29 +222,6 @@ class RollingBaseline:
         z_scores[mad == 0] = 0.0
         return z_scores.astype(np.float32)
 
-    def compute_baseline_features(
-        self, features: np.ndarray, scaler: object | None = None
-    ) -> np.ndarray:
-        z_scores = self.compute_z_scores(features, scaler=scaler)
-        return np.array(
-            [
-                float(np.max(np.abs(z_scores))),
-                float(np.mean(np.abs(z_scores))),
-                float(np.sum(np.abs(z_scores) > ZSCORE_THRESHOLD)),
-                float(np.max(z_scores)),
-                float(np.min(z_scores)),
-                float(np.mean(z_scores[z_scores > 0])) if np.any(z_scores > 0) else 0.0,
-                float(np.mean(z_scores[z_scores < 0])) if np.any(z_scores < 0) else 0.0,
-                int(np.any(np.abs(z_scores) > 5.0)),
-                int(np.any(np.abs(z_scores) > 4.0)),
-                int(np.any(np.abs(z_scores) > 3.0)),
-                float(np.std(z_scores)),
-                int(np.sum(np.abs(z_scores) > 2.0)),
-                int(np.any(np.abs(z_scores) > 3.0)),
-            ],
-            dtype=np.float32,
-        )
-
 
 class MLAnomalyDetector:
     def __init__(self):
@@ -255,6 +231,9 @@ class MLAnomalyDetector:
         self._scaler: object | None = None
         self._if_feature_indices: list[int] | None = None
         self._if_unknown_threshold: float = UNKNOWN_ANOMALY_THRESHOLD
+        # Calibrated XGB threshold from training metadata (ML-20); stays at
+        # the module default until _load_models reads an artifact value.
+        self._confidence_threshold: float = CONFIDENCE_THRESHOLD
         self._sm_runtime = None
         self._last_window_used_fallback = False
         self._last_reload_attempt = 0.0
@@ -359,6 +338,26 @@ class MLAnomalyDetector:
                 )
                 return False
 
+            # ML-20: calibrated XGB confidence threshold persisted by train.
+            # Older artifacts have no such key — fall back to the default
+            # instead of rejecting otherwise-valid models. An invalid value
+            # likewise falls back (with a warning) rather than disabling ML.
+            raw_threshold = metadata.get("confidence_threshold", CONFIDENCE_THRESHOLD)
+            try:
+                calibrated = float(raw_threshold)
+            except (TypeError, ValueError):
+                calibrated = CONFIDENCE_THRESHOLD
+            if math.isfinite(calibrated) and 0.0 < calibrated <= 1.0:
+                self._confidence_threshold = calibrated
+            else:
+                log.warning(
+                    "Invalid confidence_threshold in training metadata (%r); "
+                    "using default %.2f",
+                    raw_threshold,
+                    CONFIDENCE_THRESHOLD,
+                )
+                self._confidence_threshold = CONFIDENCE_THRESHOLD
+
             # Stale-artifact guard: the label encoder must match the platform's
             # trained anomaly taxonomy (known classes only; UNKNOWN is produced
             # by the IF/Z-score path, not by XGBoost), otherwise inference labels
@@ -423,7 +422,6 @@ class MLAnomalyDetector:
                 return False
             self._if_unknown_threshold = threshold
 
-            self._loaded = True
             log.info(
                 "ML models loaded from %s (indices=%s, threshold=%.4f)",
                 ARTIFACT_DIR,
@@ -596,43 +594,16 @@ class MLAnomalyDetector:
             log.warning("SageMaker inference failed for endpoint %s: %s", endpoint, e)
             return None
 
-    def _attribution_for(self, anomaly_type: str, rows: list[dict]) -> str | None:
-        """Entity-aware ATM/service attribution per anomaly type.
-
-        All anomaly types must attribute to a valid ATM ID (FK constraint).
-        For pod-level anomalies (A3, A4), we extract the ATM from the pod_name
-        or fall back to the mode of ATMs in the window.
-        """
-        atm_ids = [r.get("atm_id") for r in rows if r.get("atm_id")]
-        if not atm_ids:
-            return None
-
-        if anomaly_type in {"A3", "A4"}:
-            # Try to extract ATM from pod_name (e.g., "terminal-handler-atm-gb-0001" -> "ATM-GB-0001")
-            for r in rows:
-                p = r.get("raw_payload") or {}
-                if isinstance(p, str):
-                    try:
-                        p = json.loads(p)
-                    except Exception:
-                        p = {}
-                pod = p.get("pod_name") or p.get("entity_id")
-                if pod and "atm" in str(pod).lower():
-                    match = re.search(r"(ATM-[A-Z]{2}-\d{4})", str(pod), re.IGNORECASE)
-                    if match:
-                        return match.group(1).upper()
-
-        # Fallback: use the mode of ATMs in the window
-        return max(set(atm_ids), key=atm_ids.count)
-
     def _query_window(
         self, window_seconds: int = WINDOW_SECONDS
     ) -> tuple[list[dict], datetime | None, datetime | None]:
         """Query data from v_unified_analysis.
 
-        Attempts the requested window_seconds first. If fewer than 5 rows
-        are returned, falls back to a wider 3600-second window to avoid
-        skipping detection on low-traffic windows.
+        Attempts the requested window_seconds first. Only when that primary
+        result is unusable (fewer than 5 rows — the minimum a detection
+        cycle accepts) does it fetch the older remainder of a wider
+        FALLBACK_WINDOW_SECONDS window and merge it ahead of the primary
+        rows, so primary rows are never re-fetched or discarded (ML-41).
 
         Returns:
             Tuple of (rows, window_start, window_end) where start/end are UTC datetimes.
@@ -657,7 +628,9 @@ class MLAnomalyDetector:
             rows = [dict(r) for r in cur.fetchall()]
 
         if len(rows) < 5:
-            fallback_end = now
+            # Primary unusable: fetch only the older slice
+            # [fallback_start, window_start) and merge in front (both slices
+            # are individually ORDER BY ASC, so the merge stays sorted).
             fallback_start = now - timedelta(seconds=FALLBACK_WINDOW_SECONDS)
             with get_cursor() as cur:
                 cur.execute(
@@ -666,16 +639,16 @@ class MLAnomalyDetector:
                            event_type, severity, raw_payload, correlation_id,
                            transaction_id, atm_status, component
                     FROM v_unified_analysis
-                    WHERE timestamp >= %s AND timestamp <= %s
+                    WHERE timestamp >= %s AND timestamp < %s
                     ORDER BY timestamp ASC
                     LIMIT 10000
                     """,
-                    (fallback_start, fallback_end),
+                    (fallback_start, window_start),
                 )
-                rows = [dict(r) for r in cur.fetchall()]
-                window_start = fallback_start
-                window_end = fallback_end
-                self._last_window_used_fallback = True
+                older_rows = [dict(r) for r in cur.fetchall()]
+            rows = older_rows + rows
+            window_start = fallback_start
+            self._last_window_used_fallback = True
 
         return rows, window_start, window_end
 
@@ -687,8 +660,6 @@ class MLAnomalyDetector:
         still actively being detected. 10 minutes covers the full lifecycle of
         a single anomaly incident without accumulating stale entries.
         """
-        from datetime import timedelta
-
         window_start = datetime.now(timezone.utc) - timedelta(minutes=10)
         with get_cursor() as cur:
             if atm_id is None:
@@ -903,7 +874,10 @@ class MLAnomalyDetector:
                 confidence,
             )
 
-            if label != "NORMAL" and confidence >= CONFIDENCE_THRESHOLD:
+            # ML-20: calibrated threshold from training metadata when present;
+            # getattr keeps stub/unbound detectors (tests) on the default.
+            threshold = getattr(self, "_confidence_threshold", CONFIDENCE_THRESHOLD)
+            if label != "NORMAL" and confidence >= threshold:
                 if not self._is_active(label, entity_id):
                     self._save_anomaly(
                         anomaly_type=label,

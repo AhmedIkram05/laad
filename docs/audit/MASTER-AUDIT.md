@@ -6062,9 +6062,9 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-17** `Medium` — `_ingestion_errors_in_window` swallows all DB errors with no log
 - [x] **ML-18** `Medium` — S3 model download writes directly to final paths; a partial failure leaves a mixed artifact set
 - [x] **ML-19** `Medium` — OTEL collector has no `batch` processor, `memory_limiter`, or health extension
-- [ ] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
+- [x] **ML-20** `Medium` — Class-balanced sample weights plus a fixed 0.70 confidence threshold produce uncalibrated decisions
 - [x] **ML-21** `Medium` — Every successful training run is promoted to `champion` with no quality gate
-- [ ] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
+- [x] **ML-22** `Medium` — IF feature selection and grid search leak holdout information
 - [x] **ML-23** `Medium` — `_query_window` has no upper time bound or `LIMIT`; fallback re-queries and discards the first result
 - [x] **ML-24** `Medium` — `detected_at` is persistence time, not the incident/window time
 - [x] **ML-25** `Medium` — `eval_external` crashes on an unseen label and does not validate feature compatibility
@@ -6072,7 +6072,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-27** `Medium` — Inference metrics are logged outside the run/into an implicit run
 - [x] **ML-28** `Medium` — Per-cycle INFO logs from the SageMaker path; no inference latency/score metrics
 - [x] **ML-29** `Medium` — Tracing bootstrap marks itself configured before it succeeds and never flushes
-- [ ] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
+- [x] **ML-30** `Medium` — Auto-instrumentors capture full request URLs with no attribute scrubbing (needs verification)
 - [x] **ML-31** `Medium` — Pub/Sub helper can fail on non-JSON-serialisable payloads and is not atomic
 - [x] **ML-32** `Medium` — `a5_detection` treats a genuine 0.0 success rate as missing
 - [x] **ML-33** `Medium` — `a3_detection` treats any FATAL-defined event as an OOM event
@@ -6080,14 +6080,14 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **ML-35** `Medium` — `_temporal_split` yields an empty train mask when timestamps are tied/too close, then `clf.fit` gets an empty set
 - [x] **ML-36** `Medium` — Upload script has no error handling, timeouts, or deterministic packaging
 - [x] **ML-37** `Medium` — Model artifacts live in the source tree and are loaded from a possibly read-only package directory
-- [ ] **ML-38** `Low` — Dead code: `_attribution_for` and `RollingBaseline.compute_baseline_features` are unused in production
-- [ ] **ML-39** `Low` — `assert FEATURE_COUNT == len(FEATURE_NAMES)` is tautological
-- [ ] **ML-40** `Low` — Double `_iso` call per entity (`predict` + `score_samples`)
-- [ ] **ML-41** `Low` — `_query_window` fallback doubles DB work even when the primary window already returned usable rows
-- [ ] **ML-42** `Low` — `window_end` is computed and returned but never used as a filter
-- [ ] **ML-43** `Low` — Duplicate `timedelta` import inside a method; redundant `_loaded` assignment
-- [ ] **ML-44** `Nit` — `RollingBaseline` tests use 47-wide vectors while `FEATURE_COUNT` is 48
-- [ ] **ML-45** `Nit` — Test suite locks in the permanent-dedupe and zero-subscriber behaviours as correct
+- [x] **ML-38** `Low` — Dead code: `_attribution_for` and `RollingBaseline.compute_baseline_features` are unused in production
+- [x] **ML-39** `Low` — `assert FEATURE_COUNT == len(FEATURE_NAMES)` is tautological
+- [x] **ML-40** `Low` — Double `_iso` call per entity (`predict` + `score_samples`)
+- [x] **ML-41** `Low` — `_query_window` fallback doubles DB work even when the primary window already returned usable rows
+- [x] **ML-42** `Low` — `window_end` is computed and returned but never used as a filter
+- [x] **ML-43** `Low` — Duplicate `timedelta` import inside a method; redundant `_loaded` assignment
+- [x] **ML-44** `Nit` — `RollingBaseline` tests use 47-wide vectors while `FEATURE_COUNT` is 48
+- [x] **ML-45** `Nit` — Test suite locks in the permanent-dedupe and zero-subscriber behaviours as correct
 
 ### FE — Frontend
 

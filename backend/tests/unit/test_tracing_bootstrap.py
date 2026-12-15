@@ -76,3 +76,69 @@ class TestFlushTracing:
         import backend.src.observability.tracing as tracing
 
         tracing._flush_tracing()  # must not raise
+
+
+class TestUrlScrubbing:
+    """ML-30: URL query strings (possible keys/PII) never reach the exporter."""
+
+    def test_scrub_url_strips_query_and_fragment(self):
+        import backend.src.observability.tracing as tracing
+
+        assert (
+            tracing.scrub_url("https://api.example.com/v1/x?key=secret&pii=1#frag")
+            == "https://api.example.com/v1/x"
+        )
+        assert tracing.scrub_url("/path?token=abc") == "/path"
+        assert tracing.scrub_url("https://h/p") == "https://h/p"
+        assert tracing.scrub_url(123) == 123
+
+    def test_exporter_wrapper_scrubs_span_url_attributes(self):
+        import backend.src.observability.tracing as tracing
+        from opentelemetry.sdk.trace import ReadableSpan
+
+        span = ReadableSpan(
+            name="GET",
+            attributes={
+                "http.url": "https://h/p?api_key=secret",
+                "url.full": "https://h/q?token=secret",
+                "http.target": "/r?x=1",
+                "http.method": "GET",
+            },
+        )
+        delegate = MagicMock()
+        delegate.export.return_value = "ok"
+        wrapper = tracing._UrlScrubbingSpanExporter(delegate)
+
+        assert wrapper.export([span]) == "ok"
+        exported = delegate.export.call_args.args[0][0]
+        assert exported.attributes["http.url"] == "https://h/p"
+        assert exported.attributes["url.full"] == "https://h/q"
+        assert exported.attributes["http.target"] == "/r"
+        assert exported.attributes["http.method"] == "GET"
+        # Original span untouched
+        assert span.attributes["http.url"] == "https://h/p?api_key=secret"
+
+    def test_setup_wraps_otlp_exporter_when_endpoint_set(self):
+        import backend.src.observability.tracing as tracing
+
+        fake_provider = MagicMock()
+        with (
+            patch.dict(
+                "os.environ", {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otlp:4317"}
+            ),
+            patch.object(tracing, "Resource"),
+            patch.object(tracing, "TracerProvider", return_value=fake_provider),
+            patch.object(tracing.trace, "set_tracer_provider"),
+            patch.object(tracing, "OTLPSpanExporter") as mock_exporter,
+            patch.object(tracing, "BatchSpanProcessor") as mock_batch,
+            patch.object(tracing, "RedisInstrumentor"),
+            patch.object(tracing, "Psycopg2Instrumentor"),
+            patch.object(tracing, "RequestsInstrumentor"),
+            patch.object(tracing, "_install_log_filter"),
+        ):
+            tracing.setup_tracing("svc-under-test", log_filter=False)
+
+        wrapped = mock_batch.call_args.args[0]
+        assert isinstance(wrapped, tracing._UrlScrubbingSpanExporter)
+        assert wrapped._delegate is mock_exporter.return_value
+        fake_provider.add_span_processor.assert_called_once()

@@ -13,8 +13,9 @@ Feature groups:
     Kafka health           — success rate, RT spike counts, offline flags
     Label                  — (training only) derived from _anomaly_tag field in payload
 
-IMPORTANT: If you add/remove features, update FEATURE_NAMES count, the
-FEATURE_COUNT constant, and re-run training to regenerate model artifacts.
+IMPORTANT: If you add/remove features, update FEATURE_NAMES, the
+_EXPECTED_FEATURE_COUNT pin below, and re-run training to regenerate
+model artifacts. FEATURE_COUNT stays single-sourced from FEATURE_NAMES.
 """
 
 from __future__ import annotations
@@ -85,8 +86,13 @@ FEATURE_NAMES = [
     "atm_unique_count",
 ]
 FEATURE_COUNT = len(FEATURE_NAMES)
-assert FEATURE_COUNT == len(FEATURE_NAMES), (
-    f"Expected {len(FEATURE_NAMES)} features, got {FEATURE_COUNT}"
+# Independent pin (ML-39): unlike the old tautology against FEATURE_COUNT,
+# this literal fails if a name is accidentally added/removed without
+# updating consumers and retraining artifacts.
+_EXPECTED_FEATURE_COUNT = 48
+assert len(FEATURE_NAMES) == _EXPECTED_FEATURE_COUNT, (
+    f"Expected {_EXPECTED_FEATURE_COUNT} features, got {len(FEATURE_NAMES)}; "
+    "update consumers and retrain artifacts if this change is intentional"
 )
 
 

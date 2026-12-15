@@ -15,8 +15,10 @@ lives in docker-compose.
 from __future__ import annotations
 
 import atexit
+import inspect
 import logging
 import os
+from urllib.parse import urlsplit, urlunsplit
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -25,11 +27,86 @@ from opentelemetry.instrumentation.psycopg2 import Psycopg2Instrumentor
 from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.instrumentation.requests import RequestsInstrumentor
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 # Probe routes are pure noise: /health and /health/ready.
 _EXCLUDED_URLS = "health,readiness"
+
+# Span attributes that can carry full URLs (old/new semconv keys plus the
+# request target). Query strings may hold API keys/tokens/PII (ML-30).
+_URL_ATTRIBUTE_KEYS = frozenset({"http.url", "url.full", "http.target"})
+
+
+def scrub_url(value: object) -> object:
+    """Strip query string and fragment from a URL-ish attribute value."""
+    if not isinstance(value, str) or not value:
+        return value
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if not parts.query and not parts.fragment:
+        return value
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def _scrubbed_span(span):
+    """Return a copy of ``span`` with URL attributes scrubbed (ML-30)."""
+    attributes = span.attributes
+    if not attributes:
+        return span
+    scrubbed = {
+        key: scrub_url(value) if key in _URL_ATTRIBUTE_KEYS else value
+        for key, value in dict(attributes).items()
+    }
+    if scrubbed == dict(attributes):
+        return span
+    kwargs = {
+        "name": span.name,
+        "context": span.context,
+        "parent": span.parent,
+        "resource": span.resource,
+        "attributes": scrubbed,
+        "events": span.events,
+        "links": span.links,
+        "kind": span.kind,
+        "status": span.status,
+        "start_time": span.start_time,
+        "end_time": span.end_time,
+    }
+    # Instrumentation scope kwarg name differs across SDK versions.
+    params = inspect.signature(ReadableSpan.__init__).parameters
+    for key in ("instrumentation_scope", "instrumentation_info"):
+        if key in params:
+            kwargs[key] = getattr(span, key, None)
+            break
+    return ReadableSpan(**kwargs)
+
+
+class _UrlScrubbingSpanExporter:
+    """Exporter wrapper dropping URL query strings before export (ML-30).
+
+    Auto-instrumentors (requests/FastAPI) set URL attributes after span
+    start, so an on_start/on_end processor cannot reliably scrub them;
+    scrubbing at export time covers every attribute-set path.
+    """
+
+    def __init__(self, delegate):
+        self._delegate = delegate
+
+    def export(self, spans):
+        return self._delegate.export([_scrubbed_span(span) for span in spans])
+
+    def shutdown(self):
+        shutdown = getattr(self._delegate, "shutdown", None)
+        if shutdown is not None:
+            shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        flush = getattr(self._delegate, "force_flush", None)
+        return True if flush is None else bool(flush(timeout_millis))
+
 
 _configured = False
 _provider: "TracerProvider | None" = None
@@ -94,7 +171,10 @@ def setup_tracing(service_name: str, log_filter: bool = True) -> None:
     provider = TracerProvider(resource=resource)
     _provider = provider
     if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT"):
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+        # ML-30: scrub query strings from URL span attributes at export.
+        provider.add_span_processor(
+            BatchSpanProcessor(_UrlScrubbingSpanExporter(OTLPSpanExporter()))
+        )
     trace.set_tracer_provider(provider)
     atexit.register(_flush_tracing)
 

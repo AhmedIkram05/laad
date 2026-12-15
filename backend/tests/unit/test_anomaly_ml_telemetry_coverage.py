@@ -647,7 +647,11 @@ def test_save_anomalies_time_bounded_dedupe(monkeypatch):
         )
 
     assert n == 1
+    # ML-45/ML-07: dedupe is time-bounded AND active-only — a recurring
+    # incident after the window (or once inactive) is stored again, not
+    # permanently suppressed. The window is the last select param.
     assert any("detected_at > %s" in sql for sql, _ in select_calls)
+    assert all("is_active = 1" in sql for sql, _ in select_calls if "SELECT" in sql)
     assert any(
         params and params[-1] == fixed - timedelta(minutes=10)
         for _, params in select_calls
@@ -684,8 +688,6 @@ class TestMLDetectorLeftovers:
         assert rb.ready is True
         z = rb.compute_z_scores(np.ones(4, dtype=np.float32) * 5)
         assert len(z) == 4
-        feats = rb.compute_baseline_features(np.ones(4, dtype=np.float32) * 5)
-        assert len(feats) == 13
 
     def test_download_skips_without_env(self):
         det = self._det()
@@ -781,24 +783,6 @@ class TestMLDetectorLeftovers:
         assert rows_idx > start_idx
         mock_mlflow.log_metric.assert_any_call("sm_crosscheck_latency_ms", 12.5)
         mock_mlflow.log_metric.assert_any_call("rows_processed", 3)
-
-    def test_attribution_branches(self):
-        det = self._det()
-        assert det._attribution_for("A1", []) is None
-        rows = [{"atm_id": "ATM-GB-0001"}, {"atm_id": "ATM-GB-0001"}]
-        assert det._attribution_for("A1", rows) == "ATM-GB-0001"
-        pod_rows = [
-            {
-                "atm_id": "ATM-GB-0002",
-                "raw_payload": {"pod_name": "terminal-handler-atm-gb-0007"},
-            }
-        ]
-        assert det._attribution_for("A3", pod_rows) == "ATM-GB-0007"
-        str_rows = [
-            {"atm_id": "ATM-GB-0002", "raw_payload": "not-json{"},
-            {"atm_id": "ATM-GB-0002", "raw_payload": '{"pod_name": "svc"}'},
-        ]
-        assert det._attribution_for("A4", str_rows) == "ATM-GB-0002"
 
     def test_is_active_both_branches(self):
         import backend.src.anomaly_detection.ml.ml_detector as md
