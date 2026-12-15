@@ -35,8 +35,7 @@ function AnomalyData() {
       }
       setIsCompleted(prev => !prev);
       toast.success(isCompleted ? "Marked as active" : "Marked as completed");
-    } catch (err) {
-      console.error("Failed to resolve anomaly", err);
+    } catch {
       toast.error("Failed to update status");
     }
   };
@@ -46,8 +45,8 @@ function AnomalyData() {
     try {
       await toggleStar(dbAnomaly.id);
       setIsStarred(prev => !prev);
-    } catch (err) {
-      console.error("Failed to toggle star", err);
+    } catch {
+      toast.error("Failed to update starred status");
     }
   };
 
@@ -103,9 +102,9 @@ function AnomalyData() {
           setIsStarred(false);
           setIsCompleted(true);
         }
-      } catch (err) {
+      } catch {
         if (controller.signal.aborted) return;
-        console.error("Failed to fetch data", err);
+        toast.error("Failed to load anomaly details");
       } finally {
         if (!controller.signal.aborted) setLoaded(true);
       }

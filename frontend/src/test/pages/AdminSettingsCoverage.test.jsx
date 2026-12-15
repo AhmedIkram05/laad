@@ -1003,8 +1003,8 @@ describe("AdminSettings - extended coverage", () => {
 
   // ─── fetch failure console.error ────────────────────────
 
-  it("console.error called when retention fetch fails", async () => {
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("toasts an error when retention fetch fails (FE-39)", async () => {
+    const { toast } = await import("sonner");
 
     mockFetch((url, opts) => {
       if (url.includes("/api/admin/retention")) {
@@ -1022,14 +1022,12 @@ describe("AdminSettings - extended coverage", () => {
     await renderPage();
 
     await waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith("Failed to load retention settings");
     });
-
-    consoleSpy.mockRestore();
   });
 
-  it("console.error called when ingestion errors fetch fails", async () => {
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("toasts an error when ingestion errors fetch fails (FE-39)", async () => {
+    const { toast } = await import("sonner");
 
     mockFetch((url, opts) => {
       if (url.includes("/api/admin/ingestion-errors")) {
@@ -1041,10 +1039,8 @@ describe("AdminSettings - extended coverage", () => {
     await renderPage();
 
     await waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith("Failed to load ingestion errors");
     });
-
-    consoleSpy.mockRestore();
   });
 
   // ─── retention updated_at display ──────────────────────

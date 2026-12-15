@@ -9,7 +9,6 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("../../api/api", () => ({
-  getRAGStats: vi.fn().mockResolvedValue({}),
   getRAGHistory: vi.fn().mockResolvedValue({ history: [] }),
   queryRAG: vi.fn(),
 }));
@@ -57,19 +56,6 @@ describe("DiagnosticAssistant - extended coverage", () => {
       </AuthContext.Provider>
     );
   }
-
-  // ─── no stats call on mount ────────────────────────────
-
-  it("does not call getRAGStats on mount", async () => {
-    const api = await import("../../api/api");
-    mockFetch(() =>
-      Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
-    );
-
-    await renderComponent();
-
-    expect(api.getRAGStats).not.toHaveBeenCalled();
-  });
 
   // ─── tab switching to history ──────────────────────────
 

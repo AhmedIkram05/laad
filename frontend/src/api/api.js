@@ -61,7 +61,7 @@ export const request = async (endpoint, options = {}) => {
         });
     } catch (e) {
         if (e?.name === "AbortError") {
-            throw new Error("Request timed out. The assistant is slow — try again.");
+            throw new Error("Request timed out. The assistant is slow — try again.", { cause: e });
         }
         throw e;
     } finally {
@@ -114,22 +114,22 @@ export const fetchAnomalies = (is_active = 1, hours = null, sort_by = 'score', d
         params.append('is_active', is_active);
     }
     if (detection_source) {
-        params.append('detection_source', encodeURIComponent(detection_source));
+        params.append('detection_source', detection_source);
     }
     if (is_starred !== null && is_starred !== undefined) {
         params.append('is_starred', is_starred);
     }
     if (atm_id) {
-        params.append('atm_id', encodeURIComponent(atm_id));
+        params.append('atm_id', atm_id);
     }
     if (anomaly_type) {
-        params.append('anomaly_type', encodeURIComponent(anomaly_type));
+        params.append('anomaly_type', anomaly_type);
     }
     if (severity) {
-        params.append('severity', encodeURIComponent(severity));
+        params.append('severity', severity);
     }
     if (entity_type) {
-        params.append('entity_type', encodeURIComponent(entity_type));
+        params.append('entity_type', entity_type);
     }
     return request(`/api/anomalies?${params.toString()}`, signal ? { signal } : undefined);
 };
@@ -158,10 +158,6 @@ export const toggleComplete = (id) =>
 export const toggleActivate = (id) =>
     request(`/api/anomalies/${id}/activate`, {method: "PATCH",});
 
-// Fetches anomaly metrics for dashboard analytics
-export const fetchMetrics = (hours = 24, bucket_minutes = 60) =>
-    request(`/api/analysis/metrics?hours=${hours}&bucket_minutes=${bucket_minutes}`);
-
 // RAG Diagnostic Assistant API
 export const queryRAG = (
     query,
@@ -189,14 +185,5 @@ export const queryRAG = (
         }),
     });
 
-export const submitRAGFeedback = (query_id, feedback) =>
-    request("/api/rag/feedback", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({query_id, feedback}),
-    });
-
 export const getRAGHistory = (limit = 20, offset = 0) =>
     request(`/api/rag/history?limit=${limit}&offset=${offset}`);
-
-export const getRAGStats = () => request("/api/rag/stats");

@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
+
+function LoginStub() {
+  const location = useLocation();
+  return <div>Login Page from={location.state?.from?.pathname || ""}</div>;
+}
 
 describe("AdminRoute", () => {
   beforeEach(() => {
@@ -17,7 +22,7 @@ describe("AdminRoute", () => {
             <Route element={<AdminRoute />}>
               <Route path="/admin" element={<div>Admin Content</div>} />
             </Route>
-            <Route path="/login" element={<div>Login Page</div>} />
+            <Route path="/login" element={<LoginStub />} />
             <Route path="/dashboard" element={<div>Dashboard Page</div>} />
           </Routes>
         </MemoryRouter>
@@ -25,14 +30,15 @@ describe("AdminRoute", () => {
     );
   }
 
-  it("renders null while loading", async () => {
-    const { container } = await renderAdmin({ user: null, loading: true });
-    expect(container.innerHTML).toBe("");
+  it("renders a loading spinner while loading (FE-42)", async () => {
+    await renderAdmin({ user: null, loading: true });
+    expect(screen.getByRole("status")).toBeDefined();
   });
 
-  it("redirects to /login when no user", async () => {
+  it("redirects to /login when no user, preserving the destination", async () => {
     const { container } = await renderAdmin({ user: null, loading: false });
     expect(container.innerHTML).toContain("Login Page");
+    expect(container.innerHTML).toContain("from=/admin");
   });
 
   it("redirects non-admin to /dashboard", async () => {

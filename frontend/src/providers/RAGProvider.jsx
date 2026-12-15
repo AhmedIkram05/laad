@@ -17,10 +17,14 @@ const STORAGE_KEYS = {
   activeTab: "rag_active_tab",
 };
 
-function loadFromStorage(key, fallback) {
+function loadFromStorage(key, fallback, isValid) {
   try {
     const raw = window.localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    // Valid JSON of the wrong shape (e.g. {} for messages) must not reach
+    // .slice()/.map() callers (FE-33).
+    return isValid(parsed) ? parsed : fallback;
   } catch {
     return fallback;
   }
@@ -36,17 +40,22 @@ function saveToStorage(key, value) {
 
 export function RAGProvider({ children }) {
   const [messages, setMessagesState] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.messages, [INITIAL_MESSAGE])
+    loadFromStorage(STORAGE_KEYS.messages, [INITIAL_MESSAGE], Array.isArray)
   );
   const [input, setInputState] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.input, "")
+    loadFromStorage(STORAGE_KEYS.input, "", (v) => typeof v === "string")
   );
   const [activeTab, setActiveTabState] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.activeTab, "chat")
+    loadFromStorage(
+      STORAGE_KEYS.activeTab,
+      "chat",
+      (v) => v === "chat" || v === "history"
+    )
   );
   const [loading, setLoading] = useState(false);
   const loadingRef = useRef(false);
   const abortRef = useRef(null);
+  const mountedRef = useRef(true);
 
   const persistMessages = useCallback((updater) => {
     setMessagesState((prev) => {
@@ -114,7 +123,10 @@ export function RAGProvider({ children }) {
       toast.error("Failed to get response");
     } finally {
       loadingRef.current = false;
-      setLoading(false);
+      // Guard the last write-after-unmount path not covered by the abort
+      // check above (FE-45): aborted queries return early, but a query
+      // resolving in the same tick as unmount must not set state.
+      if (mountedRef.current) setLoading(false);
     }
   }, [persistMessages, setInput]);
 
@@ -128,9 +140,11 @@ export function RAGProvider({ children }) {
   }, [persistMessages, setInput, setActiveTab]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
       // Cancel any in-flight query so its completion cannot set state
-      // (or persist messages) after unmount (FE-25).
+      // (or persist messages) after unmount (FE-25/FE-45).
+      mountedRef.current = false;
       abortRef.current?.abort();
       loadingRef.current = false;
     };

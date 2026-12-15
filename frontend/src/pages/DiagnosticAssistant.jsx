@@ -14,6 +14,7 @@ import {
   AlertCircle, RefreshCw, Layers, Target, FileSearch,
 } from "lucide-react";
 import { formatUKDateTime } from "../lib/utils";
+import { toast } from "sonner";
 
 function TypingIndicator() {
   return (
@@ -157,7 +158,7 @@ function SourceList({ sources }) {
       {expanded && (
         <div className="mt-2 space-y-2">
           {sources.map((src, i) => (
-            <div key={i} className="text-xs p-2 rounded-md bg-secondary/50 border border-border">
+            <div key={`${src.atm_id ?? ""}-${src.timestamp ?? ""}-${i}`} className="text-xs p-2 rounded-md bg-secondary/50 border border-border">
               <div className="flex items-center justify-between mb-1">
                 <span className="font-medium text-foreground">{src.atm_id || "Unknown Entity"}</span>
                 <span className="text-muted-foreground">{src.confidence_score ? `Confidence: ${(src.confidence_score * 100).toFixed(0)}%` : ""}</span>
@@ -233,15 +234,17 @@ function DiagnosticAssistant() {
       const limit = 20;
       const offset = (page - 1) * limit;
       const data = await getRAGHistory(limit, offset);
-      const queries = data.history || data.queries || data.data || [];
+      const candidate = data.history || data.queries || data.data || [];
+      const queries = Array.isArray(candidate) ? candidate : [];
       if (page === 1) {
         setHistory(queries);
       } else {
         setHistory(prev => [...prev, ...queries]);
       }
+      setHistoryPage(page);
       setHasMoreHistory(queries.length === limit);
-    } catch (err) {
-      console.error("Failed to fetch history:", err);
+    } catch {
+      toast.error("Failed to load history");
     } finally {
       setHistoryLoading(false);
     }
@@ -253,7 +256,7 @@ function DiagnosticAssistant() {
 
   useEffect(() => {
     if (activeTab === "history") {
-      setHistoryPage(1);
+      // fetchHistory(1) resets the page counter on success (FE-39 lint).
       queueMicrotask(() => fetchHistory(1));
     }
   }, [activeTab, fetchHistory]);
@@ -351,9 +354,9 @@ function DiagnosticAssistant() {
                   <h3 className="font-semibold">Try asking about</h3>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {exampleQueries.map((q, i) => (
+                  {exampleQueries.map((q) => (
                     <Button
-                      key={i}
+                      key={q.text}
                       variant="outline"
                       size="sm"
                       onClick={() => submitQuery(q.text)}
@@ -403,7 +406,14 @@ function DiagnosticAssistant() {
             <>
               <div className="flex-1 overflow-y-auto space-y-3 pr-2">
                 {history.map((query, i) => (
-                  <HistoryItem key={query.id || i} query={query} />
+                  <HistoryItem
+                    key={
+                      query.query_id ??
+                      query.id ??
+                      `${query.created_at ?? ""}-${query.query_text ?? ""}-${i}`
+                    }
+                    query={query}
+                  />
                 ))}
               </div>
               {hasMoreHistory && (

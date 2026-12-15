@@ -6120,28 +6120,28 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **FE-27** `Medium` — AdminSettings loads and mutations have no cancellation/timeout; hung requests disable the UI
 - [x] **FE-28** `Medium` — Login reports every failure as "invalid credentials" and does not redirect signed-in users away
 - [x] **FE-29** `Medium` — Docker build context has no `.dockerignore`; host `node_modules` overwrite the container install
-- [ ] **FE-30** `Medium` — nginx serves the SPA with no security headers
-- [ ] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports
-- [ ] **FE-32** `Medium` — Coverage has no thresholds, so the suite can regress silently
-- [ ] **FE-33** `Low` — RAG localStorage shape is trusted; a valid-JSON non-array crashes the Diagnostic page
-- [ ] **FE-34** `Low` — `fetchEntities` contract test asserts the wrong response shape
-- [ ] **FE-35** `Low` — "Redirects root to /dashboard" test renders Dashboard directly, not the router
-- [ ] **FE-36** `Low` — Auth routing test only asserts a fetch call, not the redirect
-- [ ] **FE-37** `Low` — Missing tests for the highest-risk paths
-- [ ] **FE-38** `Low` — Dead API exports and a dead date helper
-- [ ] **FE-39** `Low` — `console.error` left in production paths
-- [ ] **FE-40** `Low` — Google Fonts loaded at runtime from a third-party origin
-- [ ] **FE-41** `Low` — `navigate(-1)` can exit the app or loop on deep links
-- [ ] **FE-42** `Low` — ProtectedRoute/AdminRoute render `null` while loading and drop the intended destination
-- [ ] **FE-43** `Low` — Query params are double-encoded
-- [ ] **FE-44** `Low` — Deselecting all event sources sends an empty `sources=` and shows all data
-- [ ] **FE-45** `Low` — RAGProvider cannot abort an in-flight query and writes after unmount
-- [ ] **FE-46** `Low` — Sidebar never marks `/data/:type` or `/admin/settings` consistently
-- [ ] **FE-47** `Low` — AdminSettings form labels are not associated with inputs
-- [ ] **FE-48** `Low` — RAG/diagnostic history uses array index as a fallback key
-- [ ] **FE-49** `Nit` — Password minimum length differs between Signup and backend
-- [ ] **FE-50** `Nit` — Many installed Radix/UI dependencies are never imported
-- [ ] **FE-51** `Nit` — `selectedMetricSources` is state with no setter
+- [x] **FE-30** `Medium` — nginx serves the SPA with no security headers
+- [x] **FE-31** `Medium` — ESLint skips TypeScript-ish files and hides unused uppercase imports
+- [x] **FE-32** `Medium` — Coverage has no thresholds, so the suite can regress silently
+- [x] **FE-33** `Low` — RAG localStorage shape is trusted; a valid-JSON non-array crashes the Diagnostic page
+- [x] **FE-34** `Low` — `fetchEntities` contract test asserts the wrong response shape
+- [x] **FE-35** `Low` — "Redirects root to /dashboard" test renders Dashboard directly, not the router
+- [x] **FE-36** `Low` — Auth routing test only asserts a fetch call, not the redirect
+- [x] **FE-37** `Low` — Missing tests for the highest-risk paths
+- [x] **FE-38** `Low` — Dead API exports and a dead date helper
+- [x] **FE-39** `Low` — `console.error` left in production paths
+- [x] **FE-40** `Low` — Google Fonts loaded at runtime from a third-party origin
+- [x] **FE-41** `Low` — `navigate(-1)` can exit the app or loop on deep links
+- [x] **FE-42** `Low` — ProtectedRoute/AdminRoute render `null` while loading and drop the intended destination
+- [x] **FE-43** `Low` — Query params are double-encoded
+- [x] **FE-44** `Low` — Deselecting all event sources sends an empty `sources=` and shows all data
+- [x] **FE-45** `Low` — RAGProvider cannot abort an in-flight query and writes after unmount
+- [x] **FE-46** `Low` — Sidebar never marks `/data/:type` or `/admin/settings` consistently
+- [x] **FE-47** `Low` — AdminSettings form labels are not associated with inputs
+- [x] **FE-48** `Low` — RAG/diagnostic history uses array index as a fallback key
+- [x] **FE-49** `Nit` — Password minimum length differs between Signup and backend
+- [x] **FE-50** `Nit` — Many installed Radix/UI dependencies are never imported
+- [x] **FE-51** `Nit` — `selectedMetricSources` is state with no setter
 
 ### INF — Security / Infra / CI / Config
 

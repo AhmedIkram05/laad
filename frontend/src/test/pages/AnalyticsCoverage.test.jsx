@@ -1339,6 +1339,29 @@ describe("Analytics Coverage", () => {
 
   // ─── single metric selected shows first name ──────────
 
+  it("deselecting all event sources short-circuits instead of sending sources= (FE-44)", async () => {
+    await renderComponent();
+    await screen.findByTestId("bar-chart");
+
+    const labels = ["ATM Application", "Hardware Sensor", "Terminal Handler"];
+    for (const label of labels) {
+      const badge = screen
+        .getAllByRole("button")
+        .find((el) => el.textContent === label && el.getAttribute("aria-pressed") !== null);
+      fireEvent.click(badge);
+    }
+
+    await waitFor(() => {
+      expect(screen.getByText("0 sources")).toBeDefined();
+    });
+    const eventsUrls = global.fetch.mock.calls
+      .map((c) => String(c[0]))
+      .filter((u) => u.includes("/api/insights/events"));
+    expect(eventsUrls.every((u) => !u.includes("sources=&") && !u.endsWith("sources="))).toBe(true);
+    const barData = JSON.parse(screen.getByTestId("bar-chart").textContent);
+    expect(barData.datasets).toEqual([]);
+  });
+
   it("shows first selected metric name in add metric trigger", async () => {
     await renderComponent({
       metricsList: { metrics: ["my_custom_metric"] },

@@ -61,6 +61,29 @@ describe("Sidebar", () => {
     expect(screen.getByLabelText("Collapse sidebar")).toBeDefined();
   });
 
+  it("marks Dashboard active on /data/:type detail pages (FE-46)", () => {
+    render(
+      <AuthContext.Provider value={{ user: { role: "user" }, logout: vi.fn() }}>
+        <MemoryRouter initialEntries={["/data/A1"]}>
+          <Sidebar collapsed={false} onToggle={vi.fn()} />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+    expect(screen.getByLabelText("Dashboard").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByLabelText("Analytics").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("marks Admin Settings active on /admin/settings (FE-46)", () => {
+    render(
+      <AuthContext.Provider value={{ user: { role: "admin" }, logout: vi.fn() }}>
+        <MemoryRouter initialEntries={["/admin/settings"]}>
+          <Sidebar collapsed={false} onToggle={vi.fn()} />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+    expect(screen.getByLabelText("Admin Settings").getAttribute("aria-current")).toBe("page");
+  });
+
   it("calls onToggle on collapse button click", () => {
     const onToggle = vi.fn();
     renderSidebar({ user: { role: "user" }, logout: vi.fn() }, false, onToggle);

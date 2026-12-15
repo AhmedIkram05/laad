@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { LogIn, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -13,16 +13,30 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  // ProtectedRoute/AdminRoute stash the attempted path on /login (FE-42);
+  // only honour internal paths so state can never become an open redirect.
+  const fromState = location.state?.from;
+  const fromPath =
+    typeof fromState === "string"
+      ? fromState
+      : fromState && typeof fromState.pathname === "string"
+        ? `${fromState.pathname}${fromState.search || ""}`
+        : null;
+  const destination =
+    fromPath && fromPath.startsWith("/") && !fromPath.startsWith("//") && fromPath !== "/login"
+      ? fromPath
+      : "/dashboard";
   const { login, user } = useAuth();
 
   // Already signed in (e.g. navigated back to /login): go to the dashboard
   // instead of showing a redundant login form (FE-28).
   useEffect(() => {
     if (user) {
-      navigate("/dashboard", { replace: true });
+      navigate(destination, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, destination]);
 
   const registered = searchParams.get("registered");
 
@@ -47,7 +61,7 @@ export default function Login() {
       const data = await res.json();
       login(data.access_token);
       toast.success("Welcome back!");
-      navigate("/dashboard", { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       if (err?.status === 429) {
         toast.error("Too many attempts. Please wait a moment and try again.");

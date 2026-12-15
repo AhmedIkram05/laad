@@ -53,6 +53,18 @@ describe("API Client", () => {
       expect(calledUrl).toContain("atm_id=ATM-001");
     });
 
+    it("does not double-encode params (FE-43)", async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+      const { fetchAnomalies } = await import("../../api/api");
+      await fetchAnomalies(1, null, "score", null, null, "ATM 001");
+      const calledUrl = global.fetch.mock.calls[0][0];
+      expect(calledUrl).toContain("atm_id=ATM+001");
+      expect(calledUrl).not.toContain("%2520");
+    });
+
     it("throws on non-ok response", async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: false,
@@ -64,15 +76,17 @@ describe("API Client", () => {
   });
 
   describe("fetchEntities", () => {
-    it("correct endpoint", async () => {
+    it("correct endpoint and real { entities } response shape", async () => {
+      // Real backend shape: { entities: [...] } (analytics_router.list_entities)
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: () => Promise.resolve([{ id: "ATM-001" }]),
+        json: () => Promise.resolve({ entities: [{ atm_id: "ATM-001" }] }),
       });
       const { fetchEntities } = await import("../../api/api");
       const result = await fetchEntities();
       expect(global.fetch.mock.calls[0][0]).toBe("/api/analytics/entities");
-      expect(result).toEqual([{ id: "ATM-001" }]);
+      expect(result).toEqual({ entities: [{ atm_id: "ATM-001" }] });
+      expect(result.entities).toEqual([{ atm_id: "ATM-001" }]);
     });
   });
 
@@ -114,18 +128,6 @@ describe("API Client", () => {
     });
   });
 
-  describe("fetchMetrics", () => {
-    it("correct endpoint with params", async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-      const { fetchMetrics } = await import("../../api/api");
-      await fetchMetrics(48, 30);
-      expect(global.fetch.mock.calls[0][0]).toContain("/api/analysis/metrics?hours=48&bucket_minutes=30");
-    });
-  });
-
   describe("queryRAG", () => {
     it("sends POST with correct body", async () => {
       global.fetch = vi.fn().mockResolvedValue({
@@ -145,20 +147,6 @@ describe("API Client", () => {
     });
   });
 
-  describe("submitRAGFeedback", () => {
-    it("sends POST with feedback", async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-      const { submitRAGFeedback } = await import("../../api/api");
-      await submitRAGFeedback("q123", { rating: 5 });
-      const body = JSON.parse(global.fetch.mock.calls[0][1].body);
-      expect(body.query_id).toBe("q123");
-      expect(body.feedback.rating).toBe(5);
-    });
-  });
-
   describe("getRAGHistory", () => {
     it("correct endpoint with pagination", async () => {
       global.fetch = vi.fn().mockResolvedValue({
@@ -168,18 +156,6 @@ describe("API Client", () => {
       const { getRAGHistory } = await import("../../api/api");
       await getRAGHistory(10, 20);
       expect(global.fetch.mock.calls[0][0]).toContain("/api/rag/history?limit=10&offset=20");
-    });
-  });
-
-  describe("getRAGStats", () => {
-    it("correct endpoint", async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-      const { getRAGStats } = await import("../../api/api");
-      await getRAGStats();
-      expect(global.fetch.mock.calls[0][0]).toBe("/api/rag/stats");
     });
   });
 });

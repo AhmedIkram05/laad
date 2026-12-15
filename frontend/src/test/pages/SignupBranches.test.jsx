@@ -104,6 +104,35 @@ describe("Signup branches", () => {
     });
   });
 
+  it("shows the server detail and stays put on a 403 (admin-only register, FE-37)", async () => {
+    const { toast } = await import("sonner");
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.resolve({ detail: "Registration is restricted to admins" }),
+    });
+    await renderSignup();
+    fill("user1", "password123", "password123");
+    fireEvent.click(screen.getByText("Create Account"));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("Registration is restricted to admins");
+    });
+    expect(screen.queryByText("Create an account")).toBeDefined();
+  });
+
+  it("blocks passwords over the 72-byte bcrypt limit (FE-49)", async () => {
+    const { toast } = await import("sonner");
+    global.fetch = vi.fn();
+    await renderSignup();
+    const long = "a".repeat(73);
+    fill("user1", long, long);
+    fireEvent.click(screen.getByText("Create Account"));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("Password must be at most 72 bytes");
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it("navigates to login from footer button", async () => {
     await renderSignup();
     fireEvent.click(screen.getByText("Already have an account? Sign in"));

@@ -30,8 +30,8 @@ describe("api error branches", () => {
 
   it("maps 429 to rate-limit message", async () => {
     global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 });
-    const { getRAGStats } = await import("../../api/api");
-    await expect(getRAGStats()).rejects.toThrow("Too many requests");
+    const { getRAGHistory } = await import("../../api/api");
+    await expect(getRAGHistory()).rejects.toThrow("Too many requests");
   });
 
   it("maps AbortError to timeout message", async () => {
@@ -44,8 +44,8 @@ describe("api error branches", () => {
 
   it("rethrows non-abort network errors", async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error("boom"));
-    const { fetchMetrics } = await import("../../api/api");
-    await expect(fetchMetrics()).rejects.toThrow("boom");
+    const { fetchEntities } = await import("../../api/api");
+    await expect(fetchEntities()).rejects.toThrow("boom");
   });
 });
 

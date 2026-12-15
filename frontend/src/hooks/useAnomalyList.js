@@ -97,11 +97,10 @@ export function useAnomalyList({ isActive = 1, isStarred = null }) {
         setAllAnomalies(anomalyRes?.data || []);
         setServerTotal(anomalyRes?.total ?? anomalyRes?.data?.length ?? 0);
         setFetchError(false);
-      } catch (err) {
+      } catch {
         if (cancelled) return;
         // Fetch failures must be distinguishable from an empty result.
         setFetchError(true);
-        console.error("Failed to fetch anomalies.", err);
       } finally {
         inFlight = false;
         if (!cancelled) setLoading(false);

@@ -15,7 +15,12 @@ export default function Signup() {
   const navigate = useNavigate();
 
   const passwordsMatch = password === confirmPassword;
-  const passwordValid = password.length >= 8;
+  // Backend enforces 8..72 UTF-8 bytes (bcrypt window); mirror both bounds
+  // here so multibyte passwords that look long enough in chars still pass
+  // (FE-49).
+  const passwordBytes = new TextEncoder().encode(password).length;
+  const passwordValid = passwordBytes >= 8 && passwordBytes <= 72;
+  const passwordTooLong = passwordBytes > 72;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -26,7 +31,11 @@ export default function Signup() {
     }
 
     if (!passwordValid) {
-      toast.error("Password must be at least 8 characters");
+      toast.error(
+        passwordTooLong
+          ? "Password must be at most 72 bytes"
+          : "Password must be at least 8 characters"
+      );
       return;
     }
 
@@ -93,7 +102,9 @@ export default function Signup() {
                 {password && !passwordValid && (
                   <p className="text-xs text-destructive flex items-center gap-1">
                     <AlertCircle className="w-3 h-3" />
-                    Must be at least 8 characters
+                    {passwordTooLong
+                      ? "Must be at most 72 bytes"
+                      : "Must be at least 8 characters"}
                   </p>
                 )}
               </div>
