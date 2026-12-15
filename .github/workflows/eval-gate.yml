@@ -28,11 +28,19 @@ concurrency:
 
 jobs:
   eval:
+    # INF-16: only same-repo events run this job, so fork PRs never request
+    # the rag-eval environment (job-level `environment:` would otherwise
+    # pend fork jobs on approval even though they can never run the eval).
+    # Fork PRs run the separate fork-skip job below (no environment, no
+    # secrets).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # INF-16: provider secrets are only exposed to same-repo code, and the
-    # rag-eval environment (configure required reviewers in repo settings)
-    # gates the run. Fork PRs never receive secrets.
+    # rag-eval environment gates the run. CAVEAT: required reviewers must be
+    # configured in repo settings (Settings > Environments > rag-eval);
+    # without them GitHub auto-creates the environment UNPROTECTED and this
+    # job runs with no manual-approval gate. Fork PRs never receive secrets.
     environment: rag-eval
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -47,29 +55,41 @@ jobs:
           echo "No provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); the RAG eval gate FAILS on same-repo events rather than skipping." >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
-      - name: Skip with warning on fork PRs (no secrets by design)
-        if: env.WANDB_API_KEY == '' && env.OPENROUTER_API_KEY == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-        env:
-          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          echo "::warning::RAG eval gate skipped: fork PRs receive no secrets — eval did not run, no regression check."
-          echo "Fork PR: no provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); skipping RAG eval gate." >> "$GITHUB_STEP_SUMMARY"
-
       - name: Start eval services
         if: (env.WANDB_API_KEY != '' || env.OPENROUTER_API_KEY != '') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MCP_AUTH_TOKEN: ${{ secrets.MCP_AUTH_TOKEN }}
         run: |
-          # INF-29: mcp-server now requires MCP_AUTH_TOKEN in compose; use the
-          # configured secret when present, else an ephemeral per-run token
-          # shared by every service in this compose invocation.
-          if [ -z "${{ secrets.MCP_AUTH_TOKEN }}" ]; then
-            echo "MCP_AUTH_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          else
-            echo "MCP_AUTH_TOKEN=${{ secrets.MCP_AUTH_TOKEN }}" >> "$GITHUB_ENV"
+          # INF-29: mcp-server now requires MCP_AUTH_TOKEN in compose. This
+          # step only runs after the fail-closed provider-secret check above
+          # (a same-repo event with no provider key exits 1 before compose),
+          # so generating an ephemeral token here cannot mask that failure.
+          # Writing only to $GITHUB_ENV does NOT set the variable in the
+          # current shell — export in-step for this compose invocation AND
+          # write $GITHUB_ENV so later steps (backend seed, eval-ragas) reuse
+          # the same values.
+          if [ -z "$MCP_AUTH_TOKEN" ]; then
+            MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+            export MCP_AUTH_TOKEN
           fi
+          echo "MCP_AUTH_TOKEN=$MCP_AUTH_TOKEN" >> "$GITHUB_ENV"
+          # mcp-server depends_on postgres/redis (service_healthy) and both
+          # require passwords in compose (${VAR:?} interpolation); the
+          # backend seed step likewise requires JWT_SECRET_KEY. Use ephemeral
+          # per-run values (throwaway CI credentials, like ci.yml's test DB
+          # password), consistent for postgres+mcp+backend in this and later
+          # steps via export + $GITHUB_ENV.
+          POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          REDIS_PASSWORD="$(openssl rand -hex 32)"
+          JWT_SECRET_KEY="$(openssl rand -hex 32)"
+          export POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET_KEY
+          {
+            echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+            echo "REDIS_PASSWORD=$REDIS_PASSWORD"
+            echo "JWT_SECRET_KEY=$JWT_SECRET_KEY"
+          } >> "$GITHUB_ENV"
           docker compose --profile test up -d \
             postgres_test chromadb redis ollama ollama-init mcp-server
           docker compose run --rm backend \
@@ -93,3 +113,16 @@ jobs:
             docs/eval/baseline.json
             eval_results/
           if-no-files-found: warn
+
+  # INF-16: fork PRs never receive secrets and must never request the
+  # rag-eval environment, so they get this standalone warning job instead
+  # of the environment-gated eval job above.
+  fork-skip:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Skip with warning on fork PRs (no secrets by design)
+        run: |
+          echo "::warning::RAG eval gate skipped: fork PRs receive no secrets — eval did not run, no regression check."
+          echo "Fork PR: no provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); skipping RAG eval gate." >> "$GITHUB_STEP_SUMMARY"

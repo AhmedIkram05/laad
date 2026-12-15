@@ -178,7 +178,7 @@ describe("AnomalyListPage filters", () => {
     const clearSpy = vi.spyOn(window, "clearInterval");
     const { unmount } = await renderList([anomaly({ id: 1 })]);
     await screen.findByText("Network Timeout");
-    const tick = setSpy.mock.calls.find(([fn, ms]) => ms === 30_000);
+    const tick = setSpy.mock.calls.find(([, ms]) => ms === 30_000);
     expect(tick).toBeDefined();
     await act(async () => { tick[0](); });
     unmount();

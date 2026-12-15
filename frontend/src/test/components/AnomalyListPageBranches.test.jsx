@@ -20,7 +20,7 @@ const anomaly = (overrides = {}) => ({
 });
 
 function makeFetch({ anomalies = [anomaly()], entities = [], anomaliesError = null, entitiesError = false, starOk = true, completeOk = true } = {}) {
-  return vi.fn().mockImplementation((url, opts = {}) => {
+  return vi.fn().mockImplementation((url, _opts = {}) => {
     if (String(url).includes("/api/analytics/entities")) {
       if (entitiesError) return Promise.reject(new Error("entities down"));
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ entities }) });

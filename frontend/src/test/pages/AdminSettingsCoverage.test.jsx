@@ -798,11 +798,8 @@ describe("AdminSettings - extended coverage", () => {
       timestamp: "2025-01-01T12:00:00",
     }));
 
-    let currentOffset = 0;
     mockFetch((url, opts) => {
       if (url.includes("/api/admin/ingestion-errors")) {
-        const urlObj = new URL(url, "http://localhost");
-        currentOffset = parseInt(urlObj.searchParams.get("offset") || "0");
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve({ data: errors, total: 25 }),
@@ -1006,7 +1003,7 @@ describe("AdminSettings - extended coverage", () => {
   it("toasts an error when retention fetch fails (FE-39)", async () => {
     const { toast } = await import("sonner");
 
-    mockFetch((url, opts) => {
+    mockFetch((url, _opts) => {
       if (url.includes("/api/admin/retention")) {
         return Promise.reject(new Error("Network error"));
       }

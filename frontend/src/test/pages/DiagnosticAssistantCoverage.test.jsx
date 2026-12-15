@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthContext } from "../../auth/useAuth";
-import { RAGContext } from "../../providers/RAGProvider";
+import { RAGContext } from "../../providers/RAGContext";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("chart.js", () => ({
@@ -1230,8 +1230,7 @@ describe("Analytics Coverage", () => {
     await renderComponent();
 
     await waitFor(() => {
-      const breakdown = screen.getByText("Events by Source Breakdown").closest("[class*='card']") ||
-        screen.getByText("Events by Source Breakdown").parentElement?.parentElement;
+      expect(screen.getByText("Events by Source Breakdown")).toBeDefined();
       // Verify that the sources are rendered
       expect(screen.getByText("ATM Application")).toBeDefined();
       expect(screen.getByText("Hardware Sensor")).toBeDefined();

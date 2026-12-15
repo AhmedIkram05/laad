@@ -1,8 +1,7 @@
-import { createContext, useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { queryRAG } from "../api/api";
 import { toast } from "sonner";
-
-const RAGContext = createContext(null);
+import { RAGContext } from "./RAGContext";
 
 const INITIAL_MESSAGE = {
   id: 0,
@@ -169,5 +168,3 @@ export function RAGProvider({ children }) {
     </RAGContext.Provider>
   );
 }
-
-export { RAGContext };

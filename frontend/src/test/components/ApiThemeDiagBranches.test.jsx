@@ -97,7 +97,7 @@ describe("DiagnosticAssistant branches", () => {
   });
 
   async function renderDA(ragOverrides = {}) {
-    const { RAGContext } = await import("../../providers/RAGProvider");
+    const { RAGContext } = await import("../../providers/RAGContext");
     const { default: DiagnosticAssistant } = await import("../../pages/DiagnosticAssistant");
     const base = {
       messages: [{ id: 0, role: "assistant", content: "Hello!" }],
@@ -147,7 +147,7 @@ describe("DiagnosticAssistant branches", () => {
 
   it("shows history skeletons while history loads", async () => {
     global.fetch = vi.fn().mockImplementation(() => new Promise(() => {}));
-    const { RAGContext } = await import("../../providers/RAGProvider");
+    const { RAGContext } = await import("../../providers/RAGContext");
     const { default: DiagnosticAssistant } = await import("../../pages/DiagnosticAssistant");
     render(
       <AuthContext.Provider value={{ user: null, token: null, login: vi.fn(), logout: vi.fn(), loading: false }}>

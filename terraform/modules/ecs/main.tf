@@ -576,7 +576,7 @@ resource "aws_s3_bucket_policy" "alb_logs" {
       Effect    = "Allow"
       Principal = { AWS = [data.aws_elb_service_account.main.arn] }
       Action    = ["s3:PutObject"]
-      Resource  = ["${aws_s3_bucket.alb_logs[0].arn}/AWSLogs/${data.aws_caller_identity.current.account_id}/*"]
+      Resource  = ["${aws_s3_bucket.alb_logs[0].arn}/alb/AWSLogs/${data.aws_caller_identity.current.account_id}/*"]
     }]
   })
 }
@@ -605,6 +605,13 @@ resource "aws_lb" "main" {
     precondition {
       condition     = var.environment != "production" || var.alb_certificate_arn != ""
       error_message = "INF-07: alb_certificate_arn must be set when environment = \"production\" (HTTPS:443 listener). Set a real ACM certificate ARN for your domain in tfvars, or use a non-production environment for the demo stack."
+    }
+    # INF-42: production must not silently apply with the backend localhost
+    # ALLOWED_HOSTS default. Set the exact ALB DNS name + CloudFront domain
+    # in tfvars before the first production apply (no wildcards).
+    precondition {
+      condition     = var.environment != "production" || var.allowed_hosts != ""
+      error_message = "INF-42: allowed_hosts must be set when environment = \"production\" (exact ALB DNS name and CloudFront domain, comma-separated, no wildcards). Set allowed_hosts in tfvars before apply, or use a non-production environment for the demo stack."
     }
   }
 
@@ -743,6 +750,10 @@ resource "aws_ecs_service" "api" {
 
   depends_on = [aws_lb_listener.main]
 
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+
   tags = {
     Name        = "laad-api"
     Environment = var.environment
@@ -768,6 +779,10 @@ resource "aws_ecs_service" "consumer" {
     subnets          = var.private_subnet_ids
     security_groups  = [var.ecs_consumer_sg_id]
     assign_public_ip = false
+  }
+
+  lifecycle {
+    ignore_changes = [desired_count]
   }
 
   tags = {

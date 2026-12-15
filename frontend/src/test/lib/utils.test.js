@@ -58,7 +58,8 @@ describe("Utility functions", () => {
 
     it("handles conditional classes", async () => {
       const { cn } = await import("../../lib/utils");
-      const result = cn("base", false && "hidden", "visible");
+      const includeHidden = false;
+      const result = cn("base", includeHidden && "hidden", "visible");
       expect(result).toBe("base visible");
     });
   });

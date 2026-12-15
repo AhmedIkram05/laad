@@ -599,7 +599,7 @@ services:
       - ./frontend/playwright.config.js:/workspace/playwright.config.js
       - ./frontend/e2e:/workspace/e2e
     environment:
-      BASE_URL: http://frontend:80
+      BASE_URL: http://frontend:8080
 
 # INF-41: segmented networks. `data` is internal-only (no outbound, no host
 # port publishing reaches it except via the explicit localhost binds on the

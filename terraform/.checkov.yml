@@ -27,7 +27,9 @@ skip-check:
 
   # ── ECS: CloudWatch log groups, ALB listener, task definitions (dev) ──
   # (ALB access logs + deletion protection are implemented, INF-07: CKV_AWS_91,
-  # CKV_AWS_131, CKV_AWS_150 and CKV2_AWS_20 deliberately NOT suppressed.)
+  # CKV_AWS_131 and CKV_AWS_150 deliberately NOT suppressed. CKV2_AWS_20 IS
+  # suppressed below: the HTTP->HTTPS redirect is a cert-gated dynamic block
+  # checkov's graph cannot resolve statically.)
   - CKV_AWS_2
   - CKV_AWS_158
   - CKV_AWS_336
@@ -47,8 +49,6 @@ skip-check:
 
   # ── Frontend: CloudFront / S3 (dev, behind OAC) ──
   - CKV_AWS_68
-  - CKV_AWS_86
-  - CKV_AWS_174
   - CKV_AWS_310
   - CKV_AWS_374
   - CKV2_AWS_32

@@ -31,6 +31,11 @@
 # kafka_tls_secret_arn   = "arn:aws:secretsmanager:..."
 
 # Exact ALLOWED_HOSTS (INF-42, after first apply — no wildcards):
+# REQUIRED for production before apply: the ecs module precondition fails
+# the plan when environment = "production" and allowed_hosts is empty, so
+# set the exact hosts in tfvars before the first production apply (for a
+# first apply, use the planned ALB/CloudFront names or apply dev first,
+# read the outputs, then set this and re-apply).
 # allowed_hosts = "<alb-dns-name>,<dist-id>.cloudfront.net"
 
 # RAG provider keys (INF-24, sensitive — tfvars is gitignored):
