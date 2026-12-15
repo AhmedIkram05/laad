@@ -124,6 +124,7 @@ variables {
   consumer_image_tag         = "abc1234deadbeef"
   generator_image_tag        = "abc1234deadbeef"
   alb_certificate_arn        = "arn:aws:acm:eu-west-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+  allowed_hosts              = "laad-alb-123.eu-west-2.elb.amazonaws.com,d123.cloudfront.net"
 }
 
 run "test_ecs_variables_plan" {

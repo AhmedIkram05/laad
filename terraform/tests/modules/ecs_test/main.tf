@@ -34,6 +34,7 @@ variable "api_image_tag" { type = string }
 variable "consumer_image_tag" { type = string }
 variable "generator_image_tag" { type = string }
 variable "alb_certificate_arn" { type = string }
+variable "allowed_hosts" { type = string }
 
 module "ecs" {
   source = "../../../modules/ecs"
@@ -68,6 +69,7 @@ module "ecs" {
   consumer_image_tag         = var.consumer_image_tag
   generator_image_tag        = var.generator_image_tag
   alb_certificate_arn        = var.alb_certificate_arn
+  allowed_hosts              = var.allowed_hosts
 }
 
 output "ecs_cluster_name" { value = module.ecs.ecs_cluster_name }
