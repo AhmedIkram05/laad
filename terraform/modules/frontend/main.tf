@@ -226,6 +226,7 @@ resource "aws_wafv2_web_acl_logging_configuration" "cloudfront" {
 # checkov:skip=CKV_AWS_374:CloudFront origin shield disabled for cost reasons
 # checkov:skip=CKV_AWS_68:CloudFront WAF gated off by default (create_cloudfront_waf, INF-34 cost decision)
 # checkov:skip=CKV_AWS_86:CloudFront custom SSL cert not configured for dev
+# checkov:skip=CKV_AWS_174:Cloudfront default certificate in use until a custom domain + ACM cert is provisioned (INF-07 operator step); TLSv1.2_2021 minimum enforced below
 resource "aws_cloudfront_distribution" "main" {
   enabled    = true
   web_acl_id = var.create_cloudfront_waf ? aws_wafv2_web_acl.cloudfront[0].arn : null

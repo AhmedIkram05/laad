@@ -48,6 +48,10 @@ skip-check:
   - CKV_AWS_184
 
   # ── Frontend: CloudFront / S3 (dev, behind OAC) ──
+  # CKV_AWS_174: Cloudfront default certificate in use until a custom domain
+  # + ACM cert is provisioned (INF-07 operator step); TLSv1.2_2021 minimum
+  # protocol is enforced on the distribution.
+  - CKV_AWS_174
   - CKV_AWS_68
   - CKV_AWS_310
   - CKV_AWS_374
