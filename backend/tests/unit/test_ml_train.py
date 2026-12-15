@@ -709,9 +709,9 @@ class TestCalibrateConfidenceThreshold:
         probas = np.array([[0.9, 0.1]] * 4 + [[0.2, 0.8]] * 4)
         y_true = np.array([0] * 4 + [1] * 4)
         threshold = _calibrate_confidence_threshold(probas, y_true, normal_idx=0)
-        # Every threshold <=0.80 gives F1=1; tie resolves conservatively
-        # (float sweep steps make the exact top step brittle — bound it).
-        assert 0.75 <= threshold <= 0.85
+        # Every threshold <=0.80 gives F1=1; tie resolves to the LOWEST
+        # threshold (strict improvement only, ML-20 follow-up) = first step.
+        assert threshold == pytest.approx(0.05)
 
     def test_single_class_or_empty_falls_back_to_default(self):
         from backend.src.anomaly_detection.ml.train import (

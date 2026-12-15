@@ -12,6 +12,7 @@ report.py --runtime renders the same shapes from these rows.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -36,31 +37,42 @@ _REDACT_ARG_KEYS = {
 }
 
 
+def _redact_marker(value) -> dict:
+    text = "" if value is None else str(value)
+    digest = hashlib.sha256(text.encode()).hexdigest()[:8]
+    return {"redacted": True, "len": len(text), "sha256_8": digest}
+
+
+def _redact_value(value):
+    """Apply the string/length rules recursively (lists included)."""
+    if isinstance(value, dict):
+        return redact_tool_args(value)
+    if isinstance(value, list):
+        return [_redact_value(v) for v in value]
+    if isinstance(value, str) and len(value) > 64:
+        return _redact_marker(value)
+    return value
+
+
 def redact_tool_args(args) -> dict:
     """Return a telemetry-safe copy of tool arguments (RAG-42).
 
-    Sensitive keys and long strings are replaced by a length+hash marker
-    (distinct values stay distinct for dedup); small scalars and known
-    safe scoping/filter values (atm_id, top_k, limit, ...) pass through.
+    Sensitive keys (matched case-insensitively) and long strings are
+    replaced by a length+hash marker (distinct values stay distinct for
+    dedup); nested dicts and list elements are redacted recursively so a
+    list of secrets cannot slip through. Small scalars and known safe
+    scoping/filter values (atm_id, top_k, limit, ...) pass through.
     """
     if not isinstance(args, dict):
         return {}
     out: dict = {}
     for key, value in args.items():
-        if key in _REDACT_ARG_KEYS or (isinstance(value, str) and len(value) > 64):
-            text = "" if value is None else str(value)
-            import hashlib
-
-            digest = hashlib.sha256(text.encode()).hexdigest()[:8]
-            out[key] = {"redacted": True, "len": len(text), "sha256_8": digest}
+        if str(key).lower() in _REDACT_ARG_KEYS:
+            out[key] = _redact_marker(value)
         elif isinstance(value, dict):
             out[key] = redact_tool_args(value)
-        elif isinstance(value, list):
-            out[key] = [
-                redact_tool_args(v) if isinstance(v, dict) else v for v in value
-            ]
         else:
-            out[key] = value
+            out[key] = _redact_value(value)
     return out
 
 

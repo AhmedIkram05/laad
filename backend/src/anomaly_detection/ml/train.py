@@ -227,9 +227,11 @@ def _calibrate_confidence_threshold(
     Mirrors the inference rule in ``ml_detector._run_ml_ensemble``: a window
     is predicted anomalous iff its argmax class is not NORMAL and the max
     probability reaches the threshold. Sweeps 0.05..0.95; ties resolve to
-    the highest threshold (most conservative at equal F1). Falls back to
-    ``DEFAULT_CONFIDENCE_THRESHOLD`` when the holdout has no probas or only
-    one of normal/anomaly, so no threshold is invented from degenerate data.
+    the LOWEST threshold (strict improvement only — the first, least
+    extreme threshold wins). Falls back to
+    ``DEFAULT_CONFIDENCE_THRESHOLD`` when the holdout has no probas, only
+    one of normal/anomaly, or no threshold achieves F1 > 0 (degenerate
+    holdout: no threshold is invented from data with no signal).
     Class-balanced sample weights inflate rare-class probabilities, which is
     exactly why a fixed 0.70 is uncalibrated (ML-20).
     """
@@ -249,9 +251,11 @@ def _calibrate_confidence_threshold(
     for thresh in np.linspace(0.05, 0.95, 91):
         y_pred = (is_anomaly_pred_class & (confidence >= thresh)).astype(int)
         _precision, _recall, f1 = _binary_detection_metrics(y_anomaly, y_pred)
-        if f1 >= best_f1:
+        if f1 > best_f1:
             best_f1 = f1
             best_threshold = float(thresh)
+    if best_f1 == 0.0:
+        return DEFAULT_CONFIDENCE_THRESHOLD
     log.info(
         "XGB confidence calibration: best_threshold=%.2f (holdout F1=%.4f)",
         best_threshold,
@@ -528,7 +532,13 @@ def _train_and_evaluate_xgb(
     label_strings: list[str],
     le: LabelEncoder,
 ) -> tuple[
-    xgb.XGBClassifier, float, float, float | None, float | None, float, np.ndarray
+    xgb.XGBClassifier,
+    float,
+    float,
+    float | None,
+    float | None,
+    float,
+    np.ndarray | None,
 ]:
     """Fit XGBoost on the train split, evaluate, then refit on all windows.
 
@@ -537,7 +547,10 @@ def _train_and_evaluate_xgb(
     the champion refit on all windows; the threshold is calibrated on the
     temporal holdout with the train-split model (ML-20), and the importances
     are captured from that same train-split model before the refit so IF
-    feature selection never sees holdout labels (ML-22).
+    feature selection never sees holdout labels (ML-22). When a class
+    exists only in the holdout the train-split fit is impossible, so the
+    importances are None (selection falls back to all features) rather
+    than leaking holdout labels through an all-windows fit.
     """
     print(f"Training XGBoost classifier on {len(X_all)} windows (class-balanced)...")
     clf = xgb.XGBClassifier(
@@ -563,6 +576,7 @@ def _train_and_evaluate_xgb(
     X_tr, y_tr = X_all[train_mask], y[train_mask]
     w_tr = sample_weights[train_mask]
     missing_from_train = set(np.unique(y)) - set(np.unique(y_tr))
+    importances_untrusted = bool(missing_from_train)
     if missing_from_train:
         log.warning(
             "Classes %s appear only in the temporal holdout; fitting on all "
@@ -576,9 +590,14 @@ def _train_and_evaluate_xgb(
     clf.fit(X_tr, y_tr, sample_weight=w_tr)
     # ML-22: capture train-split-only importances before the all-windows
     # refit below, so IF feature selection cannot leak holdout labels.
-    train_feature_importances = np.asarray(
-        clf.feature_importances_, dtype=np.float64
-    ).copy()
+    # When the fallback above fit on all windows (a class was holdout-only),
+    # those importances ARE holdout-tainted, so report None instead and let
+    # selection fall back to all features downstream.
+    train_feature_importances = (
+        None
+        if importances_untrusted
+        else np.asarray(clf.feature_importances_, dtype=np.float64).copy()
+    )
 
     macro_f1 = None
     train_class_counts = Counter(
@@ -699,16 +718,27 @@ def _train_and_evaluate_xgb(
 
 
 def _select_if_features(
-    clf_or_importances: xgb.XGBClassifier | np.ndarray,
+    clf_or_importances: xgb.XGBClassifier | np.ndarray | None,
 ) -> tuple[list[int], list[str]]:
     """Select top-K IF features from XGBoost importance and persist the indices.
 
     Accepts either a classifier or a raw importance vector; the training
     pipeline passes the train-split-only importances captured before the
     champion refit, so selection never sees holdout labels (ML-22).
+    ``None`` (the holdout-only-class fallback, whose importances would be
+    holdout-tainted) selects ALL features instead of leaking.
 
     Returns (if_feature_indices, if_feature_names).
     """
+    if clf_or_importances is None:
+        if_feature_indices = list(range(FEATURE_COUNT))
+        if_feature_names = list(FEATURE_NAMES)
+        _atomic_write_json(ARTIFACT_DIR / "if_feature_indices.json", if_feature_indices)
+        mlflow.log_artifact(str(ARTIFACT_DIR / "if_feature_indices.json"))
+        print(
+            f"IF feature selection skipped (untrusted importances); using all {FEATURE_COUNT} features"
+        )
+        return if_feature_indices, if_feature_names
     importance = np.asarray(
         getattr(clf_or_importances, "feature_importances_", clf_or_importances),
         dtype=np.float64,
@@ -770,18 +800,29 @@ def _fit_and_calibrate_if(
     )
 
     # Grid search on a chronological slice of the fit subset, never on the
-    # calibration/evaluation normals.
+    # calibration/evaluation normals. Anomalies are likewise restricted to
+    # the fit period (ML-22): tuning hyper-parameters against later
+    # (calibration-period) anomalies would leak them into model selection.
     fit_times = [t for t, keep in zip(normal_times, if_fit_mask) if keep]
     grid_fit_mask, grid_val_mask = _temporal_split(fit_times, 0.75)
     X_grid_fit = X_normal_fit_if[grid_fit_mask]
     X_grid_val = X_normal_fit_if[grid_val_mask]
+    anomaly_times = [t for t, lb in zip(times, labels) if lb is not None]
+    if fit_times and len(anomaly_times) == len(X_anomaly_scaled_if):
+        fit_cutoff = max(fit_times)
+        grid_anomaly_mask = np.array(
+            [t <= fit_cutoff for t in anomaly_times], dtype=bool
+        )
+        X_grid_anomaly = X_anomaly_scaled_if[grid_anomaly_mask]
+    else:
+        X_grid_anomaly = X_anomaly_scaled_if
     log.info(
         "IF grid search: %d train / %d val normal + %d anomaly windows",
         len(X_grid_fit),
         len(X_grid_val),
-        len(X_anomaly_scaled_if),
+        len(X_grid_anomaly),
     )
-    best_if_params = _grid_search_if(X_grid_fit, X_grid_val, X_anomaly_scaled_if)
+    best_if_params = _grid_search_if(X_grid_fit, X_grid_val, X_grid_anomaly)
 
     log.info(
         "IF chronological split: %d fit / %d calibration normal windows",

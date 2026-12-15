@@ -151,10 +151,21 @@ class TestDBConfigKeyCount:
     """Test that DB_CONFIG has the expected keys."""
 
     def test_db_config_has_five_keys(self):
-        """DB_CONFIG contains host, port, dbname, user, password."""
+        """DB_CONFIG contains the psycopg2 connection keys plus timeouts."""
         import backend.src.database.config as cfg
 
-        expected_keys = {"host", "port", "dbname", "user", "password"}
+        expected_keys = {
+            "host",
+            "port",
+            "dbname",
+            "user",
+            "password",
+            "connect_timeout",
+            "keepalives",
+            "keepalives_idle",
+            "keepalives_interval",
+            "keepalives_count",
+        }
         assert set(cfg.DB_CONFIG.keys()) == expected_keys
 
     def test_db_config_port_is_int(self):

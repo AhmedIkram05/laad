@@ -850,19 +850,19 @@ class TestSmallRagModules:
         from backend.src.rag import cache
 
         with patch.object(cache, "get_redis_client", return_value=None):
-            assert cache.get_cached_response("q") is None
-            assert cache.set_cached_response("q", {}) is None
+            assert cache.get_cached_response("q", scope="test-user") is None
+            assert cache.set_cached_response("q", {}, scope="test-user") is None
         bad = MagicMock()
         bad.get.side_effect = RuntimeError("redis")
         bad.set.side_effect = RuntimeError("redis")
         with patch.object(cache, "get_redis_client", return_value=bad):
-            assert cache.get_cached_response("q") is None
-            assert cache.set_cached_response("q", {}) is None
+            assert cache.get_cached_response("q", scope="test-user") is None
+            assert cache.set_cached_response("q", {}, scope="test-user") is None
         client = MagicMock()
         client.get.return_value = "not-json{"
         with patch.object(cache, "get_redis_client", return_value=client):
-            assert cache.get_cached_response("q") is None
-        assert len(cache.get_query_hash("  Hello ")) == 16
+            assert cache.get_cached_response("q", scope="test-user") is None
+        assert len(cache.get_query_hash("  Hello ", scope="test-user")) == 16
 
     def test_rate_limiter(self):
         from backend.src.rag.llm_client import RateLimiter
@@ -1203,13 +1203,15 @@ class TestGapClosers:
         client = MagicMock()
         client.get.return_value = _json.dumps({"answer": "cached!"})
         with patch.object(cache, "get_redis_client", return_value=client):
-            assert cache.get_cached_response("q") == {"answer": "cached!"}
-            cache.set_cached_response("q", {"answer": "cached!"})
+            assert cache.get_cached_response("q", scope="test-user") == {
+                "answer": "cached!"
+            }
+            cache.set_cached_response("q", {"answer": "cached!"}, scope="test-user")
             client.set.assert_called_once()
         miss_client = MagicMock()
         miss_client.get.return_value = None
         with patch.object(cache, "get_redis_client", return_value=miss_client):
-            assert cache.get_cached_response("nope") is None
+            assert cache.get_cached_response("nope", scope="test-user") is None
         env = {
             k: v
             for k, v in os.environ.items()

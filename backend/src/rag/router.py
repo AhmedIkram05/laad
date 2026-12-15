@@ -536,30 +536,8 @@ async def query(
             else None
         )
         if cached:
-            return RAGQueryResponse(
-                query_id=cached.get("query_id", 0),
-                answer=cached["answer"],
-                sources=[
-                    SourceChunk(
-                        text=s["text"],
-                        chunk_id=s["chunk_id"],
-                        atm_id=s["atm_id"],
-                        timestamp=s["timestamp"],
-                        confidence_score=s["confidence_score"],
-                    )
-                    for s in cached.get("sources", [])
-                ],
-                uncertainty_score=cached.get("uncertainty_score", 0.5),
-                confidence_level=cached.get("confidence_level", "medium"),
-                is_uncertain=cached.get("is_uncertain", False),
-                recommendation=cached.get("recommendation", "Review recommended"),
-                model_used="cache",
-                self_consistency_score=cached.get("self_consistency_score"),
-                verbalized_confidence=cached.get("verbalized_confidence"),
-                grounding_score=cached.get("grounding_score"),
-                cross_encoder_used=cached.get("cross_encoder_used", False),
-                was_revised=cached.get("was_revised", False),
-                critique_text=cached.get("critique_text"),
+            return await asyncio.to_thread(
+                _build_cached_query_response, cached, user_key, request.query
             )
 
         # Champion = agentic (RAG_CHAMPION=agentic default). Fall back to legacy
@@ -1005,6 +983,55 @@ def _save_query_history_fallback(
     except Exception as e:
         logger.warning(f"Fallback query history save failed: {e}")
         return None
+
+
+def _build_cached_query_response(
+    cached: dict, user_key: str, query: str
+) -> RAGQueryResponse:
+    """Mint a fresh history row for a /query cache hit (RAG-53).
+
+    Mirrors the /agent path: a cached answer still needs its own query id
+    for feedback; never reuse the id from the response that populated
+    the cache (it may belong to another user's equivalent query).
+    """
+    user_id = _get_user_id_from_username(user_key)
+    query_id = _save_query_history(
+        user_id=user_id,
+        query=query,
+        answer=cached["answer"],
+        uncertainty_score=cached.get("uncertainty_score", 0.5),
+    )
+    if query_id is None:
+        query_id = _save_query_history_fallback(
+            query=query,
+            answer=cached["answer"],
+            uncertainty_score=cached.get("uncertainty_score", 0.5),
+        )
+    return RAGQueryResponse(
+        query_id=query_id or 0,
+        answer=cached["answer"],
+        sources=[
+            SourceChunk(
+                text=s["text"],
+                chunk_id=s["chunk_id"],
+                atm_id=s["atm_id"],
+                timestamp=s["timestamp"],
+                confidence_score=s["confidence_score"],
+            )
+            for s in cached.get("sources", [])
+        ],
+        uncertainty_score=cached.get("uncertainty_score", 0.5),
+        confidence_level=cached.get("confidence_level", "medium"),
+        is_uncertain=cached.get("is_uncertain", False),
+        recommendation=cached.get("recommendation", "Review recommended"),
+        model_used="cache",
+        self_consistency_score=cached.get("self_consistency_score"),
+        verbalized_confidence=cached.get("verbalized_confidence"),
+        grounding_score=cached.get("grounding_score"),
+        cross_encoder_used=cached.get("cross_encoder_used", False),
+        was_revised=cached.get("was_revised", False),
+        critique_text=cached.get("critique_text"),
+    )
 
 
 def _build_cached_agent_response(

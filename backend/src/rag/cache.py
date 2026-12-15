@@ -13,21 +13,22 @@ from backend.src.rag.config import config
 logger = logging.getLogger(__name__)
 
 
-def get_query_hash(query: str, scope: str | None = None) -> str:
+def get_query_hash(query: str, scope: str) -> str:
     """Generate a short hash for a query string.
 
-    RAG-53: when a user/tenant scope is supplied it is mixed into the
-    hash so cached answers are never shared across users.
+    RAG-53: scope (user/tenant identity) is REQUIRED and mixed into the
+    hash so cached answers are never shared across users. Callers with
+    no user identity must pass an explicit scope such as "anonymous".
     """
     material = f"{scope}:{query}" if scope else query
     return hashlib.sha256(material.lower().strip().encode()).hexdigest()[:16]
 
 
-def _cache_key(query: str, scope: str | None = None) -> str:
+def _cache_key(query: str, scope: str) -> str:
     return f"rag:response:{get_query_hash(query, scope)}"
 
 
-def get_cached_response(query: str, scope: str | None = None) -> Optional[dict]:
+def get_cached_response(query: str, scope: str) -> Optional[dict]:
     """Get cached response for a query. Returns None on cache miss or error."""
     try:
         client = get_redis_client()
@@ -44,7 +45,7 @@ def get_cached_response(query: str, scope: str | None = None) -> Optional[dict]:
         return None
 
 
-def set_cached_response(query: str, response: dict, scope: str | None = None) -> None:
+def set_cached_response(query: str, response: dict, scope: str) -> None:
     """Cache a response for a query with TTL."""
     try:
         client = get_redis_client()

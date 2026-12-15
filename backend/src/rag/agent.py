@@ -107,6 +107,12 @@ _current_root_span: contextvars.ContextVar[Optional[Any]] = contextvars.ContextV
 )
 # RAG-02: session ATM scope (set by run_agent_query). Absent (None) means
 # unscoped single-tenant/local flow — tool args pass through unchanged.
+# Enforcement is agent-mediated: the MCP adapter holds one long-lived
+# ClientSession with a static bearer header, so there is no clean per-call
+# header/contextvar channel to carry this scope to the MCP server (the
+# in-process transport copies context at task spawn, not per call). Direct
+# MCP clients therefore get no per-ATM scoping — they must present the
+# bearer token (production already fails closed without one in server.py).
 _current_atm_scope: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "rag_atm_scope", default=None
 )
@@ -163,10 +169,25 @@ _intent_provider_lock = threading.Lock()
 
 def _get_intent_provider():
     global _intent_provider
-    if _intent_provider is None:
-        with _intent_provider_lock:
-            if _intent_provider is None:
-                _intent_provider = get_decision_provider()
+    cached = _intent_provider
+    if cached is not None:
+        # Re-resolve when the shared singleton was rotated/closed under us
+        # (RAG-26 semantics live in decision_client). Test fakes are not
+        # JevDecisionClient instances, so they are honoured as-is.
+        from backend.src.rag import decision_client as _dc
+
+        closed = getattr(getattr(cached, "_client", None), "is_closed", None)
+        rotated = (
+            cached.__class__.__name__ == "JevDecisionClient"
+            and _dc._shared_provider is not None
+            and cached is not _dc._shared_provider
+        )
+        if not (isinstance(closed, bool) and closed) and not rotated:
+            return cached
+        _intent_provider = None
+    with _intent_provider_lock:
+        if _intent_provider is None:
+            _intent_provider = get_decision_provider()
     return _intent_provider
 
 
@@ -295,16 +316,52 @@ def _classify_intent(query: str) -> Optional[QueryType]:
 # --------------------------------------------------------------------------
 _ATM_SCOPE_KEYS = ("atm_id", "entity_id")
 
+# Tools whose required ATM argument is filled from the session scope when
+# the caller omits it (RAG-02 review follow-up: get_error_context included).
+_FILL_SCOPE_TOOLS = {
+    "get_machine_history",
+    "get_atm_info",
+    "get_atm_metrics",
+    "query_anomalies",
+    "search_knowledge",
+    "search_events",
+    "get_error_context",
+}
+# Tools whose rows are ATM-bearing by construction (their SQL selects
+# atm_id): a row without the key cannot be proven in-scope, so it drops.
+_ATM_STRICT_TOOLS = {
+    "query_anomalies",
+    "get_anomaly",
+    "get_error_context",
+    "search_events",
+    "get_atm_info",
+}
+# Single-positional-ATM tools: a plain-string arg is the ATM id.
+_POSITIONAL_ATM_TOOLS = {"get_atm_info", "get_machine_history", "get_atm_metrics"}
 
-def _clamp_atm_scope(args: Any, scope: Optional[str]) -> Any:
+
+def _primary_scope_key(tool_name: Optional[str]) -> str:
+    return "entity_id" if tool_name == "get_atm_metrics" else "atm_id"
+
+
+def _clamp_atm_scope(
+    args: Any, scope: Optional[str], tool_name: Optional[str] = None
+) -> Any:
     """Force caller-chosen ATM ids to the session scope when one is set.
 
     Handles the shapes LangChain hands tools: a plain args dict, the
     {"name": ..., "args": {...}, "id": ...} tool-call envelope, kwargs,
-    and positional scalars. Returns a (possibly new) args object; the
-    delegate receives the clamped copy. Scope absent = unchanged.
+    positional tuples, and plain-string scalars. Returns a (possibly new)
+    args object; the delegate receives the clamped copy. Scope absent =
+    unchanged.
     """
     if not scope:
+        return args
+    if isinstance(args, str):
+        return scope if tool_name in _POSITIONAL_ATM_TOOLS else args
+    if isinstance(args, tuple):
+        if args and tool_name in _POSITIONAL_ATM_TOOLS and isinstance(args[0], str):
+            return (scope,) + args[1:]
         return args
     if isinstance(args, dict):
         out = dict(args)
@@ -314,43 +371,71 @@ def _clamp_atm_scope(args: Any, scope: Optional[str]) -> Any:
             for key in _ATM_SCOPE_KEYS:
                 if key in clamped:
                     clamped[key] = scope
-            if out.get("name") in {
-                "get_machine_history",
-                "get_atm_info",
-                "get_atm_metrics",
-                "query_anomalies",
-                "search_knowledge",
-                "search_events",
-            }:
-                # Required/scoped tools: fill the scope even when omitted.
-                primary = (
-                    "entity_id" if out.get("name") == "get_atm_metrics" else "atm_id"
+            name = out.get("name") or tool_name
+            if name in _FILL_SCOPE_TOOLS:
+                primary = _primary_scope_key(
+                    name if isinstance(name, str) else tool_name
                 )
                 clamped.setdefault(primary, scope)
                 if clamped.get(primary) in (None, ""):
                     clamped[primary] = scope
-            nested_input = dict(out)
-            nested_input["args"] = clamped
-            return nested_input
+            out["args"] = clamped
+            return out
         for key in _ATM_SCOPE_KEYS:
             if key in out:
                 out[key] = scope
+        if tool_name in _FILL_SCOPE_TOOLS:
+            primary = _primary_scope_key(tool_name)
+            out.setdefault(primary, scope)
+            if out.get(primary) in (None, ""):
+                out[primary] = scope
         return out
     return args
 
 
-def _clamp_tool_call(input: Any, kwargs: dict, scope: Optional[str]):
+def _clamp_tool_call(
+    input: Any, kwargs: dict, scope: Optional[str], tool_name: Optional[str] = None
+):
     """Clamp (input, kwargs) for _InstrumentedTool entry points (RAG-02)."""
     if not scope:
         return input, kwargs
-    clamped_input = _clamp_atm_scope(input, scope)
+    clamped_input = _clamp_atm_scope(input, scope, tool_name)
     clamped_kwargs = dict(kwargs)
     for key in _ATM_SCOPE_KEYS:
         if key in clamped_kwargs:
             clamped_kwargs[key] = scope
-    # Positional scalar ATM id for single-arg tools is left to the
-    # delegate's schema validation; dict/kwarg shapes are the LLM path.
     return clamped_input, clamped_kwargs
+
+
+def _group_by_arg(args: Any, kwargs: dict) -> Any:
+    if isinstance(kwargs, dict) and kwargs.get("group_by") is not None:
+        return kwargs.get("group_by")
+    if isinstance(args, dict):
+        nested = args.get("args")
+        if isinstance(nested, dict) and nested.get("group_by") is not None:
+            return nested.get("group_by")
+        return args.get("group_by")
+    if isinstance(args, tuple) and len(args) > 1 and isinstance(args[1], str):
+        return args[1]
+    return None
+
+
+def _scoped_block_error(
+    tool_name: str, args: Any, kwargs: dict, scope: Optional[str]
+) -> Optional[str]:
+    """Tools that cannot honour a single-ATM scope are blocked outright."""
+    if not scope:
+        return None
+    if tool_name == "compare_atms":
+        return "compare_atms is blocked in an ATM-scoped session (fleet comparison)"
+    if tool_name == "get_statistics" and _group_by_arg(args, kwargs) in (
+        "atm_id",
+        "fleet",
+    ):
+        return (
+            "get_statistics grouped by atm_id/fleet is blocked in an ATM-scoped session"
+        )
+    return None
 
 
 class _InstrumentedTool(BaseTool):
@@ -367,24 +452,48 @@ class _InstrumentedTool(BaseTool):
             args_schema=tool.args_schema,
         )
 
-    def _run(self, *args: Any, **kwargs: Any) -> Any:
-        args, kwargs = _clamp_tool_call(
-            args[0] if len(args) == 1 else args, kwargs, _current_atm_scope.get()
+    def _prepare(self, input: Any, kwargs: dict):
+        """Shared clamp+block path for every entry point (RAG-02)."""
+        scope = _current_atm_scope.get()
+        error = _scoped_block_error(self.name, input, kwargs, scope)
+        if error:
+            raise ValueError(error)
+        return _clamp_tool_call(input, kwargs, scope, self.name)
+
+    def _blocked_message(self, input: Any, error: str) -> ToolMessage:
+        tool_call_id = "scoped-blocked"
+        if isinstance(input, dict) and input.get("id"):
+            tool_call_id = str(input["id"])
+        return ToolMessage(
+            content=json.dumps({"error": error}),
+            tool_call_id=tool_call_id,
+            name=self.name,
+            status="error",
         )
-        if not isinstance(args, tuple):
-            args = (args,)
-        return self.delegate._run(*args, **kwargs)
+
+    def _run(self, *args: Any, **kwargs: Any) -> Any:
+        raw = args[0] if len(args) == 1 else args
+        prepared, kwargs = self._prepare(raw, kwargs)
+        call_args = prepared if isinstance(prepared, tuple) else (prepared,)
+        result = self.delegate._run(*call_args, **kwargs)
+        result = _scope_filter_tool_result(result, self.name, _current_atm_scope.get())
+        return _sanitize_tool_result(result)
 
     async def _arun(self, *args: Any, **kwargs: Any) -> Any:
-        args, kwargs = _clamp_tool_call(
-            args[0] if len(args) == 1 else args, kwargs, _current_atm_scope.get()
-        )
-        if not isinstance(args, tuple):
-            args = (args,)
-        return self.delegate._arun(*args, **kwargs)
+        raw = args[0] if len(args) == 1 else args
+        prepared, kwargs = self._prepare(raw, kwargs)
+        call_args = prepared if isinstance(prepared, tuple) else (prepared,)
+        result = await self.delegate._arun(*call_args, **kwargs)
+        result = _scope_filter_tool_result(result, self.name, _current_atm_scope.get())
+        return _sanitize_tool_result(result)
 
     def invoke(self, input: Any, config: Optional[dict] = None, **kwargs: Any) -> Any:
-        input, kwargs = _clamp_tool_call(input, kwargs, _current_atm_scope.get())
+        try:
+            input, kwargs = self._prepare(input, kwargs)
+        except ValueError as exc:
+            blocked = self._blocked_message(input, str(exc))
+            self._record(input, 0.0, False, blocked)
+            return blocked
         t0 = time.perf_counter()
         with _tracer.start_as_current_span(f"rag.tool.{self.name}") as span:
             try:
@@ -403,7 +512,12 @@ class _InstrumentedTool(BaseTool):
     async def ainvoke(
         self, input: Any, config: Optional[dict] = None, **kwargs: Any
     ) -> Any:
-        input, kwargs = _clamp_tool_call(input, kwargs, _current_atm_scope.get())
+        try:
+            input, kwargs = self._prepare(input, kwargs)
+        except ValueError as exc:
+            blocked = self._blocked_message(input, str(exc))
+            self._record(input, 0.0, False, blocked)
+            return blocked
         t0 = time.perf_counter()
         with _tracer.start_as_current_span(f"rag.tool.{self.name}") as span:
             try:
@@ -515,26 +629,63 @@ def _wrap_untrusted_content(content: Any) -> Any:
     return content
 
 
-def _scope_filter_tool_result(result: Any, tool_name: str, scope: Optional[str]) -> Any:
-    """Drop a get_anomaly row belonging to a foreign ATM (RAG-02).
+def _row_in_scope(row: Any, tool_name: str, scope: str) -> bool:
+    if not isinstance(row, dict):
+        return tool_name not in _ATM_STRICT_TOOLS
+    atm = row.get("atm_id", row.get("entity_id"))
+    if atm is None:
+        # No ATM key: ATM-bearing tools cannot prove the row is in scope
+        # (conservative drop); generic knowledge rows are kept.
+        return tool_name not in _ATM_STRICT_TOOLS
+    return str(atm) == scope
 
-    The tool is addressed by numeric id, so pre-clamping cannot scope it;
-    when a session scope is present, a returned row for another ATM is
-    replaced with an error payload before it reaches the LLM/evidence.
+
+def _scope_filter_tool_result(result: Any, tool_name: str, scope: Optional[str]) -> Any:
+    """Drop every ATM-bearing row belonging to a foreign ATM (RAG-02).
+
+    Pre-clamping cannot scope id-addressed tools (get_anomaly,
+    get_error_context by correlation id, ...), so results are post-filtered
+    for ALL tools when a session scope is set: rows/chunks/dicts whose
+    atm_id (or entity_id) differs from the scope are removed before the
+    result reaches the LLM or evidence capture. Rows without an ATM key
+    are kept only for non-ATM-bearing tools (generic knowledge, metrics
+    already filtered by the clamped entity argument, ...).
     """
-    if not scope or tool_name != "get_anomaly":
+    if not scope:
         return result
     text = _result_text(result)
     try:
         data = json.loads(text)
     except (ValueError, TypeError):
         return result
-    if isinstance(data, dict) and data.get("atm_id") and str(data["atm_id"]) != scope:
-        redacted = '{"error": "anomaly outside session ATM scope"}'
+
+    def _with_data(new_data: Any) -> Any:
+        payload = json.dumps(new_data)
         if isinstance(result, ToolMessage):
-            return result.model_copy(update={"content": redacted})
-        return redacted
-    return result
+            return result.model_copy(update={"content": payload})
+        return payload
+
+    if isinstance(data, list):
+        filtered = [r for r in data if _row_in_scope(r, tool_name, scope)]
+        return result if len(filtered) == len(data) else _with_data(filtered)
+    if not isinstance(data, dict) or data.get("error") is not None:
+        return result
+    for key in ("rows", "chunks"):
+        rows = data.get(key)
+        if isinstance(rows, list):
+            filtered = [r for r in rows if _row_in_scope(r, tool_name, scope)]
+            if len(filtered) == len(rows):
+                return result
+            out = dict(data)
+            out[key] = filtered
+            if key == "rows" and isinstance(out.get("count"), int):
+                out["count"] = len(filtered)
+            return _with_data(out)
+    if isinstance(data.get("groups"), list):
+        return result
+    if _row_in_scope(data, tool_name, scope):
+        return result
+    return _with_data({"error": "result outside session ATM scope"})
 
 
 def _sanitize_tool_result(result: Any) -> Any:
@@ -651,8 +802,20 @@ class _CapMiddleware(AgentMiddleware):
 # --------------------------------------------------------------------------
 _agentic_graph = None
 _hybrid_graph = None
+_graphs_loop: Optional[asyncio.AbstractEventLoop] = None
 _graph_lock: Optional[asyncio.Lock] = None
 _graph_lock_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+def _drop_graphs_for_new_loop() -> None:
+    """Graphs hold tools bound to the adapter session of their build loop;
+    a graph built on another loop must be rebuilt (mirrors adapter)."""
+    global _agentic_graph, _hybrid_graph, _graphs_loop
+    loop = asyncio.get_running_loop()
+    if _graphs_loop is not None and _graphs_loop is not loop:
+        _agentic_graph = None
+        _hybrid_graph = None
+        _graphs_loop = None
 
 
 def _get_graph_lock() -> asyncio.Lock:
@@ -678,9 +841,11 @@ def _chat_model(model: str | None = None) -> ChatOpenAI:
 
 
 async def _get_agentic_graph():
-    global _agentic_graph
+    global _agentic_graph, _graphs_loop
+    _drop_graphs_for_new_loop()
     if _agentic_graph is None:
         async with _get_graph_lock():
+            _drop_graphs_for_new_loop()
             if _agentic_graph is None:
                 raw_tools = await adapter.get_langchain_tools()
                 tools = [_InstrumentedTool.wrap(t) for t in raw_tools]
@@ -692,6 +857,7 @@ async def _get_agentic_graph():
                     middleware=[_CapMiddleware()],
                     name="rag_agent",
                 )
+                _graphs_loop = asyncio.get_running_loop()
     return _agentic_graph
 
 
@@ -757,10 +923,12 @@ def _plan_tools(query: str, atm_id: Optional[str]) -> list:
 
 
 async def _get_hybrid_graph():
-    global _hybrid_graph
+    global _hybrid_graph, _graphs_loop
+    _drop_graphs_for_new_loop()
     if _hybrid_graph is not None:
         return _hybrid_graph
     async with _get_graph_lock():
+        _drop_graphs_for_new_loop()
         if _hybrid_graph is not None:
             return _hybrid_graph
         raw_tools = await adapter.get_langchain_tools()
@@ -810,6 +978,7 @@ async def _get_hybrid_graph():
         graph.add_edge("planner", "tools")
         graph.add_edge("tools", END)
         _hybrid_graph = graph.compile()
+        _graphs_loop = asyncio.get_running_loop()
     return _hybrid_graph
 
 
@@ -818,11 +987,13 @@ def reset_graphs() -> None:
     global \
         _agentic_graph, \
         _hybrid_graph, \
+        _graphs_loop, \
         _intent_provider, \
         _graph_lock, \
         _graph_lock_loop
     _agentic_graph = None
     _hybrid_graph = None
+    _graphs_loop = None
     _intent_provider = None
     _graph_lock = None
     _graph_lock_loop = None
@@ -877,6 +1048,9 @@ def fuse_evidence(evidence: list, atm_id: Optional[str]) -> list:
     for item in evidence:
         if item["kind"] == "chunk":
             c = item["content"]
+            chunk_atm = c.get("atm_id") or c.get("entity_id")
+            if atm_id and chunk_atm and str(chunk_atm) != atm_id:
+                continue
             cid = str(c.get("chunk_id", f"chunk:{item['source_tool']}:{len(chunks)}"))
             chunks.setdefault(
                 cid,
@@ -892,6 +1066,9 @@ def fuse_evidence(evidence: list, atm_id: Optional[str]) -> list:
         else:
             row = item["content"]
             tool = item["source_tool"]
+            row_atm = row.get("atm_id") or row.get("entity_id")
+            if atm_id and row_atm and str(row_atm) != atm_id:
+                continue
             idx = len(chunks)
             while f"row:{tool}:{idx}" in chunks:
                 idx += 1

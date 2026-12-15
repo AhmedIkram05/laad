@@ -178,6 +178,10 @@ def _cache_signature() -> str:
         "backend/src/rag/generator.py",
         "backend/src/rag/retriever.py",
         "backend/src/rag/config.py",
+        "backend/src/rag/llm_client.py",
+        "backend/src/rag/uncertainty.py",
+        "backend/src/rag/decision_client.py",
+        "backend/tests/eval/seed.py",
     ):
         fpath = EVAL_DIR.parents[2] / rel
         # EVAL_DIR is backend/tests/eval; repo root is parents[2] of that.

@@ -348,6 +348,8 @@ class MLAnomalyDetector:
             # likewise falls back (with a warning) rather than disabling ML.
             raw_threshold = metadata.get("confidence_threshold", CONFIDENCE_THRESHOLD)
             try:
+                if isinstance(raw_threshold, bool):
+                    raise TypeError("bool is not a valid threshold")
                 calibrated = float(raw_threshold)
             except (TypeError, ValueError):
                 calibrated = CONFIDENCE_THRESHOLD

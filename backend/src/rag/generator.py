@@ -30,6 +30,7 @@ from backend.src.rag.retriever import RetrievedChunk
 from backend.src.rag.config import config
 from backend.src.rag.decision_client import (
     DecisionAnswer,
+    DecisionClient,
     DecisionQuestion,
     get_decision_provider,
 )
@@ -43,6 +44,8 @@ from backend.src.rag.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PROVIDER_UNSET = object()
 
 # decision.* spans (Phase 4) nest under the query's rag.query root span via
 # the same laad.rag tracer agent.py uses.
@@ -422,9 +425,20 @@ class RAGGenerator:
 
     def __init__(self):
         self.llm_client = get_llm_client()
-        # Kill switch: None (heuristic/llm provider or missing key) keeps the
-        # existing LLM path byte-identical.
-        self.decision_provider = get_decision_provider()
+        self._decision_provider_override = _PROVIDER_UNSET
+
+    @property
+    def decision_provider(self) -> Optional[DecisionClient]:
+        """Re-resolve per access (RAG-26): a rotated key or an explicit
+        close must not strand this singleton on a stale/closed client.
+        An explicitly assigned provider (tests, kill switch) wins."""
+        if self._decision_provider_override is not _PROVIDER_UNSET:
+            return self._decision_provider_override
+        return get_decision_provider()
+
+    @decision_provider.setter
+    def decision_provider(self, value):
+        self._decision_provider_override = value
 
     def generate(
         self,
@@ -516,6 +530,10 @@ class RAGGenerator:
                     critique,
                     **_rate_limit_forward(rate_limit_key),
                 )
+                # RAG-44: the regenerated answer may itself be a fallback
+                # or truncated — recompute before any confidence scoring.
+                is_fallback = getattr(response, "model", None) == "fallback-template"
+                is_truncated = getattr(response, "finish_reason", None) == "length"
 
         verbalized_confidence = None
         if (
@@ -1051,12 +1069,35 @@ Generate a corrected answer that addresses each issue in the critique. Ensure ev
 If the context doesn't contain enough information to fully answer the question, acknowledge the limitation."""
         logger.info("Reflexion: regenerating answer based on critique")
         try:
-            return self.llm_client.generate(
+            result = self.llm_client.generate(
                 prompt=regenerate_prompt,
                 system_prompt=system_prompt,
                 temperature=0.3,
                 **_rate_limit_forward(rate_limit_key),
             )
+            # RAG-44: mirror the single-generation length retry once.
+            if getattr(result, "finish_reason", None) == "length":
+                logger.warning(
+                    "Regeneration truncated (finish_reason=length); retrying "
+                    "once with larger max_tokens"
+                )
+                try:
+                    retry = self.llm_client.generate(
+                        prompt=regenerate_prompt,
+                        system_prompt=system_prompt,
+                        temperature=0.3,
+                        max_tokens=4096,
+                        **_rate_limit_forward(rate_limit_key),
+                    )
+                    if getattr(retry, "text", None):
+                        return retry
+                except Exception as retry_exc:
+                    logger.warning(
+                        "Regeneration truncation retry failed; keeping "
+                        "truncated response: %s",
+                        retry_exc,
+                    )
+            return result
         except Exception as e:
             logger.warning(f"Regeneration failed: {e}. Using original answer.")
             return LLMResponse(

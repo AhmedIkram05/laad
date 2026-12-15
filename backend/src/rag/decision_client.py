@@ -171,7 +171,10 @@ def _clamp_probability(value, name: str = "") -> float:
     out-of-range finite values are clamped instead of propagating into
     threshold comparisons.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool):
+        logger.warning("Invalid probability %r for '%s'; using 0.0", value, name)
+        return 0.0
+    if not isinstance(value, (int, float)):
         try:
             value = float(value)  # numeric strings from wire payloads
         except (TypeError, ValueError):
@@ -454,7 +457,15 @@ _shared_provider_lock = threading.Lock()
 
 
 def close_decision_provider() -> None:
-    """Close and drop the shared decision provider (shutdown/tests)."""
+    """Close and drop the shared decision provider (shutdown/tests).
+
+    Semantics (RAG-26 follow-up): holders must re-resolve via
+    get_decision_provider() per call (the generator does; the agent's
+    intent cache re-resolves a closed/rotated singleton). A direct holder
+    of the returned object keeps a closed client after this call — that
+    is the documented cost of an explicit close; key rotation (below)
+    never closes under holders.
+    """
     global _shared_provider, _shared_provider_key
     with _shared_provider_lock:
         if _shared_provider is not None:
@@ -506,7 +517,13 @@ def get_decision_provider() -> Optional[DecisionClient]:
         ):
             return _shared_provider
         if _shared_provider is not None:
-            _shared_provider.close()
+            # Key rotation retires the old client WITHOUT closing it:
+            # a caller may still hold it, and closing would break its
+            # in-flight calls. The leak is bounded by the number of
+            # rotations; the old httpx pool dies with its last holder.
+            logger.info(
+                "Decision provider key rotated; retiring previous client without closing it"
+            )
         _shared_provider = JevDecisionClient(api_key=api_key)
         _shared_provider_key = api_key
     logger.info("Decision provider: jev (System One via OpenRouter)")
