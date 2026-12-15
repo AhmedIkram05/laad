@@ -30,6 +30,26 @@ output "target_group_arn" {
   value       = aws_lb_target_group.api.arn
 }
 
+output "alb_log_bucket_name" {
+  description = "S3 bucket receiving ALB access logs (INF-07)"
+  value       = local.alb_log_bucket_name
+}
+
+output "api_desired_count" {
+  description = "Desired count of the api service (INF-17, asserted in ecs_test)"
+  value       = aws_ecs_service.api.desired_count
+}
+
+output "api_autoscaling_min_capacity" {
+  description = "Min capacity of the api autoscaling target (INF-17)"
+  value       = aws_appautoscaling_target.api.min_capacity
+}
+
+output "consumer_autoscaling_max_capacity" {
+  description = "Max capacity of the consumer autoscaling target (INF-17)"
+  value       = aws_appautoscaling_target.consumer.max_capacity
+}
+
 output "api_container_definitions" {
   description = "Container definitions JSON of the api task (asserted in ecs_test)"
   value       = aws_ecs_task_definition.api.container_definitions

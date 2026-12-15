@@ -115,14 +115,56 @@ fi
 # 6. Configure KRaft server.properties
 # ---------------------------------------------------------------------------
 echo "--- Configuring KRaft server.properties ---"
+# INF-06/22: single-broker demo topology. The controller listener is bound to
+# localhost only and the client listener to the private IP (never 0.0.0.0).
+# Replication factors stay 1 because there is exactly one broker; raising
+# them needs >=3 brokers (see MASTER-AUDIT INF-22, deliberately not ticked).
+KAFKA_SASL_SSL_ENABLED="__KAFKA_SASL_SSL_ENABLED__"
+KAFKA_TLS_SECRET_ID="__KAFKA_TLS_SECRET_ID__"
+CLIENT_LISTENER_NAME="PLAINTEXT"
+if [ "$KAFKA_SASL_SSL_ENABLED" = "true" ]; then
+    # SASL_SSL (PLAIN over TLS): fetch keystore_password/sasl_username/
+    # sasl_password (alphanumeric only — they are embedded in JAAS/properties)
+    # from Secrets Manager, then mint a self-signed keystore/truststore with
+    # SAN=<private IP>. Clients need this truststore distributed to them
+    # (KAFKA_SSL_CAFILE) — that distribution step is the remaining INF-06 work.
+    if [ -z "$KAFKA_TLS_SECRET_ID" ]; then
+        echo "ERROR: SASL_SSL enabled but kafka_tls_secret_arn is empty"
+        echo "=== User-data FAILED at $(date) ==="
+        exit 1
+    fi
+    aws secretsmanager get-secret-value --secret-id "$KAFKA_TLS_SECRET_ID" \
+        --query SecretString --output text > /tmp/kafka-tls-secret.json || {
+        echo "ERROR: failed to fetch Kafka TLS secret from Secrets Manager"
+        exit 1
+    }
+    KAFKA_KEYSTORE_PASSWORD=$(python3 -c "import json;print(json.load(open('/tmp/kafka-tls-secret.json'))['keystore_password'])")
+    KAFKA_SASL_USERNAME=$(python3 -c "import json;print(json.load(open('/tmp/kafka-tls-secret.json'))['sasl_username'])")
+    KAFKA_SASL_PASSWORD=$(python3 -c "import json;print(json.load(open('/tmp/kafka-tls-secret.json'))['sasl_password'])")
+    mkdir -p /opt/kafka/config/kraft/certs
+    keytool -genkeypair -alias kafka -keyalg RSA -keysize 2048 -validity 365 \
+        -keystore /opt/kafka/config/kraft/certs/kafka.keystore.jks \
+        -storepass "$KAFKA_KEYSTORE_PASSWORD" -keypass "$KAFKA_KEYSTORE_PASSWORD" \
+        -dname "CN=${PRIVATE_IP}" -ext "SAN=ip:${PRIVATE_IP},dns:localhost" || exit 1
+    keytool -export -alias kafka \
+        -keystore /opt/kafka/config/kraft/certs/kafka.keystore.jks \
+        -storepass "$KAFKA_KEYSTORE_PASSWORD" \
+        -file /opt/kafka/config/kraft/certs/kafka.crt || exit 1
+    keytool -import -noprompt -alias kafka \
+        -file /opt/kafka/config/kraft/certs/kafka.crt \
+        -keystore /opt/kafka/config/kraft/certs/kafka.truststore.jks \
+        -storepass "$KAFKA_KEYSTORE_PASSWORD" || exit 1
+    CLIENT_LISTENER_NAME="SASL_SSL"
+fi
+
 cat > /opt/kafka/config/kraft/server.properties <<-KAFKA_EOF
 process.roles=broker,controller
 node.id=1
 controller.quorum.voters=1@localhost:9093
-listeners=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-advertised.listeners=PLAINTEXT://${PRIVATE_IP}:9092
-listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
-inter.broker.listener.name=PLAINTEXT
+listeners=${CLIENT_LISTENER_NAME}://${PRIVATE_IP}:9092,CONTROLLER://127.0.0.1:9093
+advertised.listeners=${CLIENT_LISTENER_NAME}://${PRIVATE_IP}:9092
+listener.security.protocol.map=${CLIENT_LISTENER_NAME}:${CLIENT_LISTENER_NAME},CONTROLLER:PLAINTEXT
+inter.broker.listener.name=${CLIENT_LISTENER_NAME}
 controller.listener.names=CONTROLLER
 log.dirs=/data/kafka
 num.partitions=3
@@ -131,6 +173,19 @@ offsets.topic.replication.factor=1
 transaction.state.log.replication.factor=1
 transaction.state.log.min.isr=1
 KAFKA_EOF
+
+if [ "$KAFKA_SASL_SSL_ENABLED" = "true" ]; then
+    cat >> /opt/kafka/config/kraft/server.properties <<-SASL_EOF
+sasl.enabled.mechanisms=PLAIN
+sasl.mechanism.inter.broker.protocol=PLAIN
+listener.name.sasl_ssl.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="${KAFKA_SASL_USERNAME}" password="${KAFKA_SASL_PASSWORD}" user_${KAFKA_SASL_USERNAME}="${KAFKA_SASL_PASSWORD}";
+ssl.keystore.location=/opt/kafka/config/kraft/certs/kafka.keystore.jks
+ssl.keystore.password=${KAFKA_KEYSTORE_PASSWORD}
+ssl.truststore.location=/opt/kafka/config/kraft/certs/kafka.truststore.jks
+ssl.truststore.password=${KAFKA_KEYSTORE_PASSWORD}
+ssl.client.auth=none
+SASL_EOF
+fi
 
 grep -E "^(listeners|advertised)" /opt/kafka/config/kraft/server.properties
 

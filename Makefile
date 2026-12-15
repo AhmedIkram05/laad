@@ -122,7 +122,7 @@ test-backend:
 	docker compose up -d redis
 	docker compose --profile test up -d postgres_test
 	@echo "==> Waiting for test services to be ready..."
-	@sleep 8
+	@for i in $$(seq 1 30); do docker compose exec -T postgres_test pg_isready -U atm_user -d atm_platform_test >/dev/null 2>&1 && break; sleep 1; done
 	docker compose run --rm --build pytest
 	@echo "==> Stopping backend test environment..."
 	docker compose stop postgres_test backend pytest redis 2>/dev/null; true

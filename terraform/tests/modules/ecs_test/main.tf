@@ -30,6 +30,10 @@ variable "rag_ollama_secret_arn" { type = string }
 variable "redis_password_secret_arn" { type = string }
 variable "aws_region" { type = string }
 variable "cors_origins" { type = string }
+variable "api_image_tag" { type = string }
+variable "consumer_image_tag" { type = string }
+variable "generator_image_tag" { type = string }
+variable "alb_certificate_arn" { type = string }
 
 module "ecs" {
   source = "../../../modules/ecs"
@@ -60,6 +64,10 @@ module "ecs" {
   redis_password_secret_arn  = var.redis_password_secret_arn
   aws_region                 = var.aws_region
   cors_origins               = var.cors_origins
+  api_image_tag              = var.api_image_tag
+  consumer_image_tag         = var.consumer_image_tag
+  generator_image_tag        = var.generator_image_tag
+  alb_certificate_arn        = var.alb_certificate_arn
 }
 
 output "ecs_cluster_name" { value = module.ecs.ecs_cluster_name }
@@ -68,3 +76,7 @@ output "alb_arn" { value = module.ecs.alb_arn }
 output "alb_dns_name" { value = module.ecs.alb_dns_name }
 output "alb_zone_id" { value = module.ecs.alb_zone_id }
 output "target_group_arn" { value = module.ecs.target_group_arn }
+output "alb_log_bucket_name" { value = module.ecs.alb_log_bucket_name }
+output "api_desired_count" { value = module.ecs.api_desired_count }
+output "api_autoscaling_min_capacity" { value = module.ecs.api_autoscaling_min_capacity }
+output "consumer_autoscaling_max_capacity" { value = module.ecs.consumer_autoscaling_max_capacity }

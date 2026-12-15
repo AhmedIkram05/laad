@@ -21,10 +21,11 @@ mock_provider "aws" {
 }
 
 variables {
-  project_name     = "laad"
-  environment      = "production"
-  private_subnet_id = "subnet-priv-abc"
-  kafka_sg_id      = "sg-12345"
+  project_name           = "laad"
+  environment            = "production"
+  private_subnet_id      = "subnet-priv-abc"
+  kafka_sg_id            = "sg-12345"
+  kafka_sasl_ssl_enabled = false
 }
 
 run "test_kafka_variables_plan" {
@@ -53,15 +54,20 @@ run "test_kafka_outputs_apply" {
     condition     = module.kafka.kafka_sg_id == "sg-12345"
     error_message = "Kafka module: kafka_sg_id should pass through the input value"
   }
+  assert {
+    condition     = module.kafka.kafka_security_protocol == "PLAINTEXT"
+    error_message = "INF-06: security protocol must be PLAINTEXT while SASL_SSL is disabled (default-safe)"
+  }
 }
 
 run "test_kafka_variable_overrides" {
   command = plan
   variables {
-    project_name     = "test-kafka"
-    environment      = "dev"
-    private_subnet_id = "subnet-priv-xyz"
-    kafka_sg_id      = "sg-99999"
+    project_name           = "test-kafka"
+    environment            = "dev"
+    private_subnet_id      = "subnet-priv-xyz"
+    kafka_sg_id            = "sg-99999"
+    kafka_sasl_ssl_enabled = true
   }
   assert {
     condition     = var.project_name == "test-kafka"

@@ -56,6 +56,12 @@ resource "aws_db_parameter_group" "main" {
   family = "postgres16"
   name   = "laad-postgres16"
 
+  # Encryption in transit (CKV2_AWS_69): require SSL/TLS connections.
+  parameter {
+    name  = "rds.force_ssl"
+    value = "1"
+  }
+
   tags = {
     Name        = "laad-postgres16"
     Environment = var.environment
@@ -67,12 +73,36 @@ resource "aws_db_parameter_group" "main" {
 # RDS instance — PostgreSQL 16, db.t4g.micro, gp3 storage
 # ---------------------------------------------------------------------------
 
-# checkov:skip=CKV2_AWS_60:RDS does not require deletion protection for dev environments
-# checkov:skip=CKV2_AWS_69:RDS does not require performance insights for dev t4g.micro
+# Enhanced monitoring role (INF-21) — created here so monitoring_interval > 0
+# is valid without wiring the IAM module.
+data "aws_iam_policy_document" "rds_monitoring_assume" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["monitoring.rds.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "rds_enhanced_monitoring" {
+  name               = "${var.project_name}-rds-enhanced-monitoring"
+  assume_role_policy = data.aws_iam_policy_document.rds_monitoring_assume.json
+  tags = {
+    Name        = "${var.project_name}-rds-enhanced-monitoring"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "rds_enhanced_monitoring" {
+  role       = aws_iam_role.rds_enhanced_monitoring.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
+}
+
 # checkov:skip=CKV_AWS_118:RDS automated backups sufficient; no additional snapshot copy
-# checkov:skip=CKV_AWS_129:RDS does not require multi-AZ for dev environments
-# checkov:skip=CKV_AWS_157:RDS does not require performance insights for dev environments
-# checkov:skip=CKV_AWS_16:RDS does not require deletion protection for dev environments
+# checkov:skip=CKV_AWS_129:Single-AZ by default (INF-21 cost decision); set multi_az=true in tfvars for production
 # checkov:skip=CKV_AWS_161:RDS does not require IAM database authentication for dev
 # checkov:skip=CKV_AWS_353:RDS does not require cluster CA certificate management for dev
 resource "aws_db_instance" "main" {
@@ -95,6 +125,7 @@ resource "aws_db_instance" "main" {
   username = "laad_admin"
   password = random_password.rds_master.result
 
+  copy_tags_to_snapshot  = true
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [var.rds_sg_id]
   parameter_group_name   = aws_db_parameter_group.main.name
@@ -102,10 +133,17 @@ resource "aws_db_instance" "main" {
   skip_final_snapshot = false
   deletion_protection = true
 
-  auto_minor_version_upgrade = true
-  backup_retention_period    = 1
-  backup_window              = "03:00-04:00"
-  maintenance_window         = "sun:04:00-sun:05:00"
+  # INF-21: 7-day backups, Performance Insights and Enhanced Monitoring on by
+  # default; deletion_protection=true above (the old "dev no deletion
+  # protection" comments were wrong).
+  multi_az                     = var.multi_az
+  performance_insights_enabled = var.performance_insights_enabled
+  monitoring_interval          = var.monitoring_interval
+  monitoring_role_arn          = var.monitoring_interval > 0 ? aws_iam_role.rds_enhanced_monitoring.arn : null
+  auto_minor_version_upgrade   = true
+  backup_retention_period      = var.backup_retention_period
+  backup_window                = "03:00-04:00"
+  maintenance_window           = "sun:04:00-sun:05:00"
 
   tags = {
     Name        = "laad-postgres"

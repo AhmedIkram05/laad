@@ -189,7 +189,10 @@ def _parse_env_list(name: str, default: str) -> list[str]:
 # production must set ALLOWED_HOSTS to the real API hostname(s).
 app.add_middleware(
     HealthExemptTrustedHostMiddleware,
-    allowed_hosts=_parse_env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"),
+    # INF-42: an explicitly empty ALLOWED_HOSTS (Terraform default) falls
+    # back to the localhost dev default rather than trusting nobody/everyone.
+    allowed_hosts=_parse_env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
+    or ["localhost", "127.0.0.1", "testserver"],
     www_redirect=False,
 )
 

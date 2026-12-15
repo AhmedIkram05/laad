@@ -1,4 +1,16 @@
 mock_provider "aws" {
+  mock_resource "aws_iam_role" {
+    defaults = {
+      id   = "laad-rds-enhanced-monitoring"
+      name = "laad-rds-enhanced-monitoring"
+      arn  = "arn:aws:iam::123456789012:role/laad-rds-enhanced-monitoring"
+    }
+  }
+  mock_data "aws_iam_policy_document" {
+    defaults = {
+      json = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"monitoring.rds.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}"
+    }
+  }
   mock_data "aws_secretsmanager_secret" {
     defaults = {
       id  = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:laad/db/master"
@@ -83,6 +95,14 @@ run "test_rds_outputs_apply" {
   assert {
     condition     = can(module.rds.rds_instance_id)
     error_message = "RDS module: rds_instance_id output must be present"
+  }
+  assert {
+    condition     = module.rds.rds_backup_retention_period == 7
+    error_message = "INF-21: backup retention must default to 7 days (was 1)"
+  }
+  assert {
+    condition     = module.rds.rds_multi_az == false
+    error_message = "INF-21: multi_az defaults to false (documented cost decision)"
   }
 }
 

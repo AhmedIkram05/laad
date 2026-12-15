@@ -15,6 +15,11 @@ __pycache__/
 .pytest_cache
 .venv
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
 
 # Editor directories and files
 .vscode/*
@@ -34,6 +39,8 @@ test-results
 *.tfstate
 *.tfstate.backup
 terraform/tfplan
+*.tfplan
+tfplan
 
 # Terraform variable files (real values stay local; use the example)
 *.tfvars
@@ -63,7 +70,7 @@ graphify-out
 backend/tests/eval/cached_results.json
 backend/tests/eval/results.json
 eval_results/
-mlruns/1/
+mlruns/
 .ruff_cache/
 .coverage
 htmlcov/

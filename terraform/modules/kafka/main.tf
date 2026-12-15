@@ -70,6 +70,22 @@ resource "aws_iam_role_policy" "kafka_s3" {
   policy = data.aws_iam_policy_document.kafka_s3.json
 }
 
+# INF-06: broker may fetch its TLS/SASL secret at boot when SASL_SSL is on.
+resource "aws_iam_role_policy" "kafka_tls_secret" {
+  count = var.kafka_sasl_ssl_enabled && var.kafka_tls_secret_arn != "" ? 1 : 0
+
+  name = "${var.project_name}-kafka-tls-secret"
+  role = aws_iam_role.kafka.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue"]
+      Resource = [var.kafka_tls_secret_arn]
+    }]
+  })
+}
+
 resource "aws_iam_instance_profile" "kafka" {
   name = "${var.project_name}-kafka-instance-profile"
   role = aws_iam_role.kafka.name
@@ -83,12 +99,12 @@ resource "aws_iam_instance_profile" "kafka" {
 # checkov:skip=CKV_AWS_126:EC2 detailed monitoring not required for dev Kafka instance
 # checkov:skip=CKV_AWS_135:EC2 EBS encryption not enforced for dev ephemeral Kafka storage
 resource "aws_instance" "kafka" {
-  ami                         = data.aws_ami.amazon_linux_2023.id
-  instance_type               = "t4g.small"
-  subnet_id                   = var.private_subnet_id
-  vpc_security_group_ids      = [var.kafka_sg_id]
-  iam_instance_profile        = aws_iam_instance_profile.kafka.name
-  key_name                    = null
+  ami                    = data.aws_ami.amazon_linux_2023.id
+  instance_type          = "t4g.small"
+  subnet_id              = var.private_subnet_id
+  vpc_security_group_ids = [var.kafka_sg_id]
+  iam_instance_profile   = aws_iam_instance_profile.kafka.name
+  key_name               = null
 
   root_block_device {
     volume_size = 20
@@ -102,7 +118,12 @@ resource "aws_instance" "kafka" {
     http_put_response_hop_limit = 2
   }
 
-  user_data = file("${path.module}/user-data.sh")
+  # Placeholders __KAFKA_SASL_SSL_ENABLED__ / __KAFKA_TLS_SECRET_ID__ in the
+  # shell script are substituted here (templatefile would clash with bash ${}).
+  user_data = replace(
+    replace(file("${path.module}/user-data.sh"), "__KAFKA_TLS_SECRET_ID__", var.kafka_tls_secret_arn),
+    "__KAFKA_SASL_SSL_ENABLED__", var.kafka_sasl_ssl_enabled ? "true" : "false",
+  )
 
   tags = {
     Name        = "laad-kafka"

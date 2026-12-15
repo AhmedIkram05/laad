@@ -10,8 +10,8 @@ RUN apt-get update && apt-get install -y git && \
     rm -rf /var/lib/apt/lists/*
 
 # Copy only the dependency manifest and install all packages
-COPY requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
 
 # =============================================================================
 # Stage 2: Runtime — minimal production image

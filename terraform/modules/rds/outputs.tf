@@ -20,6 +20,16 @@ output "db_master_secret_arn" {
   value       = data.aws_secretsmanager_secret.db_master.arn
 }
 
+output "rds_backup_retention_period" {
+  description = "Configured backup retention period in days (INF-21, asserted in rds_test)"
+  value       = aws_db_instance.main.backup_retention_period
+}
+
+output "rds_multi_az" {
+  description = "Whether the instance is Multi-AZ (INF-21)"
+  value       = aws_db_instance.main.multi_az
+}
+
 output "rds_instance_id" {
   description = "ID of the RDS instance"
   value       = aws_db_instance.main.id

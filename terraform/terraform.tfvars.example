@@ -1,6 +1,41 @@
 # Example Terraform variable values — copy to terraform.tfvars and adjust.
 # terraform.tfvars is gitignored; never commit real values.
 
+# Environment (INF-20): the stack default is "dev". A real production
+# deploy MUST set this explicitly — and then alb_certificate_arn is
+# required (the ALB module fails the plan without it in production).
+# environment = "production"
+
+# Immutable image tag (INF-23): set to the git SHA CD pushed to ECR, e.g.
+# api_image_tag = "<40-char commit sha>". The placeholder default
+# ("REPLACE-WITH-GIT-SHA") intentionally matches no image.
+
+# ALB HTTPS (INF-07): ACM certificate ARN for a real domain (ACM cannot
+# issue for *.elb.amazonaws.com). Required when environment = "production".
+# alb_certificate_arn = "arn:aws:acm:eu-west-2:<account>:certificate/<id>"
+# Optional REGIONAL WAF for the ALB (INF-07, ~$5/mo + requests):
+# alb_waf_web_acl_arn = "arn:aws:wafv2:..."
+
+# RDS (INF-21): backups/perf-insights/enhanced-monitoring are on by
+# default; Multi-AZ is the remaining cost decision.
+# rds_multi_az = true
+
+# CloudFront WAF (INF-34, ~$5/mo + requests when enabled):
+# create_cloudfront_waf = true
+
+# Kafka SASL_SSL (INF-06, partial): provision a Secrets Manager secret with
+# keys keystore_password, sasl_username, sasl_password (alphanumeric only),
+# distribute the broker-generated truststore/cert to ECS tasks
+# (kafka_ssl_cafile), then set:
+# kafka_sasl_ssl_enabled = true
+# kafka_tls_secret_arn   = "arn:aws:secretsmanager:..."
+
+# Exact ALLOWED_HOSTS (INF-42, after first apply — no wildcards):
+# allowed_hosts = "<alb-dns-name>,<dist-id>.cloudfront.net"
+
+# RAG provider keys (INF-24, sensitive — tfvars is gitignored):
+# openrouter_api_key = "..."
+
 sagemaker_enabled        = true
 sagemaker_model_data_url = "s3://laad-mlflow-artifacts/sagemaker-models/1/model.tar.gz"
 

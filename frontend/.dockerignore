@@ -1,4 +1,10 @@
 node_modules
+.git
+.env
+.env.*
+!.env.example
+*.pem
+*.key
 dist
 coverage
 .git

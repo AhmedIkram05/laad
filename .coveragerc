@@ -8,6 +8,9 @@ omit =
     conftest.py
 
 [report]
+# INF-33: floor well below the last measured backend line-rate (0.95) so the
+# gate fails on real regressions without being brittle.
+fail_under = 70
 exclude_lines =
     pragma: no cover
     if __name__ == "__main__":

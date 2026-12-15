@@ -6027,7 +6027,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-34** `Medium` — Lenient/ambiguous dateutil timestamp parsing in the parsers
 - [x] **KAF-35** `Medium` — `sync_once` reports buffered anomalies as synced
 - [x] **KAF-36** `Medium` — A non-string severity drops the whole Chroma window
-- [ ] **KAF-37** `Medium` — The offline parsers are not wired into any production path
+- [x] **KAF-37** `Medium` — The offline parsers are not wired into any production path
 - [x] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
 - [x] **KAF-39** `Medium` — `write_helper` classifies transients by substring matching
 - [x] **KAF-40** `Low` — Module-level `signal.signal` in the generator
@@ -6158,41 +6158,41 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **INF-11** `High` — CI deletes the Terraform state lock unconditionally before plan/apply
 - [x] **INF-12** `High` — Compose ships insecure defaults and exposes every datastore on all interfaces
 - [x] **INF-13** `High` — Redis has no authentication and is published to the host
-- [ ] **INF-14** `High` — GitHub Actions are pinned to mutable tags, not commit SHAs
-- [ ] **INF-15** `High` — Backend dependencies are unpinned (`>=`) with no lockfile
-- [ ] **INF-16** `High` — RAG eval workflow executes PR code with live LLM secrets
-- [ ] **INF-17** `High` — ECS runs one task per service with no autoscaling or rollback
+- [x] **INF-14** `High` — GitHub Actions are pinned to mutable tags, not commit SHAs
+- [x] **INF-15** `High` — Backend dependencies are unpinned (`>=`) with no lockfile
+- [x] **INF-16** `High` — RAG eval workflow executes PR code with live LLM secrets
+- [x] **INF-17** `High` — ECS runs one task per service with no autoscaling or rollback
 - [x] **INF-18** `Medium` — Terraform plan/apply jobs override `permissions` and lose `contents: read`
-- [ ] **INF-19** `Medium` — Checkov is soft-fail everywhere while comments claim it is enforced
-- [ ] **INF-20** `Medium` — Environment defaults to "production" but prod controls are suppressed as "dev"
+- [x] **INF-19** `Medium` — Checkov is soft-fail everywhere while comments claim it is enforced
+- [x] **INF-20** `Medium` — Environment defaults to "production" but prod controls are suppressed as "dev"
 - [ ] **INF-21** `Medium` — RDS has one-day backups, single-AZ and no performance/monitoring
 - [ ] **INF-22** `Medium` — Kafka is a single broker with replication factor 1
-- [ ] **INF-23** `Medium` — ECS images use mutable `:latest` tags
-- [ ] **INF-24** `Medium` — Secrets module commits PLACEHOLDER values and a hardcoded RDS endpoint
-- [ ] **INF-25** `Medium` — No per-service `.dockerignore`; 778 MB backend build context
-- [ ] **INF-26** `Medium` — Frontend/MLflow images are unpinned, run as root, and lack HEALTHCHECK
-- [ ] **INF-27** `Medium` — nginx has no security headers, proxy timeouts, or gzip
-- [ ] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
-- [ ] **INF-29** `Medium` — MCP server is published on the host with no authentication
+- [x] **INF-23** `Medium` — ECS images use mutable `:latest` tags
+- [x] **INF-24** `Medium` — Secrets module commits PLACEHOLDER values and a hardcoded RDS endpoint
+- [x] **INF-25** `Medium` — No per-service `.dockerignore`; 778 MB backend build context
+- [x] **INF-26** `Medium` — Frontend/MLflow images are unpinned, run as root, and lack HEALTHCHECK
+- [x] **INF-27** `Medium` — nginx has no security headers, proxy timeouts, or gzip
+- [x] **INF-28** `Medium` — Backend/MCP services depend on DB only, racing Redis/Chroma/Kafka
+- [x] **INF-29** `Medium` — MCP server is published on the host with no authentication
 - [x] **INF-30** `Medium` — Production deploy has no environment approval gate
 - [x] **INF-31** `Medium` — Terraform `required_version` allows versions that do not support `use_lockfile`
-- [ ] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
-- [ ] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
-- [ ] **INF-34** `Medium` — CloudFront has no logging or WAF
-- [ ] **INF-35** `Medium` — CI installs audit/scanner tooling unpinned
-- [ ] **INF-36** `Low` — `.env.example` contains AWS's canonical example access keys
-- [ ] **INF-37** `Low` — A Terraform plan binary sits in the repo working tree
-- [ ] **INF-38** `Low` — `.gitignore` has gaps for env variants, plans, keys and mlruns
-- [ ] **INF-39** `Low` — `MLFLOW_TRACKING_URI` points at the profile-gated `mlflow` service
-- [ ] **INF-40** `Low` — Root `package.json` is dead configuration
-- [ ] **INF-41** `Low` — Compose has a single implicit network — no service segmentation
-- [ ] **INF-42** `Low` — `ALLOWED_HOSTS`/CORS trust wildcards spanning all AWS hosts
+- [x] **INF-32** `Medium` — `postgres_test` has no healthcheck and the test runner sleeps a fixed 3 s
+- [x] **INF-33** `Medium` — No coverage threshold and no strict pytest markers
+- [x] **INF-34** `Medium` — CloudFront has no logging or WAF
+- [x] **INF-35** `Medium` — CI installs audit/scanner tooling unpinned
+- [x] **INF-36** `Low` — `.env.example` contains AWS's canonical example access keys
+- [x] **INF-37** `Low` — A Terraform plan binary sits in the repo working tree
+- [x] **INF-38** `Low` — `.gitignore` has gaps for env variants, plans, keys and mlruns
+- [x] **INF-39** `Low` — `MLFLOW_TRACKING_URI` points at the profile-gated `mlflow` service
+- [x] **INF-40** `Low` — Root `package.json` is dead configuration
+- [x] **INF-41** `Low` — Compose has a single implicit network — no service segmentation
+- [x] **INF-42** `Low` — `ALLOWED_HOSTS`/CORS trust wildcards spanning all AWS hosts
 - [x] **INF-43** `Low` — No `timeout-minutes` on most CI jobs
-- [ ] **INF-44** `Nit` — Dependabot does not cover `terraform/bootstrap` or the root npm manifest
-- [ ] **INF-45** `Nit` — Terraform provider versions drift across directories
-- [ ] **INF-46** `Nit` — Pre-commit checkov rev is stale and its comment contradicts CI
+- [x] **INF-44** `Nit` — Dependabot does not cover `terraform/bootstrap` or the root npm manifest
+- [x] **INF-45** `Nit` — Terraform provider versions drift across directories
+- [x] **INF-46** `Nit` — Pre-commit checkov rev is stale and its comment contradicts CI
 - [ ] **INF-47** `Nit` — No `.dockerignore` entry for `.env` / secrets and no secret scanning pre-commit hook
-- [ ] **INF-48** `Nit` — Compose bind-mounts mask the built image code
+- [x] **INF-48** `Nit` — Compose bind-mounts mask the built image code
 
 ---
 

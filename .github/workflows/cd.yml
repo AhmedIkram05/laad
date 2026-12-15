@@ -40,7 +40,7 @@ jobs:
       deploy: ${{ steps.check.outputs.deploy }}
     steps:
       - name: Checkout with depth 2 (to diff against parent)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 2
@@ -78,22 +78,22 @@ jobs:
 
     steps:
       - name: Checkout the commit that triggered CI
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to Amazon ECR
         id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build and push Docker image
         run: |
@@ -101,31 +101,35 @@ jobs:
           REPO=${{ env.ECR_REPO }}
           SHA_TAG=${{ github.event.workflow_run.head_sha || github.sha }}
 
+          # INF-23: deploy by immutable git-SHA tag only (no :*-latest).
           docker buildx build \
             -f backend/Dockerfile \
             --cache-from type=gha \
             --cache-to type=gha,mode=max \
-            --tag "$REGISTRY/$REPO:api-latest" \
-            --tag "$REGISTRY/$REPO:consumer-latest" \
-            --tag "$REGISTRY/$REPO:generator-latest" \
             --tag "$REGISTRY/$REPO:$SHA_TAG" \
             --push \
             backend/
 
-      - name: Force ECS deploy — API
+      # Register a new task-definition revision per service pinning the
+      # immutable SHA image, then update the service to it (INF-23). The
+      # circuit breaker (INF-17) rolls back automatically on failure.
+      - name: Register SHA task definitions and deploy — API
         run: |
-          aws ecs update-service --cluster laad-cluster \
-            --service laad-api --force-new-deployment
-
-      - name: Force ECS deploy — Consumer
-        run: |
-          aws ecs update-service --cluster laad-cluster \
-            --service laad-consumer --force-new-deployment
-
-      - name: Force ECS deploy — Generator
-        run: |
-          aws ecs update-service --cluster laad-cluster \
-            --service laad-generator --force-new-deployment
+          REGISTRY=${{ steps.login-ecr.outputs.registry }}
+          SHA_TAG=${{ github.event.workflow_run.head_sha || github.sha }}
+          for svc in api consumer generator; do
+            aws ecs describe-task-definition --task-definition "laad-$svc" \
+              --query taskDefinition \
+              --output json > /tmp/td-$svc.json
+            jq --arg img "$REGISTRY/${{ env.ECR_REPO }}:$SHA_TAG" \
+              '.containerDefinitions[0].image = $img
+               | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)' \
+              /tmp/td-$svc.json > /tmp/td-$svc-new.json
+            NEW_ARN=$(aws ecs register-task-definition --cli-input-json file:///tmp/td-$svc-new.json \
+              --query taskDefinition.taskDefinitionArn --output text)
+            aws ecs update-service --cluster laad-cluster \
+              --service "laad-$svc" --task-definition "$NEW_ARN" --force-new-deployment
+          done
 
       - name: Smoke test — verify API health
         run: |
@@ -188,12 +192,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}

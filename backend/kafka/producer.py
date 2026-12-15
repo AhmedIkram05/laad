@@ -40,6 +40,28 @@ _PRODUCE_SPAN_NAMES = {
     TOPIC_METRICS: "atm.metrics.produce",
 }
 
+
+def _kafka_security_kwargs() -> dict:
+    """Kafka client security options from env (INF-06).
+
+    Defaults are PLAINTEXT (compose/private-subnet dev). Set
+    KAFKA_SECURITY_PROTOCOL=SASL_SSL (with KAFKA_SASL_USERNAME/PASSWORD from
+    Secrets Manager and KAFKA_SSL_CAFILE) to match a TLS broker.
+    """
+    kwargs: dict = {}
+    protocol = os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT").strip()
+    if protocol and protocol != "PLAINTEXT":
+        kwargs["security_protocol"] = protocol
+        if protocol.startswith("SASL"):
+            kwargs["sasl_mechanism"] = os.getenv("KAFKA_SASL_MECHANISM", "PLAIN")
+            kwargs["sasl_plain_username"] = os.getenv("KAFKA_SASL_USERNAME", "")
+            kwargs["sasl_plain_password"] = os.getenv("KAFKA_SASL_PASSWORD", "")
+    cafile = os.getenv("KAFKA_SSL_CAFILE", "").strip()
+    if cafile:
+        kwargs["ssl_cafile"] = cafile
+    return kwargs
+
+
 _tracer = trace.get_tracer("laad.kafka")
 _propagator = TraceContextTextMapPropagator()
 
@@ -60,6 +82,7 @@ class ATMProducer:
             retry_backoff_ms=200,
             linger_ms=10,
             compression_type="gzip",
+            **_kafka_security_kwargs(),
         )
         log.info("KafkaProducer connected to %s", KAFKA_BOOTSTRAP)
 

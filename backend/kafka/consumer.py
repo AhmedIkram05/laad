@@ -62,6 +62,24 @@ from opentelemetry.trace import Status, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 log = logging.getLogger(__name__)
+
+
+def _kafka_security_kwargs() -> dict:
+    """Kafka client security options from env (INF-06); see producer.py."""
+    kwargs: dict = {}
+    protocol = os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT").strip()
+    if protocol and protocol != "PLAINTEXT":
+        kwargs["security_protocol"] = protocol
+        if protocol.startswith("SASL"):
+            kwargs["sasl_mechanism"] = os.getenv("KAFKA_SASL_MECHANISM", "PLAIN")
+            kwargs["sasl_plain_username"] = os.getenv("KAFKA_SASL_USERNAME", "")
+            kwargs["sasl_plain_password"] = os.getenv("KAFKA_SASL_PASSWORD", "")
+    cafile = os.getenv("KAFKA_SSL_CAFILE", "").strip()
+    if cafile:
+        kwargs["ssl_cafile"] = cafile
+    return kwargs
+
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [CONSUMER] %(message)s")
 
 setup_tracing("atm-consumer")
@@ -381,6 +399,7 @@ def run_consumer() -> None:
                 heartbeat_interval_ms=10_000,
                 fetch_min_bytes=1,
                 max_partition_fetch_bytes=10485760,
+                **_kafka_security_kwargs(),
             )
             log.info(
                 "Kafka consumer connected (attempt %d/5). Bootstrap: %s",

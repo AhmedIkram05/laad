@@ -103,17 +103,138 @@ function handler(event) {
 EOT
 }
 
+# Dedicated CloudFront access-log bucket (INF-34)
+# checkov:skip=CKV_AWS_18:S3 access logging for the log bucket itself is not required (it is the log sink)
+# checkov:skip=CKV_AWS_144:Cross-region replication not needed for access logs
+# checkov:skip=CKV_AWS_145:S3 bucket KMS encryption not required for access logs
+# checkov:skip=CKV2_AWS_61:S3 bucket does not require event notifications for access logs
+# checkov:skip=CKV2_AWS_62:S3 bucket logging not required for the log sink itself
+resource "aws_s3_bucket" "cloudfront_logs" {
+  bucket = "${var.project_name}-cloudfront-logs-${data.aws_caller_identity.current.account_id}"
+  tags = {
+    Name        = "${var.project_name}-cloudfront-logs"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "cloudfront_logs" {
+  bucket = aws_s3_bucket.cloudfront_logs.id
+  rule {
+    id     = "expire-cloudfront-logs"
+    status = "Enabled"
+    expiration { days = var.cloudfront_log_retention_days }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "cloudfront_logs" {
+  bucket = aws_s3_bucket.cloudfront_logs.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_public_access_block" "cloudfront_logs" {
+  bucket                  = aws_s3_bucket.cloudfront_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Optional CloudFront WAF (INF-34): created only when create_cloudfront_waf.
+resource "aws_wafv2_web_acl" "cloudfront" {
+  count = var.create_cloudfront_waf ? 1 : 0
+
+  name  = "${var.project_name}-cloudfront-waf"
+  scope = "CLOUDFRONT"
+
+  default_action {
+    allow {}
+  }
+
+  rule {
+    name     = "AWSManagedRulesCommonRuleSet"
+    priority = 0
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesCommonRuleSet"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "AWSManagedRulesCommonRuleSet"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Log4Shell / known-bad-inputs managed rules (CKV_AWS_192, CKV2_AWS_76)
+  rule {
+    name     = "AWSManagedRulesKnownBadInputsRuleSet"
+    priority = 10
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "AWSManagedRulesKnownBadInputsRuleSet"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${var.project_name}-cloudfront-waf"
+    sampled_requests_enabled   = true
+  }
+
+  tags = {
+    Name        = "${var.project_name}-cloudfront-waf"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
+# WAF logging to CloudWatch (CKV2_AWS_31), only when the WAF is created.
+resource "aws_cloudwatch_log_group" "waf" {
+  count             = var.create_cloudfront_waf ? 1 : 0
+  name              = "/waf/${var.project_name}-cloudfront"
+  retention_in_days = 90
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "cloudfront" {
+  count = var.create_cloudfront_waf ? 1 : 0
+
+  resource_arn            = aws_wafv2_web_acl.cloudfront[0].arn
+  log_destination_configs = [aws_cloudwatch_log_group.waf[0].arn]
+}
+
 # CloudFront distribution serving the frontend
-# checkov:skip=CKV2_AWS_32:CloudFront WAF not associated — cost optimization for dev
+# checkov:skip=CKV2_AWS_32:CloudFront WAF gated off by default (create_cloudfront_waf, INF-34 cost decision)
 # checkov:skip=CKV2_AWS_42:CloudFront origin failover not configured for single-origin setup
 # checkov:skip=CKV2_AWS_47:CloudFront response headers policy not enforced for dev
-# checkov:skip=CKV_AWS_174:CloudFront access logging not required for dev
 # checkov:skip=CKV_AWS_310:CloudFront geo restriction not required for LAAD dev
 # checkov:skip=CKV_AWS_374:CloudFront origin shield disabled for cost reasons
-# checkov:skip=CKV_AWS_68:CloudFront WAF disabled for cost reasons in dev
+# checkov:skip=CKV_AWS_68:CloudFront WAF gated off by default (create_cloudfront_waf, INF-34 cost decision)
 # checkov:skip=CKV_AWS_86:CloudFront custom SSL cert not configured for dev
 resource "aws_cloudfront_distribution" "main" {
-  enabled             = true
+  enabled    = true
+  web_acl_id = var.create_cloudfront_waf ? aws_wafv2_web_acl.cloudfront[0].arn : null
+
+  logging_config {
+    include_cookies = false
+    bucket          = aws_s3_bucket.cloudfront_logs.bucket_domain_name
+    prefix          = "cloudfront/"
+  }
   is_ipv6_enabled     = true
   http_version        = "http2and3"
   comment             = "LAAD frontend distribution"
@@ -217,6 +338,7 @@ resource "aws_cloudfront_distribution" "main" {
 
   viewer_certificate {
     cloudfront_default_certificate = true
+    minimum_protocol_version       = "TLSv1.2_2021"
   }
 
   tags = {
@@ -245,6 +367,25 @@ data "aws_iam_policy_document" "frontend_bucket_policy" {
       values   = [aws_cloudfront_distribution.main.arn]
     }
   }
+}
+
+# CloudFront logging service may write access logs to the log bucket.
+resource "aws_s3_bucket_policy" "cloudfront_logs" {
+  bucket = aws_s3_bucket.cloudfront_logs.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "logging.cloudfront.amazonaws.com" }
+      Action    = ["s3:PutObject"]
+      Resource  = ["${aws_s3_bucket.cloudfront_logs.arn}/*"]
+      Condition = {
+        ArnLike = {
+          "aws:SourceArn" = aws_cloudfront_distribution.main.arn
+        }
+      }
+    }]
+  })
 }
 
 # Attach the bucket policy

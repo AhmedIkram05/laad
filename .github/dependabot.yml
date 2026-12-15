@@ -123,6 +123,9 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: "terraform"
+    directory: "/terraform/bootstrap"
+
+  - package-ecosystem: "terraform"
     directory: "/terraform"
     schedule:
       interval: "weekly"

@@ -63,7 +63,9 @@ ARTIFACT_DIR = Path(
 CONFIDENCE_THRESHOLD = 0.70
 UNKNOWN_ANOMALY_THRESHOLD = float(os.getenv("ML_UNKNOWN_THRESHOLD", "-0.75"))
 WARMUP_SKIP_CYCLES = int(os.getenv("ML_WARMUP_CYCLES", "20"))
-MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
+MLFLOW_TRACKING_URI = os.getenv(
+    "MLFLOW_TRACKING_URI", ""
+).strip()  # INF-39: empty = MLflow disabled (profile-gated service)
 # Explicit SageMaker client timeouts — without them boto3's read timeout
 # defaults apply inconsistently and a hung endpoint stalls the sweep.
 # The cross-check runs synchronously inside the detection sweep, which
@@ -275,6 +277,8 @@ class MLAnomalyDetector:
                 git_sha = "unknown"
 
         try:
+            if not MLFLOW_TRACKING_URI:
+                raise RuntimeError("MLFLOW_TRACKING_URI unset — MLflow disabled")
             mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
             mlflow.set_experiment(MLFLOW_EXPERIMENT)
             mlflow.set_tag("service", "ml_detector")

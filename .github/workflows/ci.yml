@@ -24,8 +24,8 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       terraform: ${{ steps.filter.outputs.terraform }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           filters: |
@@ -50,15 +50,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
 
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/requirements.lock
 
       - name: Lint with Ruff
         run: |
@@ -66,10 +66,10 @@ jobs:
           ruff check backend/
 
       - name: Audit dependencies for CVEs
-        run: pip install pip-audit && pip-audit -r backend/requirements.txt --desc on --ignore-vuln CVE-2026-45829 --ignore-vuln CVE-2026-45830 --ignore-vuln CVE-2026-45831 --ignore-vuln CVE-2026-45833 --ignore-vuln PYSEC-2026-3046 --ignore-vuln PYSEC-2026-2447 --ignore-vuln PYSEC-2026-3552 --ignore-vuln CVE-2026-71211 --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406  # chromadb server CVEs (45829/45830/45831/45833): cross-tenant authz gaps + trust_remote_code RCE need a hostile multi-tenant Chroma server; laad runs one privately as internal docker service, client never sets trust_remote_code, no patched release; PYSEC-2026-3046: ragas SSRF in multi_modal_faithfulness util, module not imported, no patched release; PYSEC-2026-2447: diskcache pickle RCE requires attacker write access to app-controlled cache dir, no patched release; PYSEC-2026-3552: cryptography pkcs7 S/MIME oracle, mlflow 3.x pins cryptography<50, S/MIME unused; CVE-2026-71211: mlflow AI Gateway SSRF via stored gateway-secret api_base + raw_proxy, laad uses mlflow only for experiment tracking (RDS + S3 artifacts), gateway code path never invoked, no patched release (3.15.2 is latest); PYSEC-2026-4403/4405/4406: orjson loads() hash-collision key substitution (>=2.0.10) / released-memoryview UAF (>=3.5.0) / dumps() nested-array heap overflow (>=3.10.6) in transitive orjson (via chromadb), no installable version avoids all advisories (4404 heap overflow and 107 recursion are fixed for real by the orjson>=3.11.5,<3.12 pin in backend/requirements.txt, the lowest range with CPython 3.14 wheels; backend never imports orjson, loads() only parses trusted Chroma server responses/internal requests, and dumps() only serializes backend-generated Chroma payloads, never attacker-supplied nested structures)
+        run: pip install pip-audit==2.10.1 && pip-audit -r backend/requirements.lock --desc on --ignore-vuln CVE-2026-45829 --ignore-vuln CVE-2026-45830 --ignore-vuln CVE-2026-45831 --ignore-vuln CVE-2026-45833 --ignore-vuln PYSEC-2026-3046 --ignore-vuln PYSEC-2026-2447 --ignore-vuln PYSEC-2026-3552 --ignore-vuln CVE-2026-71211 --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406  # chromadb server CVEs (45829/45830/45831/45833): cross-tenant authz gaps + trust_remote_code RCE need a hostile multi-tenant Chroma server; laad runs one privately as internal docker service, client never sets trust_remote_code, no patched release; PYSEC-2026-3046: ragas SSRF in multi_modal_faithfulness util, module not imported, no patched release; PYSEC-2026-2447: diskcache pickle RCE requires attacker write access to app-controlled cache dir, no patched release; PYSEC-2026-3552: cryptography pkcs7 S/MIME oracle, mlflow 3.x pins cryptography<50, S/MIME unused; CVE-2026-71211: mlflow AI Gateway SSRF via stored gateway-secret api_base + raw_proxy, laad uses mlflow only for experiment tracking (RDS + S3 artifacts), gateway code path never invoked, no patched release (3.15.2 is latest); PYSEC-2026-4403/4405/4406: orjson loads() hash-collision key substitution (>=2.0.10) / released-memoryview UAF (>=3.5.0) / dumps() nested-array heap overflow (>=3.10.6) in transitive orjson (via chromadb), no installable version avoids all advisories (4404 heap overflow and 107 recursion are fixed for real by the orjson>=3.11.5,<3.12 pin in backend/requirements.txt, the lowest range with CPython 3.14 wheels; backend never imports orjson, loads() only parses trusted Chroma server responses/internal requests, and dumps() only serializes backend-generated Chroma payloads, never attacker-supplied nested structures)
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -77,13 +77,16 @@ jobs:
           exit-code: 1
           skip-dirs: node_modules,frontend/node_modules,.git
 
-      - name: Checkov IaC compliance (warnings only; enforced via test_checkov_compliance.py)
-        uses: bridgecrewio/checkov-action@v12
+      # INF-19: hard-fail in CI. The accepted-dev baseline lives in
+      # terraform/.checkov.yml (and test_checkov_compliance.py asserts zero
+      # failures against it), so soft_fail must be false or the gate is inert.
+      - name: Checkov IaC compliance
+        uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432 # v12
         with:
           directory: terraform/
           framework: terraform
           quiet: true
-          soft_fail: true
+          soft_fail: false
 
   # ── Dependency Review (supply chain security) ────────────────────
   deps:
@@ -94,10 +97,10 @@ jobs:
       pull-requests: write     # post results on the PR
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Review dependencies
-        uses: actions/dependency-review-action@v5
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
         with:
           fail-on-severity: high
           comment-summary-in-pr: true
@@ -127,20 +130,20 @@ jobs:
         ports:
           - 6379:6379
       chroma:
-        image: chromadb/chroma:latest
+        image: chromadb/chroma:1.5.9
         ports:
           - 8000:8000
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
 
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/requirements.lock
 
       - name: Initialize database schema
         env:
@@ -173,7 +176,7 @@ jobs:
             --cov=backend/src --cov-report=term-missing --cov-report=xml:coverage-backend.xml
 
       - name: Upload backend coverage
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           files: coverage-backend.xml
           flags: backend
@@ -187,10 +190,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
@@ -205,7 +208,7 @@ jobs:
         working-directory: frontend
 
       - name: Upload frontend coverage
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           files: frontend/coverage/lcov.info
           flags: frontend
@@ -231,10 +234,10 @@ jobs:
           - secrets_test
           - vpc_test
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.15.6
 
@@ -265,15 +268,15 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
 
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/requirements.lock
 
       - name: Initialize database schema
         env:
@@ -333,7 +336,7 @@ jobs:
         run: npx playwright test
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: playwright-report
