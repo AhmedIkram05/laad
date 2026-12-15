@@ -357,6 +357,44 @@ class TestListSortModes:
             app.dependency_overrides.clear()
             release_conn(conn)
 
+    def test_sort_by_score_severity_weights_5_to_1(self):
+        """M2/API-44: the default score CASE weights severity 5/4/3/2/1.
+
+        Same type (gravity) and same age band: MEDIUM (older) vs LOW
+        (newer). Under the old 3/2/1-only CASE both scored severity 0 and
+        the newer LOW won the detected_at tiebreak; with 2 vs 1 the
+        MEDIUM row must rank first.
+        """
+        conn = _setup()
+        try:
+            with TestClient(app) as client:
+                now = datetime.now(timezone.utc)
+                medium_id = _seed_anomaly(
+                    conn,
+                    anomaly_type="A3",
+                    severity="MEDIUM",
+                    detected_at=now - timedelta(hours=2),
+                )
+                low_id = _seed_anomaly(
+                    conn,
+                    anomaly_type="A3",
+                    severity="LOW",
+                    detected_at=now - timedelta(hours=1),
+                )
+                headers = _login(client)
+
+                resp = client.get(
+                    "/anomalies", params={"sort_by": "score"}, headers=headers
+                )
+                assert resp.status_code == 200
+                data = resp.json()["data"]
+                assert len(data) == 2
+                assert data[0]["id"] == medium_id
+                assert data[1]["id"] == low_id
+        finally:
+            app.dependency_overrides.clear()
+            release_conn(conn)
+
 
 # ── Filters ───────────────────────────────────────────────────────────────
 

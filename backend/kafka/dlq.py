@@ -14,9 +14,11 @@ failures, e.g.::
 
     python -m backend.kafka.dlq --batch-size 100
 
-Entries whose raw payload is not a replayable JSON object (e.g. the
-truncated repr stored for undecodable bytes) are counted as skipped and
-left in the stream for manual inspection.
+Entries whose raw payload is not a replayable JSON object (e.g. legacy
+truncated reprs stored for undecodable bytes) are counted as skipped
+and left in the stream for manual inspection. Bytes entries written by
+the current consumer are base64 (see ``push_to_dlq``) and decode back
+to their original JSON text on replay.
 
 Usage:
     from backend.kafka.dlq import push_to_dlq
@@ -27,6 +29,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import logging
 import time
@@ -48,19 +52,29 @@ def push_to_dlq(
 ) -> bool:
     """Push a failed message to the Redis Stream DLQ.
 
-    Stores the raw message, error, source, topic (when known), retry
-    count (0), and timestamp. Returns True if pushed successfully,
-    False if Redis is unavailable.
+    Stored payload encodings: dicts/strs as before; raw ``bytes`` (the
+    deserialisation-failure path) are base64-encoded losslessly with
+    ``raw_message_encoding="base64"`` so replay can decode and re-inject
+    them instead of storing an unreplayable ``repr``. Older entries have
+    no encoding field and are replayed as plain JSON text, as before.
     """
     client = get_redis_client()
     if client is None:
         return False
 
     try:
+        if isinstance(raw_message, (bytes, bytearray)):
+            raw_value = base64.b64encode(bytes(raw_message)).decode("ascii")
+            encoding = "base64"
+        elif not isinstance(raw_message, str):
+            raw_value = json.dumps(raw_message)
+            encoding = "json"
+        else:
+            raw_value = raw_message
+            encoding = "json"
         entry = {
-            "raw_message": json.dumps(raw_message)
-            if not isinstance(raw_message, str)
-            else raw_message,
+            "raw_message": raw_value,
+            "raw_message_encoding": encoding,
             "error": error,
             "source": source,
             "topic": topic or (source if source in _KNOWN_TOPICS else ""),
@@ -122,7 +136,12 @@ def _send_and_wait(producer: Any, topic: str, payload: dict, timeout: float) -> 
         future = producer.send(topic, value=payload)
     else:  # pragma: no cover - defensive
         raise TypeError("producer has no send_event/send_metric/send method")
-    if future is not None and hasattr(future, "get"):
+    if future is None:
+        # ATMProducer._send returns None on a synchronous KafkaError. That
+        # is a delivery failure, not an ack: raise so the caller keeps the
+        # DLQ entry instead of deleting it unsent.
+        raise RuntimeError(f"producer returned no future for topic={topic}")
+    if hasattr(future, "get"):
         future.get(timeout=timeout)
 
 
@@ -164,6 +183,14 @@ def replay_dlq(
             for k, v in dict(fields).items()
         }
         raw = entry.get("raw_message", "")
+        if entry.get("raw_message_encoding") == "base64":
+            # Deserialisation-failure entries: decode the stored bytes
+            # back to the JSON text that could not be parsed at ingest.
+            try:
+                raw = base64.b64decode(raw, validate=True).decode("utf-8")
+            except (binascii.Error, UnicodeDecodeError, ValueError):
+                summary["skipped"] += 1
+                continue
         try:
             payload = json.loads(raw)
         except (TypeError, ValueError):

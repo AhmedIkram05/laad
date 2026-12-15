@@ -49,12 +49,19 @@ ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING
 """
 
 
-def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
+def handle_metric(
+    msg: dict,
+    row_buffer: "list[tuple] | None" = None,
+    pending_effects: "list | None" = None,
+) -> bool:
     """Handle one atm-metrics message.
 
     When row_buffer is provided, the DB row is appended to it instead of being
     inserted immediately — the consumer flushes the whole poll batch in a
-    single batched transaction (write_batch/execute_values).
+    single batched transaction (write_batch/execute_values). When
+    pending_effects is also provided, the analytics counter is appended
+    there as a callable for the consumer to run only after the flush
+    succeeds (KAF-16); otherwise it runs inline, as before.
     """
     missing = REQUIRED_FIELDS - set(msg.keys())
     if missing:
@@ -112,7 +119,10 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
     # Bucket by UTC hour — an offset-bearing producer timestamp must not
     # skew the analytics bucket toward its local offset.
     hour_bucket = ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H")
-    increment_event_counter(source, hour_bucket)
+    if row_buffer is not None and pending_effects is not None:
+        pending_effects.append(lambda: increment_event_counter(source, hour_bucket))
+    else:
+        increment_event_counter(source, hour_bucket)
 
     return True
 

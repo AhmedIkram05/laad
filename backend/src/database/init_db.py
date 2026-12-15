@@ -278,17 +278,11 @@ def init_db(schema_path: str = "schema.sql", db_path=None, force: bool = False) 
                     END IF;
                 END $$;
             """)
-            if not force:
-                # Partial unique indexes (KAF-17) for pre-existing tables;
-                # schema.sql already declares them for fresh databases.
-                cur.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id "
-                    "ON events (message_id) WHERE message_id IS NOT NULL"
-                )
-                cur.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id "
-                    "ON metrics (message_id) WHERE message_id IS NOT NULL"
-                )
+            # The partial unique indexes on message_id (KAF-17) are NOT
+            # created here: on a legacy database with duplicate
+            # message_ids that would abort startup before migration
+            # 003's dedup runs. Migration 003 (below, same init_db run)
+            # is the single creation path: add column -> dedup -> index.
         # API-22: apply pending numbered migrations (existing databases get
         # 001-005; fresh ones already have most effects via schema.sql and
         # the idempotent files simply converge, 004 swapping in the

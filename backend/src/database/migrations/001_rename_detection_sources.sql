@@ -5,11 +5,16 @@
 --
 -- Migrations are applied manually, so the batching below only matters when
 -- the anomalies table is already large: both renames rewrite every matching
--- row. Each source is renamed in batches of 5000 inside one explicit
--- transaction, so an interrupted run rolls back instead of leaving the table
--- half-renamed.
-
-BEGIN;
+-- row. Each source is renamed in batches of 5000. The migration runner
+-- (init_db._apply_migrations) executes this file inside the transaction
+-- its caller commits, so no explicit BEGIN/COMMIT here: an inner COMMIT
+-- would break that atomicity (and an inner BEGIN would warn). An
+-- interrupted run rolls back instead of leaving the table half-renamed.
+--
+-- explanation is free TEXT and legacy rows may hold non-JSON prose. The
+-- ::jsonb casts are guarded by CASE on rows whose text looks like a JSON
+-- object/array (leading { or [), so non-JSON rows are left untouched
+-- instead of aborting startup. Idempotent: renamed rows no longer match.
 
 DO $$
 DECLARE
@@ -25,15 +30,21 @@ BEGIN
     LOOP
         LOOP
             UPDATE anomalies
-            SET explanation = jsonb_set(
-                explanation::jsonb,
-                '{source}',
-                to_jsonb(rename_rec.new_source)
-            )::text
+            SET explanation = CASE
+                WHEN explanation ~ '^\s*[\{\[]' THEN jsonb_set(
+                    explanation::jsonb,
+                    '{source}',
+                    to_jsonb(rename_rec.new_source)
+                )::text
+                ELSE explanation
+            END
             WHERE id IN (
                 SELECT id
                 FROM anomalies
-                WHERE (explanation::jsonb)->>'source' = rename_rec.old_source
+                WHERE CASE
+                    WHEN explanation ~ '^\s*[\{\[]'
+                    THEN (explanation::jsonb)->>'source' = rename_rec.old_source
+                END
                 ORDER BY id
                 LIMIT batch_size
             );
@@ -42,5 +53,3 @@ BEGIN
         END LOOP;
     END LOOP;
 END $$;
-
-COMMIT;

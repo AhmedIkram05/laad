@@ -20,13 +20,17 @@ CREATE TABLE IF NOT EXISTS events (
     message TEXT,
     payload JSONB,
     -- Kafka idempotency key (KAF-17): populated by the consumer path;
-    -- NULL for offline parser inserts. Partial unique index below makes
-    -- redelivery after a crash between flush and commit a no-op.
+    -- NULL for offline parser inserts. The partial unique index on it
+    -- (migration 003) makes redelivery after a crash between flush and
+    -- commit a no-op. Deliberately NOT created here: this file also runs
+    -- on existing databases at startup (init_db), where creating the
+    -- index before migration 003's dedup would fail on duplicate
+    -- message_ids. init_db applies 003 in the same run, after this file.
+    -- Note for standalone use (docker-entrypoint-initdb.d on a fresh
+    -- volume): the indexes appear only once the app first boots and
+    -- init_db applies the migrations.
     message_id TEXT
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id
-    ON events (message_id) WHERE message_id IS NOT NULL;
 
 -- 3. metrics
 CREATE TABLE IF NOT EXISTS metrics (
@@ -37,12 +41,10 @@ CREATE TABLE IF NOT EXISTS metrics (
     metric_name TEXT NOT NULL,
     metric_value DOUBLE PRECISION NOT NULL,
     payload JSONB,
-    -- Kafka idempotency key (KAF-17); see events above.
+    -- Kafka idempotency key (KAF-17); see events above. Its partial
+    -- unique index is created by migration 003 after dedup, not here.
     message_id TEXT
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id
-    ON metrics (message_id) WHERE message_id IS NOT NULL;
 
 -- 4. anomalies
 CREATE TABLE IF NOT EXISTS anomalies (

@@ -121,9 +121,14 @@ class TestSchemaAndMigrations:
         from backend.src.database.init_db import _read_schema
 
         schema = _read_schema()
-        # Index itself lives in migration 004 (dedup must run first on
-        # existing DBs); schema.sql documents that contract.
-        assert "NULLS NOT DISTINCT" in schema
+        # The NULLS NOT DISTINCT index itself lives in migration 004
+        # (dedup must run first on existing DBs); schema.sql must not
+        # create it — only defer to 004 in a comment.
+        assert (
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_anomalies_type_atm_detected"
+            not in schema
+        )
+        assert "migration 004" in schema
         for index in (
             "idx_events_timestamp",
             "idx_metrics_timestamp",
@@ -132,6 +137,44 @@ class TestSchemaAndMigrations:
             "idx_metrics_source_time",
         ):
             assert index in schema
+
+    def test_migration_001_guards_casts_no_inner_transaction(self):
+        """C2: 001 must not carry BEGIN/COMMIT (the runner's caller owns
+        the transaction) and must guard ::jsonb casts with CASE so
+        non-JSON explanation rows cannot abort startup."""
+        import re
+
+        from backend.src.database.init_db import MIGRATIONS_DIR
+
+        sql = (MIGRATIONS_DIR / "001_rename_detection_sources.sql").read_text()
+        assert not re.search(r"(?m)^BEGIN;", sql)
+        assert not re.search(r"(?m)^COMMIT;", sql)
+        # Both the SET and the WHERE cast are CASE-guarded on JSON-looking text.
+        assert sql.count(r"^\s*[\{\[]") == 2
+        assert sql.count("CASE") >= 2
+
+    def test_migration_003_dedups_before_index_and_schema_defers(self):
+        """M3: migration 003 is the single creation path for the
+        message_id unique indexes (dedup first); neither schema.sql nor
+        init_db may create them earlier."""
+        from backend.src.database.init_db import MIGRATIONS_DIR, _read_schema
+
+        sql = (MIGRATIONS_DIR / "003_kafka_message_id_dedup.sql").read_text()
+        assert sql.index("DELETE FROM events") < sql.index(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id"
+        )
+        assert sql.index("DELETE FROM metrics") < sql.index(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id"
+        )
+        schema = _read_schema()
+        assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id" not in schema
+        assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id" not in schema
+        init_src = (MIGRATIONS_DIR.parent / "init_db.py").read_text()
+        assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id" not in init_src
+        assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_message_id" not in init_src
+        assert (
+            '"CREATE UNIQUE INDEX IF NOT EXISTS uq_events_message_id "' not in init_src
+        )
 
     def test_migration_004_dedups_null_atm_before_index(self):
         from backend.src.database.init_db import MIGRATIONS_DIR

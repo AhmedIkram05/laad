@@ -435,7 +435,7 @@ def listAnomalies(
     total = countRow[0] if countRow else 0
 
     # Build ORDER BY clause based on sort_by parameter
-    # Score calculation: operation gravity (A1=7..A7=1, UNKNOWN=0) + severity (CRITICAL=3..) + age bonus
+    # Score calculation: operation gravity (A1=7..A7=1, UNKNOWN=0) + severity (CRITICAL=5..LOW=1, aligned with the grouped/sort_by=severity CASEs above) + age bonus
     # Canonical severity order (API-44, matching the grouped queries above):
     # CRITICAL > MAJOR > HIGH > MEDIUM > LOW > WARNING/other.
     if sort_by == "detected_at":
@@ -456,8 +456,9 @@ def listAnomalies(
                 WHEN 'A7' THEN 1 ELSE 0
             END +
             CASE UPPER(severity)
-                WHEN 'CRITICAL' THEN 3 WHEN 'MAJOR' THEN 2
-                WHEN 'HIGH' THEN 1 ELSE 0
+                WHEN 'CRITICAL' THEN 5 WHEN 'MAJOR' THEN 4
+                WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2
+                WHEN 'LOW' THEN 1 ELSE 0
             END +
             CASE
                 WHEN detected_at < NOW() - INTERVAL '48 hours' THEN 3

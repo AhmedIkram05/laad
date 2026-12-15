@@ -10,6 +10,7 @@ dedup marks), KAF-27/28/29 (prometheus/gcp/windows parsers), KAF-31
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from collections import defaultdict
@@ -35,16 +36,21 @@ class _FakeFuture:
 
 
 class _FakeProducer:
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, return_none=False):
         self.sent = []
         self.fail = fail
+        self.return_none = return_none
 
     def send_event(self, payload):
         self.sent.append(("atm-events", payload))
+        if self.return_none:
+            return None
         return _FakeFuture(RuntimeError("broker down") if self.fail else None)
 
     def send_metric(self, payload):
         self.sent.append(("atm-metrics", payload))
+        if self.return_none:
+            return None
         return _FakeFuture(RuntimeError("broker down") if self.fail else None)
 
 
@@ -95,6 +101,17 @@ class TestDLQReplay:
 
         client = _FakeDLQClient([self._entry("1-0", {"message_id": "m1"})])
         summary = replay_dlq(_FakeProducer(fail=True), client=client)
+
+        assert summary == {"replayed": 0, "failed": 1, "skipped": 0}
+        assert client.deleted == []
+
+    def test_none_future_keeps_entry_counted_failed(self):
+        """C1: ATMProducer._send returns None on sync KafkaError; that is
+        not an ack, so replay must keep the entry and count it failed."""
+        from backend.kafka.dlq import replay_dlq
+
+        client = _FakeDLQClient([self._entry("1-0", {"message_id": "m1"})])
+        summary = replay_dlq(_FakeProducer(return_none=True), client=client)
 
         assert summary == {"replayed": 0, "failed": 1, "skipped": 0}
         assert client.deleted == []
@@ -152,6 +169,60 @@ class TestDLQReplay:
         entry = mock_client.xadd.call_args[0][1]
         assert entry["topic"] == "atm-metrics"
 
+    def test_push_bytes_stores_base64_with_encoding(self):
+        """M1: deserialise-failure bytes are stored losslessly, not as repr."""
+        from backend.kafka.dlq import push_to_dlq
+
+        raw = b'{"message_id": "raw-1", "source": "ATM_APP"}'
+        mock_client = MagicMock()
+        with patch("backend.kafka.dlq.get_redis_client", return_value=mock_client):
+            assert push_to_dlq(raw, "err", "KAFKA_CONSUMER", topic="atm-events")
+        entry = mock_client.xadd.call_args[0][1]
+        assert entry["raw_message_encoding"] == "base64"
+        assert base64.b64decode(entry["raw_message"]) == raw
+
+    def test_base64_bytes_round_trip_replay(self):
+        """M1: a base64 entry decodes back to the original JSON payload,
+        is re-injected, and is deleted only after the send."""
+        from backend.kafka.dlq import push_to_dlq, replay_dlq
+
+        payload = {"message_id": "raw-2", "source": "ATM_APP", "severity": "INFO"}
+        mock_client = MagicMock()
+        with patch("backend.kafka.dlq.get_redis_client", return_value=mock_client):
+            assert push_to_dlq(
+                json.dumps(payload).encode("utf-8"),
+                "err",
+                "KAFKA_CONSUMER",
+                topic="atm-events",
+            )
+        entry = mock_client.xadd.call_args[0][1]
+
+        client = _FakeDLQClient([("5-0", entry)])
+        producer = _FakeProducer()
+        summary = replay_dlq(producer, client=client)
+
+        assert summary == {"replayed": 1, "failed": 0, "skipped": 0}
+        assert producer.sent == [("atm-events", payload)]
+        assert client.deleted == ["5-0"]
+
+    def test_base64_non_json_bytes_skipped_and_kept(self):
+        from backend.kafka.dlq import replay_dlq
+
+        entry = {
+            "raw_message": base64.b64encode(b"\xff\xfe not json").decode("ascii"),
+            "raw_message_encoding": "base64",
+            "error": "err",
+            "source": "KAFKA_CONSUMER",
+            "topic": "atm-events",
+            "retry_count": "0",
+            "status": "pending",
+        }
+        client = _FakeDLQClient([("6-0", entry)])
+        summary = replay_dlq(_FakeProducer(), client=client)
+
+        assert summary == {"replayed": 0, "failed": 0, "skipped": 1}
+        assert client.deleted == []
+
 
 # ---------------------------------------------------------------- KAF-16
 
@@ -170,6 +241,43 @@ class TestDedupDBBackstop:
             "ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING"
             in METRIC_BATCH_INSERT_SQL
         )
+
+    def test_buffered_event_defers_side_effects_until_flush(self):
+        """H1: in buffered mode with pending_effects, handle_event must not
+        touch Chroma or the analytics counter; the deferred effect runs
+        them (once) when the consumer replays it after a good flush."""
+        from backend.kafka.handlers import event_handler as eh
+
+        msg = {
+            "message_id": "m-defer-1",
+            "timestamp": "2026-05-12T10:00:00Z",
+            "source": "ATM_APP",
+            "severity": "INFO",
+            "atm_id": "ATM-GB-0001",
+            "event_type": "TRANSACTION_END",
+            "message": "done",
+            "payload": {},
+        }
+        chroma = MagicMock()
+        rows: list = []
+        effects: list = []
+        with patch.object(eh, "increment_event_counter") as counter:
+            assert (
+                eh.handle_event(msg, chroma, row_buffer=rows, pending_effects=effects)
+                is True
+            )
+            assert len(rows) == 1
+            assert len(effects) == 1
+            chroma.add_event.assert_not_called()
+            counter.assert_not_called()
+
+            # Simulate the consumer replaying effects after flush_ok.
+            effects[0]()
+
+            chroma.add_event.assert_called_once()
+            assert chroma.add_event.call_args.kwargs["message_id"] == "m-defer-1"
+            assert chroma.add_event.call_args.kwargs["atm_id"] == "ATM-GB-0001"
+            counter.assert_called_once_with("ATM_APP", "2026-05-12T10")
 
 
 # ------------------------------------------------------- KAF-27/28/29/34
@@ -353,6 +461,17 @@ class TestChromaTruncationAndSeverity:
         # Dominant severity over the mixed window must not raise.
         assert buf._get_dominant_severity(severities) is None
         assert buf._get_dominant_severity([3, {"x": 1}, "CRITICAL", None]) == "CRITICAL"
+
+    def test_add_event_dedups_by_message_id(self):
+        """H1: re-adding a still-buffered message_id is a no-op."""
+        buf = self._buffer()
+        buf.add_event("ATM-1", "hello", "ts", flush=False, message_id="m1")
+        buf.add_event("ATM-1", "hello again", "ts", flush=False, message_id="m1")
+        buf.add_event("ATM-1", "other", "ts", flush=False, message_id="m2")
+        buf.add_event("ATM-1", "no id", "ts", flush=False)
+        buf.add_event("ATM-1", "no id again", "ts", flush=False)
+        texts = [e["text"] for e in buf._buffers["ATM-1"]]
+        assert texts == ["hello", "other", "no id", "no id again"]
 
 
 # ---------------------------------------------------------------- KAF-32

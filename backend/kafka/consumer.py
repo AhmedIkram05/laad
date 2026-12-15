@@ -369,6 +369,20 @@ def flush_rows(rows: list[tuple], sql: str, topic: str) -> bool:
             release_conn(conn)
 
 
+def _run_pending_effects(effects: list, topic: str) -> None:
+    """Run deferred post-insert side effects after a successful flush (KAF-16).
+
+    A failing effect (e.g. analytics Redis) must not kill the poll loop
+    or undo the flush bookkeeping; the row is durable and the failure is
+    logged. Effects list is drained by the caller on both paths.
+    """
+    for effect in effects:
+        try:
+            effect()
+        except Exception as exc:
+            log.warning("Deferred %s side effect failed: %s", topic, exc)
+
+
 def run_consumer() -> None:
     signal.signal(signal.SIGTERM, _handle_sigterm)
     signal.signal(signal.SIGINT, _handle_sigterm)
@@ -440,13 +454,24 @@ def run_consumer() -> None:
             # uncommitted, so redelivered messages must not look already-seen);
             # batch_ids keeps in-batch duplicate skipping working meanwhile.
             # The check-then-deferred-mark window (audit KAF-16) is safe
-            # because the sink is idempotent: events/metrics carry a
-            # partial UNIQUE index on message_id and both batch inserts
-            # use ON CONFLICT (message_id) DO NOTHING, so two consumers
-            # racing past is_duplicate still cannot double-insert.
+            # for DB rows because the sink is idempotent: events/metrics
+            # carry a partial UNIQUE index on message_id and both batch
+            # inserts use ON CONFLICT (message_id) DO NOTHING, so two
+            # consumers racing past is_duplicate still cannot double-insert.
+            # Non-DB side effects (Chroma buffer, analytics counters) are
+            # likewise deferred: handlers append them to pending_effects
+            # and they run only after that topic's flush succeeds, so a
+            # failed flush + redelivery cannot duplicate them either.
+            # Residual window: a crash after a successful flush but
+            # before commit can still redeliver; Redis dedup marks (taken
+            # right after the flush) normally suppress reprocessing, and
+            # ChromaBuffer dedups by message_id while buffered.
+            dlq_ok = True
             batch_ids: set[str] = set()
             event_ids: list[str] = []
             metric_ids: list[str] = []
+            event_effects: list = []
+            metric_effects: list = []
 
             for topic_partition, messages in records.items():
                 topic = topic_partition.topic
@@ -477,12 +502,17 @@ def run_consumer() -> None:
                         )
                         # Route the undeliverable raw message to the Redis
                         # Stream DLQ so it can be inspected/replayed (audit KAF-12).
-                        push_to_dlq(
-                            raw_detail,
+                        # Raw bytes (not the truncated repr above) are stored
+                        # base64 by push_to_dlq. If the DLQ push fails, suppress
+                        # this poll's offset commit so the message is redelivered
+                        # rather than committed away with no durable copy.
+                        if not push_to_dlq(
+                            raw_msg.value,
                             "Failed to deserialise message bytes",
                             "KAFKA_CONSUMER",
                             topic=topic,
-                        )
+                        ):
+                            dlq_ok = False
                         errors += 1
                         continue
 
@@ -521,11 +551,16 @@ def run_consumer() -> None:
                     ):
                         if topic == TOPIC_EVENTS:
                             ok = event_handler.handle_event(
-                                msg, chroma, row_buffer=event_rows
+                                msg,
+                                chroma,
+                                row_buffer=event_rows,
+                                pending_effects=event_effects,
                             )
                         elif topic == TOPIC_METRICS:
                             ok = metric_handler.handle_metric(
-                                msg, row_buffer=metric_rows
+                                msg,
+                                row_buffer=metric_rows,
+                                pending_effects=metric_effects,
                             )
                         else:
                             log.warning("Unknown topic: %s", topic)
@@ -537,12 +572,15 @@ def run_consumer() -> None:
                         errors += 1
                         # Route the failed message to the DLQ before offsets are
                         # committed, so it is not silently dropped (audit KAF-12).
-                        push_to_dlq(
+                        # A failed DLQ push suppresses this poll's commit, so
+                        # the message is redelivered instead of lost.
+                        if not push_to_dlq(
                             msg,
                             "Message handling failed",
                             topic,
                             topic=topic,
-                        )
+                        ):
+                            dlq_ok = False
 
             # Flush buffered rows once per poll batch, before committing
             # offsets (at-least-once: a failed flush leaves the batch
@@ -554,26 +592,31 @@ def run_consumer() -> None:
                     # Mark only after a successful flush: a failed flush must
                     # leave ids unmarked so redelivery reprocesses the batch.
                     dedup.mark_batch(event_ids, TOPIC_EVENTS)
+                    _run_pending_effects(event_effects, TOPIC_EVENTS)
                 else:
                     processed = max(0, processed - len(event_rows))
                     errors += len(event_rows)
                     event_rows.clear()
                     flush_ok = False
+                event_effects.clear()
             if metric_rows:
                 if flush_rows(metric_rows, METRIC_BATCH_INSERT_SQL, TOPIC_METRICS):
                     metric_rows.clear()
                     dedup.mark_batch(metric_ids, TOPIC_METRICS)
+                    _run_pending_effects(metric_effects, TOPIC_METRICS)
                 else:
                     processed = max(0, processed - len(metric_rows))
                     errors += len(metric_rows)
                     metric_rows.clear()
                     flush_ok = False
+                metric_effects.clear()
 
             _consumer_health["last_flush_ok"] = flush_ok
 
             # Only advance offsets when every non-empty buffer was durably
-            # written. A failed flush must be redelivered, not committed away.
-            if records and flush_ok:
+            # written and every failed message reached the DLQ. A failed
+            # flush or DLQ push must be redelivered, not committed away.
+            if records and flush_ok and dlq_ok:
                 try:
                     consumer.commit()
                 except Exception as exc:

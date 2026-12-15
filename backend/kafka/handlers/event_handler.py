@@ -43,15 +43,52 @@ ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO NOTHING
 """
 
 
+def _apply_post_insert_effects(
+    chroma_buffer: ChromaBuffer,
+    *,
+    atm_id: str | None,
+    text: str,
+    ts_str: str,
+    severity: str,
+    anomaly_tag,
+    message_id: str,
+    source: str,
+    hour_bucket: str,
+) -> None:
+    """Run the side effects that follow a durable events row (KAF-16).
+
+    Called immediately in the non-buffered path, and by the consumer
+    only after the poll batch's DB flush succeeds in the buffered path —
+    so a failed flush (redelivery) cannot duplicate them.
+    """
+    if atm_id:
+        chroma_buffer.add_event(
+            atm_id=atm_id,
+            text=text,
+            timestamp=ts_str,
+            severity=severity,
+            anomaly_tag=anomaly_tag,
+            message_id=message_id,
+        )
+    increment_event_counter(source, hour_bucket)
+
+
 def handle_event(
-    msg: dict, chroma_buffer: ChromaBuffer, row_buffer: "list[tuple] | None" = None
+    msg: dict,
+    chroma_buffer: ChromaBuffer,
+    row_buffer: "list[tuple] | None" = None,
+    pending_effects: "list | None" = None,
 ) -> bool:
     """Handle one atm-events message.
 
     When row_buffer is provided, the DB row is appended to it instead of being
     inserted immediately — the consumer flushes the whole poll batch in a
-    single batched transaction (write_batch/execute_values). Post-DB side
-    effects (Chroma buffer, analytics counters) run either way.
+    single batched transaction (write_batch/execute_values). When
+    pending_effects is also provided (the consumer's buffered path), the
+    post-insert side effects (Chroma buffer, analytics counters) are
+    appended there as callables instead of running now; the consumer runs
+    them only after the batch flush succeeds (KAF-16). Without
+    pending_effects they run inline, as before.
     """
     missing = REQUIRED_FIELDS - set(msg.keys())
     if missing:
@@ -114,24 +151,38 @@ def handle_event(
             )
             return False
 
-    if atm_id:
-        text = format_event_text(msg)
-        ts_str = (
-            msg["timestamp"] if isinstance(msg["timestamp"], str) else ts.isoformat()
-        )
-        anomaly_tag = payload.get("_anomaly_tag") if isinstance(payload, dict) else None
-        chroma_buffer.add_event(
-            atm_id=atm_id,
-            text=text,
-            timestamp=ts_str,
-            severity=severity,
-            anomaly_tag=anomaly_tag,
-        )
-
+    text = format_event_text(msg) if atm_id else ""
+    ts_str = msg["timestamp"] if isinstance(msg["timestamp"], str) else ts.isoformat()
+    anomaly_tag = payload.get("_anomaly_tag") if isinstance(payload, dict) else None
     # Bucket by UTC hour — an offset-bearing producer timestamp must not
     # skew the analytics bucket toward its local offset.
     hour_bucket = ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H")
-    increment_event_counter(source, hour_bucket)
+    if row_buffer is not None and pending_effects is not None:
+        pending_effects.append(
+            lambda: _apply_post_insert_effects(
+                chroma_buffer,
+                atm_id=atm_id,
+                text=text,
+                ts_str=ts_str,
+                severity=severity,
+                anomaly_tag=anomaly_tag,
+                message_id=message_id,
+                source=source,
+                hour_bucket=hour_bucket,
+            )
+        )
+    else:
+        _apply_post_insert_effects(
+            chroma_buffer,
+            atm_id=atm_id,
+            text=text,
+            ts_str=ts_str,
+            severity=severity,
+            anomaly_tag=anomaly_tag,
+            message_id=message_id,
+            source=source,
+            hour_bucket=hour_bucket,
+        )
 
     return True
 

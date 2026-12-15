@@ -128,9 +128,24 @@ class ChromaBuffer:
         severity: Optional[str] = None,
         anomaly_tag: Optional[str] = None,
         flush: bool = True,
+        message_id: Optional[str] = None,
     ) -> None:
         if not self._ready:
             return
+        # Idempotent on message_id (KAF-16): a redelivered event whose
+        # first copy is still buffered for this ATM is not buffered
+        # twice. The consumer also defers this call until after the DB
+        # flush succeeds; this guard covers the remaining redelivery
+        # window while the event sits in the buffer.
+        if message_id:
+            buffered = self._buffers.get(atm_id) or []
+            if any(e.get("message_id") == message_id for e in buffered):
+                log.debug(
+                    "Skipping duplicate chroma event (message_id=%s, atm_id=%s)",
+                    message_id,
+                    atm_id,
+                )
+                return
         # One malformed field must not drop the whole window (audit
         # KAF-36): keep only string severities (numbers are stringified,
         # anything else becomes None). Bound the text (audit KAF-31).
@@ -145,6 +160,7 @@ class ChromaBuffer:
                 "timestamp": timestamp,
                 "severity": severity,
                 "anomaly_tag": anomaly_tag,
+                "message_id": message_id,
             }
         )
         self._enforce_capacity()
