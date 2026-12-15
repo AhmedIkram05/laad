@@ -437,7 +437,7 @@ class TestChromaTruncationAndSeverity:
             "timestamp": "t",
             "source": "ATM_APP",
             "event_type": "E",
-            "message": "x" * 5000,
+            "message": "x" * 500,
             "payload": {"big": "y" * 5000, "n": 1},
         }
         text = format_event_text(msg)

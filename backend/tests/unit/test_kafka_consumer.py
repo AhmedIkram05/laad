@@ -356,7 +356,10 @@ class TestRunConsumerRouting:
                 return_value=(True, "token"),
             ),
             patch("backend.kafka.consumer._release_detection_lock"),
-            patch("backend.kafka.consumer.time.monotonic", side_effect=[0.0, 35.0]),
+            patch(
+                "backend.kafka.consumer.time.monotonic",
+                side_effect=cycle([0.0, 35.0]),
+            ),
         ):
             try:
                 run_consumer()
@@ -637,6 +640,7 @@ class TestRunConsumerRouting:
             patch("backend.kafka.consumer.Deduplicator", return_value=mock_dedup),
             patch("backend.kafka.consumer.ChromaBuffer", return_value=MagicMock()),
             patch.object(event_handler, "handle_event", side_effect=handle_event),
+            patch("backend.kafka.consumer.flush_rows", return_value=True),
             patch(
                 "backend.kafka.consumer.time.monotonic", side_effect=cycle([0.0, 1.0])
             ),

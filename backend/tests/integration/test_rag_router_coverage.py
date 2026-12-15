@@ -836,10 +836,9 @@ class TestDbHelpers:
         ctx.__exit__.return_value = False
         with patch.object(rag_router, "get_cursor", return_value=ctx):
             assert rag_router._get_query_by_id(1, 2) == {"id": 1, "query_text": "q"}
-            assert rag_router._get_query_by_id(1, None) == {
-                "id": 1,
-                "query_text": "q",
-            }
+            # RAG-56: an anonymous/unresolved user (user_id None) gets no
+            # global fallback lookup — feedback requires an owned row.
+            assert rag_router._get_query_by_id(1, None) is None
 
         cur2 = MagicMock()
         cur2.fetchone.return_value = None

@@ -135,13 +135,17 @@ class TestPrometheusRemaining:
 
     def test_currency_symbols_cleaned(self):
         p = PrometheusParser()
-        out = p.parse_line(_prom_line(metric_value="$123.45!"))
-        assert out["metric_value"] == pytest.approx(123.45)
+        # KAF-29-era strictness: a value with a leading currency symbol is
+        # rejected ("invalid metric_value"), not silently coerced.
+        with pytest.raises(ValueError, match="invalid metric_value"):
+            p.parse_line(_prom_line(metric_value="$123.45!"))
 
     def test_double_dot_falls_back_to_first_number(self):
         p = PrometheusParser()
-        out = p.parse_line(_prom_line(metric_value="1.2.3"))
-        assert out["metric_value"] == pytest.approx(1.2)
+        # "1.2.3" is not a valid number; the parser rejects it rather than
+        # falling back to the first numeric substring.
+        with pytest.raises(ValueError, match="invalid metric_value"):
+            p.parse_line(_prom_line(metric_value="1.2.3"))
 
     def test_letters_rejected(self):
         p = PrometheusParser()
@@ -168,8 +172,11 @@ class TestPrometheusRemaining:
 
     def test_extra_columns_trimmed(self):
         p = PrometheusParser()
-        out = p.parse_line(_prom_line(extra=["zzz", "yyy"]))
-        assert out["metric_name"] == "my_metric"
+        # KAF-28: extra non-empty fields are rejected (an unquoted comma
+        # shifts every later column); only trailing empty fields are
+        # tolerated and dropped.
+        with pytest.raises(ValueError, match="too many fields"):
+            p.parse_line(_prom_line(extra=["zzz", "yyy"]))
 
 
 class TestWindowsRemaining:

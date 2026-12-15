@@ -419,6 +419,10 @@ class TestConsumerHelpers:
                 inst.do_GET()
 
         with patch("backend.kafka.consumer.HTTPServer", FakeServer):
+            consumer._consumer_health["dedup"] = None
+            consumer._consumer_health["redis_available"] = True
+            consumer._consumer_health["last_flush_ok"] = True
+            consumer._consumer_health["last_poll_at"] = None
             consumer._start_health_server()
 
 
@@ -726,7 +730,10 @@ class TestAdminLeftovers:
         out = ar.get_ingestion_errors(conn=conn)
         assert out["total"] == 5 and len(out["data"]) == 1
         conn2, _ = self._conn(rowcount=4)
-        assert ar.clear_ingestion_errors(conn=conn2) == {"deleted": 4}
+        # clear_ingestion_errors delegates to batched_delete_all (API-47),
+        # which loops until a batch deletes 0 rows — make the mock drain.
+        conn2.cursor.return_value.__enter__.return_value.rowcount = 0
+        assert ar.clear_ingestion_errors(conn=conn2) == {"deleted": 0}
 
     def test_wipe_cleanup(self):
         import backend.src.admin.admin_router as ar
