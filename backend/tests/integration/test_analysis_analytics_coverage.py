@@ -303,6 +303,12 @@ class TestAnalyticsEventsMetrics:
             assert buckets[key]["anomaly_markers"] == [
                 {"type": "A1", "severity": "CRITICAL"}
             ]
+            # API-30: anomaly-only bucket (no events) is now included
+            # with empty sources instead of being dropped.
+            assert buckets["other"]["sources"] == {}
+            assert buckets["other"]["anomaly_markers"] == [
+                {"type": "A2", "severity": "MAJOR"}
+            ]
 
     def test_events_hours_zero_and_failure(self):
         client = _analytics_client()
@@ -413,27 +419,22 @@ class TestAnalyticsCounters:
         with patch.object(analytics_router, "get_redis_client", return_value=None):
             assert analytics_router.increment_event_counter("S", "h") is None
             assert analytics_router.increment_anomaly_counter("A1", "h") is None
-            assert analytics_router.track_unique_atm("ATM-1") is None
-            assert analytics_router.get_unique_atm_count() == 0
+            # API-41: dead HyperLogLog helpers removed.
+            assert not hasattr(analytics_router, "track_unique_atm")
+            assert not hasattr(analytics_router, "get_unique_atm_count")
 
     def test_counters_redis_success_and_failure(self):
         client = MagicMock()
         with patch.object(analytics_router, "get_redis_client", return_value=client):
             analytics_router.increment_event_counter("ATM_APP", "2026-01-01T12")
             analytics_router.increment_anomaly_counter("A1", "2026-01-01T12")
-            analytics_router.track_unique_atm("ATM-1")
-            client.pfcount.return_value = 7
-            assert analytics_router.get_unique_atm_count() == 7
+            # API-40: counters go through one pipeline each.
+            assert client.pipeline.call_count == 2
         bad = MagicMock()
-        bad.incr.side_effect = RuntimeError("x")
-        bad.zincrby.side_effect = RuntimeError("x")
-        bad.pfadd.side_effect = RuntimeError("x")
-        bad.pfcount.side_effect = RuntimeError("x")
+        bad.pipeline.side_effect = RuntimeError("x")
         with patch.object(analytics_router, "get_redis_client", return_value=bad):
             assert analytics_router.increment_event_counter("S", "h") is None
             assert analytics_router.increment_anomaly_counter("A1", "h") is None
-            assert analytics_router.track_unique_atm("ATM-1") is None
-            assert analytics_router.get_unique_atm_count() == 0
 
 
 class TestRealtimeStats:

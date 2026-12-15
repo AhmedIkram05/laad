@@ -11,12 +11,14 @@ class TestRedisClient:
 
         redis_client._redis_client = None
         redis_client._redis_connection_pool = None
+        redis_client._unavailable_until = 0.0
 
     def teardown_method(self):
         from backend.src.cache import redis_client
 
         redis_client._redis_client = None
         redis_client._redis_connection_pool = None
+        redis_client._unavailable_until = 0.0
 
     @patch("backend.src.cache.redis_client.redis.ConnectionPool")
     @patch("backend.src.cache.redis_client.redis.Redis")
@@ -160,3 +162,35 @@ class TestRedisClient:
         with patch.dict("os.environ", {"REDIS_PORT": "not-a-number"}):
             config = _load_redis_config()
             assert config["port"] == 6379
+
+    @patch("backend.src.cache.redis_client.redis.ConnectionPool")
+    @patch("backend.src.cache.redis_client.redis.Redis")
+    def test_get_redis_client_concurrent_creation_single_pool(
+        self, mock_redis_class, mock_pool_class
+    ):
+        """API-55: two threads racing creation share one client/pool —
+        the loser must not construct (and leak) a second pool."""
+        import threading
+
+        from backend.src.cache.redis_client import get_redis_client
+
+        mock_instance = MagicMock()
+        mock_instance.ping.return_value = True
+        mock_redis_class.return_value = mock_instance
+
+        barrier = threading.Barrier(2)
+        results = []
+
+        def worker():
+            barrier.wait()
+            results.append(get_redis_client())
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert results[0] is results[1]
+        assert mock_pool_class.call_count == 1
+        assert mock_redis_class.call_count == 1

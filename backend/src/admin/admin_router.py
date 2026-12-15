@@ -16,7 +16,12 @@ from backend.src.auth.auth_router import (
     validate_password,
     validate_username,
 )
-from backend.src.admin.cleanup import run_wipe, run_cleanup
+from backend.src.admin.cleanup import (
+    CleanupInProgress,
+    batched_delete_all,
+    run_wipe,
+    run_cleanup,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,27 +118,34 @@ def get_ingestion_errors(
 
 @router.delete("/ingestion-errors", dependencies=[Depends(require_admin)])
 def clear_ingestion_errors(conn=Depends(get_db_connection)):
-    """Admin only. Deletes all ingestion error records."""
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM ingestion_errors")
-        deleted = cur.rowcount
-    conn.commit()
+    """Admin only. Deletes all ingestion error records in batches (API-47),
+    committing between batches so writers are not blocked by one long
+    transaction on a large table."""
+    deleted = batched_delete_all(conn, "ingestion_errors")
     return {"deleted": deleted}
 
 
 @router.post("/cleanup/wipe", dependencies=[Depends(require_admin)])
 def trigger_wipe():
-    """Admin only. Permanently deletes all rows from cleanup tables and VACUUMs.
+    """Admin only. Permanently deletes all rows from cleanup tables
+    (including active anomalies). No VACUUM is run; autovacuum/DBA
+    maintenance reclaims space. Returns 409 if a cleanup is running.
 
     This is a destructive operation. Only admin access is allowed.
     """
-    return run_wipe()
+    try:
+        return run_wipe()
+    except CleanupInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/cleanup/run", dependencies=[Depends(require_admin)])
 def trigger_cleanup():
-    """Admin only. Runs retention-based cleanup, deleting records older than the configured retention period."""
-    return run_cleanup()
+    """Admin only. Runs retention-based cleanup, deleting records older than the configured retention period. Returns 409 if a cleanup is running."""
+    try:
+        return run_cleanup()
+    except CleanupInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/users", dependencies=[Depends(require_admin)], status_code=201)

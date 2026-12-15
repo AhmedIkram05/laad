@@ -26,6 +26,14 @@ class TestHostValidation:
         resp = _client().get("/health", headers={"host": "10.0.3.42:8000"})
         assert resp.status_code == 200
 
+    def test_ready_exempt_from_host_validation(self):
+        """API-34: /health/ready is exempt like /health — an ALB readiness
+        check with a private-IP Host must not 400."""
+        resp = _client().get("/health/ready", headers={"host": "10.0.3.42:8000"})
+        # Exempt from TrustedHost (would be 400); downstream may 503 if
+        # the test DB is unreachable, but never a host-validation 400.
+        assert resp.status_code != 400
+
     def test_localhost_host_passes(self):
         resp = _client().get("/nonexistent", headers={"host": "localhost"})
         assert resp.status_code == 404
@@ -55,10 +63,14 @@ class TestHostValidation:
             "d123.cloudfront.net",
             "laad-alb-abc.eu-west-2.elb.amazonaws.com",
         ):
-            resp = client.get("/health/ready", headers={"host": host})
+            resp = client.get("/health", headers={"host": host})
             assert resp.status_code == 404, f"{host} should pass host validation"
+        # /health/ready is exempt too (API-34): any Host reaches routing
+        # (404 here, since wildcard_app defines no ready route).
         resp = client.get("/health/ready", headers={"host": "evil.example.com"})
-        assert resp.status_code == 400
+        assert resp.status_code == 404
+        resp = client.get("/health", headers={"host": "evil.example.com"})
+        assert resp.status_code == 404
 
 
 class TestRequestBodyLimit:
@@ -133,3 +145,25 @@ class TestRequestBodyLimit:
             headers={"content-type": "application/json"},
         )
         assert resp.status_code != 413
+
+
+class TestEnvListParsing:
+    """API-45: env lists are trimmed, empties dropped."""
+
+    def test_trims_and_drops_empties(self, monkeypatch):
+        from backend.src.api.server import _parse_env_list
+
+        monkeypatch.setenv("CORS_ORIGINS", "https://a.com, https://b.com,, ")
+        assert _parse_env_list("CORS_ORIGINS", "x") == [
+            "https://a.com",
+            "https://b.com",
+        ]
+
+    def test_default_used_when_unset(self, monkeypatch):
+        from backend.src.api.server import _parse_env_list
+
+        monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
+        assert _parse_env_list("ALLOWED_HOSTS", "localhost,127.0.0.1") == [
+            "localhost",
+            "127.0.0.1",
+        ]

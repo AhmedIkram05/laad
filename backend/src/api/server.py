@@ -164,27 +164,32 @@ instrument_fastapi(app)
 
 
 class HealthExemptTrustedHostMiddleware(TrustedHostMiddleware):
-    """TrustedHostMiddleware that skips validation for the health endpoint.
+    """TrustedHostMiddleware that skips validation for the health endpoints.
 
     The ALB health check sends the target's private IP as the Host header, so
-    strict validation would mark the target permanently unhealthy. The current
-    /health payload is static and host-independent, so exempting it is safe.
+    strict validation would mark the target permanently unhealthy. Both
+    /health (liveness) and /health/ready (readiness, API-34) are
+    host-independent, so exempting them is safe.
     """
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] == "/health":
+        if scope["type"] == "http" and scope["path"] in ("/health", "/health/ready"):
             await self.app(scope, receive, send)
             return
         await super().__call__(scope, receive, send)
+
+
+def _parse_env_list(name: str, default: str) -> list[str]:
+    """Split a comma-separated env list, trimming and dropping empties (API-45)."""
+    raw = os.getenv(name, default)
+    return [entry.strip() for entry in raw.split(",") if entry.strip()]
 
 
 # Host header validation. Defaults keep local dev and the TestClient working;
 # production must set ALLOWED_HOSTS to the real API hostname(s).
 app.add_middleware(
     HealthExemptTrustedHostMiddleware,
-    allowed_hosts=os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(
-        ","
-    ),
+    allowed_hosts=_parse_env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"),
     www_redirect=False,
 )
 
@@ -291,10 +296,18 @@ app.add_middleware(LimitRequestBodyMiddleware)
 
 
 # CORS registered last so it wraps the middlewares above and its headers are
-# present on the 400/413 error responses too.
+# present on the 400/413 error responses too. A wildcard origin combined
+# with credentials is rejected at startup (API-45): browsers refuse it and
+# reflecting arbitrary origins with credentials would be unsafe.
+_cors_origins = _parse_env_list("CORS_ORIGINS", "http://localhost:5173")
+if "*" in _cors_origins:
+    raise RuntimeError(
+        "CORS_ORIGINS=* is not allowed with allow_credentials=True; "
+        "set explicit origins"
+    )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

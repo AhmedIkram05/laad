@@ -22,10 +22,7 @@ from backend.kafka.handlers.validation import (
     require_str,
 )
 from backend.src.ingestion.write_helper import get_cursor
-from backend.src.analytics.analytics_router import (
-    increment_event_counter,
-    track_unique_atm,
-)
+from backend.src.analytics.analytics_router import increment_event_counter
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +127,6 @@ def handle_event(
             severity=severity,
             anomaly_tag=anomaly_tag,
         )
-        track_unique_atm(atm_id)
 
     # Bucket by UTC hour — an offset-bearing producer timestamp must not
     # skew the analytics bucket toward its local offset.

@@ -13,6 +13,7 @@ import hashlib
 import logging
 import os
 import secrets
+import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -324,6 +325,64 @@ def _check_login_rate_limit_in_memory(client_key: str) -> None:
     _login_attempts[client_key] = attempts
 
 
+def _int_env_or_default(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        logger.warning("Invalid %s, defaulting to %s", name, default)
+        return default
+
+
+# Expensive authenticated endpoints (analysis queries, analytics timelines)
+# get the same sliding-window limiter shape as login/RAG, keyed per user
+# (API-33). Default comfortably above dashboard polling (~48/min) while
+# capping scripted loops; EXPENSIVE_RATE_LIMIT=0 disables (test suite).
+EXPENSIVE_RATE_LIMIT_WINDOW = 60
+EXPENSIVE_RATE_LIMIT_MAX = _int_env_or_default("EXPENSIVE_RATE_LIMIT", 120)
+_expensive_attempts: dict[str, list[float]] = defaultdict(list)
+_expensive_rate_limit_lock = threading.Lock()
+
+
+def _check_expensive_rate_limit_in_memory(user_key: str) -> None:
+    now = time.time()
+    cutoff = now - EXPENSIVE_RATE_LIMIT_WINDOW
+    with _expensive_rate_limit_lock:
+        attempts = [t for t in _expensive_attempts[user_key] if t > cutoff]
+        if len(attempts) >= EXPENSIVE_RATE_LIMIT_MAX:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded ({EXPENSIVE_RATE_LIMIT_MAX} requests per minute). Please wait before trying again.",
+            )
+        attempts.append(now)
+        _expensive_attempts[user_key] = attempts
+
+
+def _check_expensive_rate_limit(user_key: str) -> None:
+    """Per-user sliding-window limit for expensive authenticated endpoints."""
+    if EXPENSIVE_RATE_LIMIT_MAX <= 0:
+        return
+    client = get_redis_client()
+    if client is None:
+        return _check_expensive_rate_limit_in_memory(user_key)
+    now = time.time()
+    key = f"ratelimit:expensive:{user_key}"
+    try:
+        pipe = client.pipeline()
+        pipe.zremrangebyscore(key, 0, now - EXPENSIVE_RATE_LIMIT_WINDOW)
+        pipe.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
+        pipe.zcard(key)
+        pipe.expire(key, EXPENSIVE_RATE_LIMIT_WINDOW + 10)
+        request_count = pipe.execute()[2]
+    except Exception as exc:
+        logger.error("expensive_rate_limit_fallback_to_memory reason=%s", exc)
+        return _check_expensive_rate_limit_in_memory(user_key)
+    if request_count > EXPENSIVE_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Rate limit exceeded ({EXPENSIVE_RATE_LIMIT_MAX} requests per minute). Please wait before trying again.",
+        )
+
+
 # Route dependency injectors
 def _user_exists(username: str) -> bool:
     """True iff a users row exists for username (one indexed PK lookup)."""
@@ -399,6 +458,13 @@ def get_current_user(
         )
 
     return payload
+
+
+def rate_limit_expensive(
+    current_user: dict = Depends(get_current_user),
+) -> None:
+    """FastAPI dependency: per-user rate limit for heavy endpoints (API-33)."""
+    _check_expensive_rate_limit(str(current_user.get("sub", "unknown")))
 
 
 def require_admin(

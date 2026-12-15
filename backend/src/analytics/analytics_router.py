@@ -6,7 +6,7 @@ from typing import Optional
 from datetime import datetime, timedelta, timezone
 from psycopg2.extras import RealDictCursor
 
-from backend.src.auth.auth_router import get_current_user
+from backend.src.auth.auth_router import get_current_user, rate_limit_expensive
 from backend.src.database.connection import get_conn, release_conn
 from backend.src.cache import get_redis_client
 
@@ -16,7 +16,6 @@ router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 EVENT_COUNTER_PREFIX = "stats:events:"
 ANOMALY_COUNTER_PREFIX = "stats:anomaly:"
-UNIQUE_ATMS_KEY = "stats:unique:atms"
 
 ALL_TIME_START = datetime(2000, 1, 1, tzinfo=timezone.utc)
 MAX_TIMELINE_BUCKETS = 1000
@@ -46,6 +45,7 @@ def _resolve_timeline_window(
 @router.get("/events")
 def get_events_timeline(
     current_user: dict = Depends(get_current_user),
+    _rate_limited: None = Depends(rate_limit_expensive),
     hours: int = Query(24, ge=0, le=168),
     bucket_minutes: int = Query(60, ge=5, le=1440),
     sources: Optional[str] = Query(
@@ -146,12 +146,20 @@ def get_events_timeline(
                     {"type": anomaly_type, "severity": severity}
                 )
 
-            for key in buckets:
-                if key in anomaly_markers_by_bucket:
-                    buckets[key]["anomaly_markers"] = anomaly_markers_by_bucket[key]
+            # API-30: anomalies in buckets with no events still surface —
+            # create an empty-sources bucket for marker-only keys, and
+            # emit buckets in chronological order.
+            for key, markers in anomaly_markers_by_bucket.items():
+                if key not in buckets:
+                    buckets[key] = {
+                        "bucket_start": key,
+                        "sources": {},
+                        "anomaly_markers": [],
+                    }
+                buckets[key]["anomaly_markers"] = markers
 
             return {
-                "time_series": list(buckets.values()),
+                "time_series": [buckets[key] for key in sorted(buckets)],
                 "parameters": {
                     "hours": hours,
                     "bucket_minutes": bucket_minutes,
@@ -170,6 +178,7 @@ def get_events_timeline(
 @router.get("/metrics")
 def get_metrics_timeline(
     current_user: dict = Depends(get_current_user),
+    _rate_limited: None = Depends(rate_limit_expensive),
     hours: int = Query(24, ge=0, le=168),
     bucket_minutes: int = Query(60, ge=5, le=1440),
     sources: Optional[str] = Query(
@@ -278,12 +287,19 @@ def get_metrics_timeline(
                     {"type": anomaly_type, "severity": severity}
                 )
 
-            for key in buckets:
-                if key in anomaly_markers_by_bucket:
-                    buckets[key]["anomaly_markers"] = anomaly_markers_by_bucket[key]
+            # API-30: marker-only buckets (no metrics that hour) still
+            # surface with an empty metrics map, in chronological order.
+            for key, markers in anomaly_markers_by_bucket.items():
+                if key not in buckets:
+                    buckets[key] = {
+                        "bucket_start": key,
+                        "metrics": {},
+                        "anomaly_markers": [],
+                    }
+                buckets[key]["anomaly_markers"] = markers
 
             return {
-                "time_series": list(buckets.values()),
+                "time_series": [buckets[key] for key in sorted(buckets)],
                 "parameters": {
                     "hours": hours,
                     "bucket_minutes": bucket_minutes,
@@ -323,14 +339,20 @@ def get_available_metrics(
 
 
 def increment_event_counter(source: str, hour: str) -> None:
-    """Increment the event counter for a source in a given hour bucket."""
+    """Increment the event counter for a source in a given hour bucket.
+
+    Increment + expire run in one pipeline (API-40) so a crash between
+    them cannot leave a permanent key without a TTL.
+    """
     client = get_redis_client()
     if client is None:
         return
     try:
         key = f"{EVENT_COUNTER_PREFIX}{source}:{hour}"
-        client.incr(key)
-        client.expire(key, 86400 * 7)
+        pipe = client.pipeline()
+        pipe.incr(key)
+        pipe.expire(key, 86400 * 7)
+        pipe.execute()
     except Exception as e:
         logger.warning(f"Failed to increment event counter: {e}")
 
@@ -342,44 +364,26 @@ def increment_anomaly_counter(anomaly_type: str, hour: str) -> None:
         return
     try:
         key = f"{ANOMALY_COUNTER_PREFIX}type:{hour}"
-        client.zincrby(key, 1, anomaly_type)
-        client.expire(key, 86400 * 7)
+        pipe = client.pipeline()
+        pipe.zincrby(key, 1, anomaly_type)
+        pipe.expire(key, 86400 * 7)
+        pipe.execute()
     except Exception as e:
         logger.warning(f"Failed to increment anomaly counter: {e}")
-
-
-def track_unique_atm(atm_id: str) -> None:
-    """Add an ATM ID to the HyperLogLog for unique ATM cardinality."""
-    client = get_redis_client()
-    if client is None:
-        return
-    try:
-        client.pfadd(UNIQUE_ATMS_KEY, atm_id)
-        client.expire(UNIQUE_ATMS_KEY, 86400 * 30)
-    except Exception as e:
-        logger.warning(f"Failed to track unique ATM: {e}")
-
-
-def get_unique_atm_count() -> int:
-    """Get the unique ATM count from HyperLogLog."""
-    client = get_redis_client()
-    if client is None:
-        return 0
-    try:
-        return client.pfcount(UNIQUE_ATMS_KEY)
-    except Exception as e:
-        logger.warning(f"Failed to get unique ATM count: {e}")
-        return 0
 
 
 @router.get("/stats/realtime")
 def get_realtime_stats(
     current_user: dict = Depends(get_current_user),
+    _rate_limited: None = Depends(rate_limit_expensive),
     hours: int = Query(24, ge=0, le=168),
 ):
     """Get real-time analytics stats from Redis counters.
 
-    Returns event counts by source, anomaly type frequency, and unique ATM count.
+    Returns event counts by source, anomaly type frequency, and the
+    monitored-entity count (``unique_atms``: rows in the atms table —
+    the former HyperLogLog tracking was dead code and has been removed,
+    API-41).
     Falls back to PostgreSQL queries when Redis counters are empty or unavailable.
     When hours=0, returns all-time stats directly from the database.
     """

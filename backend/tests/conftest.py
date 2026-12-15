@@ -45,6 +45,11 @@ os.environ.setdefault("ALLOW_OPEN_REGISTRATION", "true")
 # The limiter itself is covered directly in test_rate_limiting.py.
 os.environ.setdefault("LOGIN_RATE_LIMIT", "0")
 
+# Same for the expensive-endpoint limiter (API-33): the suite's many
+# TestClient calls share one user, so the per-user limit would trip.
+# Covered directly in test_rate_limiting.py.
+os.environ.setdefault("EXPENSIVE_RATE_LIMIT", "0")
+
 # Ensure TEST_DATA_DIR is set for legacy parser tests using existing synthetic data.
 # The root conftest.py does this on host but isn't available inside the Docker image.
 _test_data_dir = os.path.abspath(

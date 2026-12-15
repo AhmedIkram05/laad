@@ -51,39 +51,68 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
 def get_conn() -> psycopg2.extensions.connection:
     """Check out a raw connection from the pool with retry logic.
 
-    Implements exponential backoff to handle temporary pool exhaustion.
+    Pool construction itself connects eagerly, so it lives inside the retry
+    loop (API-26): a DB that is briefly unavailable at first checkout must
+    not fail before backoff exists. Closed pooled connections are discarded
+    and replaced instead of being handed to the caller.
 
     Raises:
-        psycopg2.pool.PoolError: If pool exhausted after retries.
+        psycopg2.pool.PoolError / psycopg2.OperationalError: after retries.
     """
     import time
 
-    pool = _get_pool()
     max_attempts = 3
     retry_delay = 0.1  # Start with 100ms
 
     for attempt in range(max_attempts):
         try:
-            return pool.getconn()
-        except psycopg2.pool.PoolError:
+            pool = _get_pool()
+            conn = pool.getconn()
+        except (psycopg2.pool.PoolError, psycopg2.OperationalError):
             if attempt < max_attempts - 1:
-                # Exponential backoff: 0.1s, 0.2s before final attempt
                 time.sleep(retry_delay)
                 retry_delay *= 2
             else:
-                # Final attempt failed, raise
                 raise
+            continue
+        closed = getattr(conn, "closed", 0)
+        if isinstance(closed, int) and closed:
+            try:
+                pool.putconn(conn, close=True)
+            except Exception:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            if attempt < max_attempts - 1:
+                time.sleep(retry_delay)
+                retry_delay *= 2
+                continue
+            raise psycopg2.OperationalError("Pooled connection is closed")
+        return conn
+    raise psycopg2.OperationalError("Could not obtain a database connection")
 
 
 def release_conn(conn: psycopg2.extensions.connection) -> None:
-    # Ensure pooled connections are returned in a clean transaction state.
+    # API-46: never return a broken connection to the pool for reuse.
+    # Rollback failures and closed connections are closed/discarded; a
+    # putconn failure likewise discards instead of masking caller errors.
+    if conn is None:
+        return
+    closed = getattr(conn, "closed", 0)
+    broken = isinstance(closed, int) and bool(closed)
+    if not broken:
+        try:
+            conn.rollback()
+        except Exception:
+            broken = True
     try:
-        conn.rollback()
+        _get_pool().putconn(conn, close=broken)
     except Exception:
-        # If rollback fails (e.g. bad/closed connection), still return it and
-        # let the pool/client lifecycle handle replacement when needed.
-        pass
-    _get_pool().putconn(conn)
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 @contextmanager

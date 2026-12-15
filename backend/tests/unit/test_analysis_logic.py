@@ -365,5 +365,79 @@ class TestBuildDetailedTable:
         assert len(result) == 1
         assert "does not match" in result[0]["root_cause"].lower()
 
+    def _row(self, anomaly_type, explanation):
+        return {
+            "atm_id": "ATM-001",
+            "anomaly_type": anomaly_type,
+            "explanation": explanation,
+            "severity": "HIGH",
+            "title": "T",
+            "detected_at": "2026-03-05T09:00:00+00:00",
+            "model_confidence_score": 0.9,
+            "issue_score": 5,
+            "id": 7,
+        }
+
+    def test_a7_detector_schema_keys(self):
+        """API-27: builder reads the keys the A7 detector actually emits
+        (kafka_missing_count/out_of_order/prom_malformed_count)."""
+        from backend.src.analysis.analysis import build_detailed_table
+
+        row = self._row(
+            "A7",
+            json.dumps(
+                {
+                    "atm": "ATM-001",
+                    "kafka_missing_count": 3,
+                    "out_of_order": True,
+                    "prom_malformed_count": 2,
+                    "offset_minus_one": False,
+                }
+            ),
+        )
+        result = build_detailed_table([row])
+        assert "3 event" in result[0]["root_cause"]
+        assert "out-of-order" in result[0]["root_cause"]
+        assert "non-numeric" in result[0]["root_cause"]
+
+    def test_a7_legacy_paired_error_keys_still_work(self):
+        """API-27: paired-ingestion-error producer keys remain supported."""
+        from backend.src.analysis.analysis import build_detailed_table
+
+        row = self._row("A7", json.dumps({"prom_err_id": 11, "kafka_err_id": 12}))
+        result = build_detailed_table([row])
+        assert "2 event" in result[0]["root_cause"]
+        assert "out-of-order" in result[0]["root_cause"]
+
+    def test_non_dict_explanation_does_not_crash(self):
+        """API-28: list/scalar explanation JSON coerces to {} instead of
+        raising AttributeError on .get()."""
+        from backend.src.analysis.analysis import build_detailed_table
+
+        for raw in ("[1,2]", "3", '"text"', "null"):
+            result = build_detailed_table([self._row("A1", raw)])
+            assert len(result) == 1
+            assert result[0]["detection_source"] is None
+
+    def test_a1_detector_terminal_network_error_key(self):
+        """API-36: detector A1 state emits terminal_network_error, which
+        the detail builder must read."""
+        from backend.src.analysis.analysis import build_detailed_table
+
+        row = self._row(
+            "A1",
+            json.dumps(
+                {
+                    "network_disconnect": True,
+                    "timeout": True,
+                    "kafka_offline": True,
+                    "terminal_network_error": True,
+                }
+            ),
+        )
+        result = build_detailed_table([row])
+        assert "ERR-0040" in result[0]["root_cause"]
+        assert "cross-source network failure" in result[0]["root_cause"]
+
 
 import json  # noqa: E402

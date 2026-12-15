@@ -550,11 +550,12 @@ class TestHandlers:
         buf = MagicMock()
         with (
             patch.object(eh, "get_cursor", return_value=_ctx()),
-            patch.object(eh, "increment_event_counter"),
-            patch.object(eh, "track_unique_atm") as track,
+            patch.object(eh, "increment_event_counter") as inc,
         ):
             assert eh.handle_event(msg, buf) is True
-            track.assert_called_once_with("ATM-1")
+            # API-41: dead HyperLogLog tracking removed from handlers.
+            assert not hasattr(eh, "track_unique_atm")
+            inc.assert_called_once()
 
     def test_event_route_failure_swallowed(self):
         from backend.kafka.handlers import event_handler as eh
@@ -589,10 +590,9 @@ class TestHandlers:
         with (
             patch.object(mh, "get_cursor", return_value=_ctx()),
             patch("backend.kafka.handlers.metric_handler.increment_event_counter"),
-            patch("backend.kafka.handlers.metric_handler.track_unique_atm") as track,
         ):
             assert mh.handle_metric(dict(good)) is True
-            track.assert_called_once_with("ATM-1")
+            assert not hasattr(mh, "track_unique_atm")
         with patch.object(mh, "get_cursor", side_effect=RuntimeError("db")):
             mh._route_to_ingestion_errors("S", "d", "r")
 
@@ -625,7 +625,8 @@ class TestConnectionInitDb:
         pool = MagicMock()
         with patch.object(conn_mod, "_get_pool", return_value=pool):
             conn_mod.release_conn(bad)
-            pool.putconn.assert_called_once_with(bad)
+            # API-46: rollback failure discards the connection.
+            pool.putconn.assert_called_once_with(bad, close=True)
 
     def test_get_cursor_commit_and_rollback(self):
         import backend.src.database.connection as conn_mod

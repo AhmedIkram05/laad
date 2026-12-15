@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
 
-from backend.src.auth.auth_router import get_current_user
+from backend.src.auth.auth_router import get_current_user, rate_limit_expensive
 from backend.src.analysis.analysis import main as run_analysis
 from backend.src.analysis.metrics import (
     get_time_bucketed_anomalies,
@@ -22,6 +22,7 @@ def get_detailed_analysis(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user),
+    _rate_limited: None = Depends(rate_limit_expensive),
 ):
     """
     Returns a bounded page of anomalies ranked by weighted criticality score
@@ -50,6 +51,7 @@ def get_anomaly_metrics(
     severity: Optional[str] = Query(None),
     is_active: Optional[int] = Query(None),
     current_user: dict = Depends(get_current_user),
+    _rate_limited: None = Depends(rate_limit_expensive),
 ):
     """
     Returns time-bucketed anomaly counts for dashboard visualization.

@@ -22,10 +22,7 @@ from backend.kafka.handlers.validation import (
     require_str,
 )
 from backend.src.ingestion.write_helper import get_cursor
-from backend.src.analytics.analytics_router import (
-    increment_event_counter,
-    track_unique_atm,
-)
+from backend.src.analytics.analytics_router import increment_event_counter
 
 log = logging.getLogger(__name__)
 
@@ -111,9 +108,6 @@ def handle_metric(msg: dict, row_buffer: "list[tuple] | None" = None) -> bool:
                 "DB write failed for metric (name=%s): %s", msg.get("metric_name"), exc
             )
             return False
-
-    if entity_id.startswith("ATM-"):
-        track_unique_atm(entity_id)
 
     # Bucket by UTC hour — an offset-bearing producer timestamp must not
     # skew the analytics bucket toward its local offset.

@@ -102,6 +102,10 @@ def test_list_and_filters_and_get_and_feedback_and_resolve():
             assert res.status_code in (200, 400, 404)
             if res.status_code == 200:
                 assert res.json()["is_active"] == 0
+                # API-51: resolve is idempotent — second call keeps it resolved.
+                res2 = client.patch(f"/anomalies/{aid}/resolve", headers=headers)
+                assert res2.status_code == 200
+                assert res2.json()["is_active"] == 0
     finally:
         app.dependency_overrides.clear()
         release_conn(conn)

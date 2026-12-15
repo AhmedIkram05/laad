@@ -5892,41 +5892,41 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **API-18** `Medium` — `from_date` / `to_date` are unvalidated strings
 - [x] **API-19** `Medium` — Deleted users keep valid tokens on non-admin routes
 - [x] **API-20** `Medium` — Password length is unbounded; bcrypt silently truncates at 72 bytes
-- [ ] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
-- [ ] **API-22** `Medium` — Migrations are never applied automatically
-- [ ] **API-23** `Medium` — `init_db` runs DDL and seeding concurrently in every worker
-- [ ] **API-24** `Medium` — Missing indexes for timestamp-range analytics
-- [ ] **API-25** `Medium` — Redis client singleton is not thread-safe
-- [ ] **API-26** `Medium` — `get_conn` does not retry pool creation and has no connect timeout
-- [ ] **API-27** `Medium` — A7 detail builder reads keys the detector no longer emits
-- [ ] **API-28** `Medium` — `build_detailed_table` assumes explanation JSON is an object
-- [ ] **API-29** `Medium` — `run_wipe` leaves active anomalies behind
-- [ ] **API-30** `Medium` — Anomaly markers disappear for buckets with no events/metrics
-- [ ] **API-31** `Medium` — Global `feedback_rating` is last-writer-wins; false-positive counts go stale
-- [ ] **API-32** `Medium` — Secure cookie defaults to false; production only logs a warning
-- [ ] **API-33** `Medium` — No rate limiting on expensive authenticated endpoints
-- [ ] **API-34** `Medium` — `/health/ready` is not exempt from TrustedHost validation
-- [ ] **API-35** `Medium` — Cleanup/wipe triggers can overlap with the hourly scheduler
-- [ ] **API-36** `Low` — A1 analysis keys do not match the detector state
-- [ ] **API-37** `Low` — Timeseries cutoff uses a naive datetime
-- [ ] **API-38** `Low` — Logout returns 500 on Redis errors and on tokens without `exp`
-- [ ] **API-39** `Low` — JWT decode does not require `exp` or `sub`
-- [ ] **API-40** `Low` — Counter increments are non-atomic
-- [ ] **API-41** `Low` — HyperLogLog unique-ATM tracking is dead; `unique_atms` ignores it
-- [ ] **API-42** `Low` — Large commented-out blocks and stale design notes in analysis
-- [ ] **API-43** `Low` — Repeated row-dict construction in `build_detailed_table`
-- [ ] **API-44** `Low` — Inconsistent severity ordering (HIGH vs MAJOR)
-- [ ] **API-45** `Low` — CORS/ALLOWED_HOSTS env parsing has no trim or wildcard guard
-- [ ] **API-46** `Low` — `release_conn` can leak a broken connection
-- [ ] **API-47** `Low` — `clear_ingestion_errors` deletes the whole table in one statement
-- [ ] **API-48** `Low` — Cleanup docstring claims VACUUM but the code skips it
-- [ ] **API-49** `Low` — Retention-seed test asserts only the INSERT text
-- [ ] **API-50** `Low` — No test that production seeding does not create default credentials
-- [ ] **API-51** `Low` — Resolve endpoint is tested in only one direction
-- [ ] **API-52** `Low` — All-time analytics is only tested on an empty database
-- [ ] **API-53** `Low` — Summary filter behavior is untested
-- [ ] **API-54** `Low` — Rate-limit tests never exercise proxy/forwarded IP mapping
-- [ ] **API-55** `Nit` — Redis singleton race is untested
+- [x] **API-21** `Medium` — Anomaly dedup constraint is ineffective for `atm_id IS NULL`
+- [x] **API-22** `Medium` — Migrations are never applied automatically
+- [x] **API-23** `Medium` — `init_db` runs DDL and seeding concurrently in every worker
+- [x] **API-24** `Medium` — Missing indexes for timestamp-range analytics
+- [x] **API-25** `Medium` — Redis client singleton is not thread-safe (already fixed: threading.Lock double-checked init, redis_client.py:34,95)
+- [x] **API-26** `Medium` — `get_conn` does not retry pool creation and has no connect timeout
+- [x] **API-27** `Medium` — A7 detail builder reads keys the detector no longer emits
+- [x] **API-28** `Medium` — `build_detailed_table` assumes explanation JSON is an object
+- [x] **API-29** `Medium` — `run_wipe` leaves active anomalies behind
+- [x] **API-30** `Medium` — Anomaly markers disappear for buckets with no events/metrics
+- [x] **API-31** `Medium` — Global `feedback_rating` is last-writer-wins; false-positive counts go stale
+- [x] **API-32** `Medium` — Secure cookie defaults to false; production only logs a warning (already fixed: _resolve_cookie_secure fail-closed in prod, auth_router.py:86-95)
+- [x] **API-33** `Medium` — No rate limiting on expensive authenticated endpoints
+- [x] **API-34** `Medium` — `/health/ready` is not exempt from TrustedHost validation
+- [x] **API-35** `Medium` — Cleanup/wipe triggers can overlap with the hourly scheduler
+- [x] **API-36** `Low` — A1 analysis keys do not match the detector state
+- [x] **API-37** `Low` — Timeseries cutoff uses a naive datetime
+- [x] **API-38** `Low` — Logout returns 500 on Redis errors and on tokens without `exp` (already fixed: logout degrades gracefully, auth_router.py:253-272,556-583)
+- [x] **API-39** `Low` — JWT decode does not require `exp` or `sub` (already fixed: decode requires exp/sub/role, auth_router.py:359-364)
+- [x] **API-40** `Low` — Counter increments are non-atomic
+- [x] **API-41** `Low` — HyperLogLog unique-ATM tracking is dead; `unique_atms` ignores it
+- [x] **API-42** `Low` — Large commented-out blocks and stale design notes in analysis
+- [x] **API-43** `Low` — Repeated row-dict construction in `build_detailed_table`
+- [x] **API-44** `Low` — Inconsistent severity ordering (HIGH vs MAJOR)
+- [x] **API-45** `Low` — CORS/ALLOWED_HOSTS env parsing has no trim or wildcard guard
+- [x] **API-46** `Low` — `release_conn` can leak a broken connection
+- [x] **API-47** `Low` — `clear_ingestion_errors` deletes the whole table in one statement
+- [x] **API-48** `Low` — Cleanup docstring claims VACUUM but the code skips it
+- [x] **API-49** `Low` — Retention-seed test asserts only the INSERT text
+- [x] **API-50** `Low` — No test that production seeding does not create default credentials
+- [x] **API-51** `Low` — Resolve endpoint is tested in only one direction
+- [x] **API-52** `Low` — All-time analytics is only tested on an empty database
+- [x] **API-53** `Low` — Summary filter behavior is untested (already covered: test_filters_threaded_into_all_summary_queries)
+- [x] **API-54** `Low` — Rate-limit tests never exercise proxy/forwarded IP mapping
+- [x] **API-55** `Nit` — Redis singleton race is untested
 
 ### RAG — RAG / MCP / LLM
 

@@ -135,6 +135,47 @@ class TestFeedback:
             app.dependency_overrides.clear()
             release_conn(conn)
 
+    def test_switching_rating_recomputes_fp_count(self):
+        """API-31: DISLIKE then LIKE by the same user replaces their row —
+        the recomputed false-positive count drops back to 0."""
+        conn = _setup()
+        try:
+            with TestClient(app) as client:
+                aid = _seed_anomaly(conn)
+                headers = _login(client)
+
+                resp = client.patch(
+                    f"/anomalies/{aid}/feedback",
+                    json={"rating": "DISLIKE"},
+                    headers=headers,
+                )
+                assert resp.status_code == 200
+                assert resp.json()["false_positive_count"] == 1
+
+                resp2 = client.patch(
+                    f"/anomalies/{aid}/feedback",
+                    json={"rating": "LIKE"},
+                    headers=headers,
+                )
+                assert resp2.status_code == 200
+                body = resp2.json()
+                assert body["feedback_rating"] == "LIKE"
+                assert body["false_positive_count"] == 0
+
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT feedback_rating, false_positive_count "
+                        "FROM anomalies WHERE id = %s",
+                        (aid,),
+                    )
+                    stored_rating, stored_fp = cur.fetchone()
+                conn.commit()
+                assert stored_rating == "LIKE"
+                assert stored_fp == 0
+        finally:
+            app.dependency_overrides.clear()
+            release_conn(conn)
+
     def test_dislike_from_second_user_increments_again(self):
         conn = _setup()
         try:

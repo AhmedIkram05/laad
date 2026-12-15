@@ -61,9 +61,10 @@ CREATE TABLE IF NOT EXISTS anomalies (
     feedback_rating TEXT,
     false_positive_count INTEGER DEFAULT 0,
     is_active INTEGER DEFAULT 1,
-    is_starred INTEGER DEFAULT 0,
-    -- Guards against the consumer double-inserting the same detection.
-    UNIQUE (anomaly_type, atm_id, detected_at)
+    is_starred INTEGER DEFAULT 0
+    -- Dedup guard against the consumer double-inserting the same detection
+    -- is the NULLS NOT DISTINCT unique index below (API-21): a plain UNIQUE
+    -- treats atm_id NULLs as distinct, so it never fires for A7 rows.
 );
 
 -- 5. ingestion_errors
@@ -155,6 +156,21 @@ CREATE INDEX IF NOT EXISTS idx_anomalies_type_time ON anomalies(anomaly_type, de
 CREATE INDEX IF NOT EXISTS idx_rag_queries_user ON rag_queries(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_rag_agent_traces_query ON rag_agent_traces(query_id);
 CREATE INDEX IF NOT EXISTS idx_rag_feedback_query ON rag_feedback(query_id);
+-- API-24: leading-column timestamp indexes for range analytics that filter
+-- on timestamp/detected_at without atm_id/is_active/anomaly_type.
+CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp);
+CREATE INDEX IF NOT EXISTS idx_events_source_time ON events(source, timestamp);
+CREATE INDEX IF NOT EXISTS idx_metrics_timestamp ON metrics(timestamp);
+CREATE INDEX IF NOT EXISTS idx_metrics_source_time ON metrics(source, timestamp);
+CREATE INDEX IF NOT EXISTS idx_anomalies_detected_at ON anomalies(detected_at);
+CREATE INDEX IF NOT EXISTS idx_anomalies_active_detected_severity
+    ON anomalies(is_active, detected_at, severity);
+-- API-21: NULLS NOT DISTINCT (PG15+; deployment is PG16) so duplicate
+-- (anomaly_type, atm_id=NULL, detected_at) rows conflict. Deliberately NOT
+-- created here: schema.sql also runs on existing databases at startup, and
+-- creating the index before dedup would fail on duplicate NULL-ATM rows.
+-- init_db applies migration 004, which dedups first, drops the plain
+-- UNIQUE constraint, then creates this index.
 
 -- Views
 DROP VIEW IF EXISTS v_unified_analysis;
