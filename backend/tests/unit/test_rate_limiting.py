@@ -223,6 +223,10 @@ class TestClientIpProxyMapping:
 
         monkeypatch.setattr(auth_router, "TRUST_PROXY_HEADERS", True)
         monkeypatch.setattr(auth_router, "LOGIN_RATE_LIMIT_MAX", 1)
+        # Force the in-memory limiter: the assertion under test is per-IP
+        # bucket separation, which must not depend on a live Redis (in CI
+        # the Redis service/patch state makes the pipeline path unreliable).
+        monkeypatch.setattr(auth_router, "get_redis_client", lambda: None)
         auth_router._login_attempts.clear()
         req_a = self._request("1.1.1.1")
         req_b = self._request("2.2.2.2")

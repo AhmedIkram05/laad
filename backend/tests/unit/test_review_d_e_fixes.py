@@ -205,8 +205,11 @@ class TestEvalGateYaml:
             (REPO_ROOT / ".github" / "workflows" / "eval-gate.yml").read_text()
         )
         step_names = [s.get("name", "") for s in data["jobs"]["eval"]["steps"]]
+        fork_step_names = [
+            s.get("name", "") for s in data["jobs"]["fork-skip"]["steps"]
+        ]
         assert any("Fail the gate" in n for n in step_names)
-        assert any("fork PRs" in n for n in step_names)
+        assert any("fork PRs" in n for n in fork_step_names)
 
 
 # ---------------------------------------------------------------------------

@@ -40,10 +40,13 @@ class TestEmitTick:
         mock = _mock_producer()
         t = datetime.now(timezone.utc)
         anomaly_last = {}
-        with patch("backend.generator.continuous_generator.rng") as mock_rng:
-            with patch("backend.generator.continuous_generator.ANOMALY_PROB", 0.0):
-                emit_tick(mock, t, anomaly_last, backfill_mode=True, backfill_prob=0.0)
-                mock_rng.random.assert_not_called()
+        with patch("backend.generator.continuous_generator.ANOMALY_PROB", 0.0):
+            emit_tick(mock, t, anomaly_last, backfill_mode=True, backfill_prob=0.0)
+        # Backfill mode never injects anomalies (KAF-41 left the flag as a
+        # pure emit_tick parameter): no injector state recorded, but the
+        # flush still happens.
+        assert anomaly_last == {}
+        mock.flush.assert_called()
 
     def test_no_direct_db_writes_from_emit_tick(self):
         with patch("backend.src.database.connection.get_cursor") as mock_gc:
