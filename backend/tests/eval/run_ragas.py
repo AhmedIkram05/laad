@@ -153,12 +153,43 @@ _CACHE_SIGNATURE_KEYS = (
     # cache must never mix a jev run with a heuristic/llm run.
     "RAG_DECISION_PROVIDER",
     "RAG_JEV_ESCALATION_THRESHOLD",
+    "RAG_EVAL_CATEGORIES",
 )
 
 
 def _cache_signature() -> str:
+    """Signature over env config + golden-set content + system code files.
+
+    RAG-32: editing golden_set.json (question/answer/category) or the
+    agent/generator/systems code must invalidate cached query results,
+    not just env-driven config. Missing files hash as empty.
+    """
     env = {k: os.getenv(k) for k in _CACHE_SIGNATURE_KEYS}
-    return hashlib.sha256(json.dumps(env, sort_keys=True).encode()).hexdigest()[:12]
+    file_hashes = {}
+    for fname in ("golden_set.json", "systems.py"):
+        fpath = EVAL_DIR / fname
+        file_hashes[fname] = (
+            hashlib.sha256(fpath.read_bytes()).hexdigest()[:16]
+            if fpath.exists()
+            else ""
+        )
+    for rel in (
+        "backend/src/rag/agent.py",
+        "backend/src/rag/generator.py",
+        "backend/src/rag/retriever.py",
+        "backend/src/rag/config.py",
+    ):
+        fpath = EVAL_DIR.parents[2] / rel
+        # EVAL_DIR is backend/tests/eval; repo root is parents[2] of that.
+        if not fpath.exists():
+            fpath = Path(__file__).resolve().parents[3] / rel
+        file_hashes[rel] = (
+            hashlib.sha256(fpath.read_bytes()).hexdigest()[:16]
+            if fpath.exists()
+            else ""
+        )
+    payload = {"env": env, "files": file_hashes}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
 
 METRICS = [
@@ -270,6 +301,9 @@ def score_system(results):
             if isinstance(r.get(name), (int, float)) and not math.isnan(r.get(name))
         ]
         per_metric[name] = float(sum(vals)) / len(vals) if vals else None
+        # RAG-31: non-NaN count per metric — merge must weight by this,
+        # not by total rows (NaN counts differ per metric/shard).
+        per_metric[f"{name}_n"] = len(vals)
     per_metric["_n"] = len(rows)
     return (
         per_metric,
@@ -293,9 +327,16 @@ def _merge_scores(parts):
         n = 0
         for p in parts:
             v = p.get(name)
-            if isinstance(v, (int, float)):
-                num += v * p["_n"]
-                n += p["_n"]
+            if isinstance(v, (int, float)) and not (
+                isinstance(v, float) and math.isnan(v)
+            ):
+                # Weight by the metric's non-NaN count when present
+                # (legacy parts without *_n fall back to total rows).
+                weight = p.get(f"{name}_n", p["_n"])
+                if not isinstance(weight, (int, float)) or weight < 0:
+                    weight = p["_n"]
+                num += v * weight
+                n += weight
         merged[name] = num / n if n else None
     return merged
 
@@ -403,7 +444,9 @@ def main(argv=None):
             )
             print(f"wrote {args.out} (skipped)")
         print("GATE NEUTRAL (no provider key)")
-        return 0
+        # RAG-33: in CI mode a missing key must fail the gate (non-zero);
+        # local runs stay exit 0 with the loud warning above.
+        return 1 if args.ci else 0
 
     golden = (
         _SMOKE_QUERIES
@@ -415,6 +458,7 @@ def main(argv=None):
     if args.categories and not args.smoke:
         golden = [q for q in golden if q.get("category") in args.categories]
     os.environ["RAG_EVAL_LIMIT"] = str(args.limit or "")  # cache-signature scope
+    os.environ["RAG_EVAL_CATEGORIES"] = ",".join(args.categories or [])
     if args.ci:
         args.baseline = str(BASELINE_PATH)
     systems = args.systems or list(SYSTEMS)
@@ -428,7 +472,11 @@ def main(argv=None):
     t0 = time.monotonic()
     for system in systems:
         cached = cache.get(system, [])
-        if len(cached) == len(golden):
+        # RAG-32: row count alone is not enough — cached ids must match
+        # the selected golden items in order.
+        _cached_ids = [d.get("query_id") for d in cached if isinstance(d, dict)]
+        _golden_ids = [q.get("id") for q in golden]
+        if _cached_ids == _golden_ids and len(cached) == len(golden):
             results = [_result_from_dict(d) for d in cached]
             print(f"{system}: {len(results)} results (cached)")
         else:

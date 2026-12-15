@@ -96,9 +96,11 @@ def process_query(
             "was_revised": response.was_revised,
         }
 
-    except Exception as e:
-        logger.error(f"RAG pipeline failed: {e}")
+    except Exception:
+        # RAG-54: log the detail, return a generic code — never raw
+        # exception text (URLs/SQL/provider details) to callers.
+        logger.error("RAG pipeline failed", exc_info=True)
         return {
-            "error": str(e),
+            "error": "internal_error",
             "answer": "I encountered an error processing your request.",
         }

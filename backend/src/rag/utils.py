@@ -308,10 +308,17 @@ def format_log_snippet(text: str, max_length: int = 200) -> str:
 
 
 def parse_confidence_level(score: float) -> str:
-    """Parse numerical confidence to level."""
-    if score >= 0.8:
+    """Parse numerical confidence to level using RAG config thresholds."""
+    try:
+        from backend.src.rag.config import config
+
+        high = float(config.confidence_high_threshold)
+        medium = float(config.confidence_medium_threshold)
+    except Exception:
+        high, medium = 0.8, 0.5
+    if score >= high:
         return "high"
-    elif score >= 0.5:
+    elif score >= medium:
         return "medium"
     else:
         return "low"

@@ -136,10 +136,12 @@ class TestKillSwitch:
         # bucket so internal LLM calls count as one user query.
         assert conf_kwargs == {
             "cost_sink": ANY,
+            "llm_cost_sink": ANY,
             "escalation_sink": ANY,
             "rate_limit_key": ANY,
         }
         assert conf_kwargs["cost_sink"] == []
+        assert conf_kwargs["llm_cost_sink"] == []
         assert conf_kwargs["escalation_sink"] == []
         assert response.verbalized_confidence == 0.85
         assert response.critique_text is None

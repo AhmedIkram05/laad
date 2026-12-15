@@ -17,13 +17,23 @@ import asyncio
 import contextvars
 import json
 import logging
+import threading
 import time
 from dataclasses import asdict
 from typing import Annotated, Any, Optional, TypedDict
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+
+try:
+    from langchain.agents.middleware.types import hook_config
+except Exception:  # pragma: no cover - older langchain
+
+    def hook_config(*a, **k):
+        return lambda f: f
+
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
@@ -34,6 +44,7 @@ from opentelemetry.trace import Status, StatusCode
 from backend.src.mcp import adapter
 from backend.src.rag.agent_types import AgentMode, AgentTrace, ToolCallRecord
 from backend.src.rag.config import config
+from backend.src.rag.telemetry import redact_tool_args
 from backend.src.rag.decision_client import (
     DecisionAnswer,
     DecisionQuestion,
@@ -94,6 +105,13 @@ _current_evidence: contextvars.ContextVar[Optional[list]] = contextvars.ContextV
 _current_root_span: contextvars.ContextVar[Optional[Any]] = contextvars.ContextVar(
     "rag_root_span", default=None
 )
+# RAG-02: session ATM scope (set by run_agent_query). Absent (None) means
+# unscoped single-tenant/local flow — tool args pass through unchanged.
+_current_atm_scope: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "rag_atm_scope", default=None
+)
+# RAG-48: hard cap on evidence captured across all tool rounds.
+_MAX_EVIDENCE_ITEMS = 200
 
 
 # --------------------------------------------------------------------------
@@ -140,12 +158,15 @@ _INTENT_CRITERIA = {
 # breaker and rate limiter survive across queries); None = kill switch off.
 # Cleared by reset_graphs() so tests can swap providers.
 _intent_provider = None
+_intent_provider_lock = threading.Lock()
 
 
 def _get_intent_provider():
     global _intent_provider
     if _intent_provider is None:
-        _intent_provider = get_decision_provider()
+        with _intent_provider_lock:
+            if _intent_provider is None:
+                _intent_provider = get_decision_provider()
     return _intent_provider
 
 
@@ -167,16 +188,28 @@ def _emit_decision_span(
             span.set_attribute("decision.provider", "jev")
             span.set_attribute("decision.model", config.jev_model)
             for name, question in questions.items():
+                # RAG-51: namespaced attrs survive multi-question calls.
                 span.set_attribute("decision.question_name", name)
+                span.set_attribute(f"decision.{name}.question_name", name)
                 span.set_attribute("decision.type", question.type)
+                span.set_attribute(f"decision.{name}.type", question.type)
                 answer = (answers or {}).get(name)
                 if answer is not None:
                     span.set_attribute(
                         "decision.probability", float(answer.probability)
                     )
+                    span.set_attribute(
+                        f"decision.{name}.probability", float(answer.probability)
+                    )
                     span.set_attribute("decision.confidence", float(answer.confidence))
+                    span.set_attribute(
+                        f"decision.{name}.confidence", float(answer.confidence)
+                    )
                     if answer.cost_usd is not None:
                         span.set_attribute("decision.cost_usd", float(answer.cost_usd))
+                        span.set_attribute(
+                            f"decision.{name}.cost_usd", float(answer.cost_usd)
+                        )
             if routed is not None:
                 span.set_attribute("decision.routed", routed)
             span.set_attribute("decision.latency_ms", round(float(latency_ms), 3))
@@ -228,7 +261,10 @@ def _classify_intent(query: str) -> Optional[QueryType]:
         qtype = QueryType(str(chosen).strip().lower()) if chosen is not None else None
     except ValueError:
         qtype = None
-    confidence = answer.confidence if answer is not None else 0.0
+    # RAG-47: for choice answers, .probability is the chosen option's
+    # probability; .confidence is the API's calibration signal (observed
+    # ~0.03 even for clear choices), so routing thresholds on probability.
+    confidence = answer.probability if answer is not None else 0.0
     if qtype is None or confidence < config.jev_escalation_threshold:
         _emit_decision_span(
             questions,
@@ -257,6 +293,66 @@ def _classify_intent(query: str) -> Optional[QueryType]:
 # --------------------------------------------------------------------------
 # Tool instrumentation
 # --------------------------------------------------------------------------
+_ATM_SCOPE_KEYS = ("atm_id", "entity_id")
+
+
+def _clamp_atm_scope(args: Any, scope: Optional[str]) -> Any:
+    """Force caller-chosen ATM ids to the session scope when one is set.
+
+    Handles the shapes LangChain hands tools: a plain args dict, the
+    {"name": ..., "args": {...}, "id": ...} tool-call envelope, kwargs,
+    and positional scalars. Returns a (possibly new) args object; the
+    delegate receives the clamped copy. Scope absent = unchanged.
+    """
+    if not scope:
+        return args
+    if isinstance(args, dict):
+        out = dict(args)
+        nested = out.get("args")
+        if isinstance(nested, dict):
+            clamped = dict(nested)
+            for key in _ATM_SCOPE_KEYS:
+                if key in clamped:
+                    clamped[key] = scope
+            if out.get("name") in {
+                "get_machine_history",
+                "get_atm_info",
+                "get_atm_metrics",
+                "query_anomalies",
+                "search_knowledge",
+                "search_events",
+            }:
+                # Required/scoped tools: fill the scope even when omitted.
+                primary = (
+                    "entity_id" if out.get("name") == "get_atm_metrics" else "atm_id"
+                )
+                clamped.setdefault(primary, scope)
+                if clamped.get(primary) in (None, ""):
+                    clamped[primary] = scope
+            nested_input = dict(out)
+            nested_input["args"] = clamped
+            return nested_input
+        for key in _ATM_SCOPE_KEYS:
+            if key in out:
+                out[key] = scope
+        return out
+    return args
+
+
+def _clamp_tool_call(input: Any, kwargs: dict, scope: Optional[str]):
+    """Clamp (input, kwargs) for _InstrumentedTool entry points (RAG-02)."""
+    if not scope:
+        return input, kwargs
+    clamped_input = _clamp_atm_scope(input, scope)
+    clamped_kwargs = dict(kwargs)
+    for key in _ATM_SCOPE_KEYS:
+        if key in clamped_kwargs:
+            clamped_kwargs[key] = scope
+    # Positional scalar ATM id for single-arg tools is left to the
+    # delegate's schema validation; dict/kwarg shapes are the LLM path.
+    return clamped_input, clamped_kwargs
+
+
 class _InstrumentedTool(BaseTool):
     """Wraps a langchain tool to record ToolCallRecords + fused evidence."""
 
@@ -272,12 +368,23 @@ class _InstrumentedTool(BaseTool):
         )
 
     def _run(self, *args: Any, **kwargs: Any) -> Any:
+        args, kwargs = _clamp_tool_call(
+            args[0] if len(args) == 1 else args, kwargs, _current_atm_scope.get()
+        )
+        if not isinstance(args, tuple):
+            args = (args,)
         return self.delegate._run(*args, **kwargs)
 
     async def _arun(self, *args: Any, **kwargs: Any) -> Any:
-        return await self.delegate._arun(*args, **kwargs)
+        args, kwargs = _clamp_tool_call(
+            args[0] if len(args) == 1 else args, kwargs, _current_atm_scope.get()
+        )
+        if not isinstance(args, tuple):
+            args = (args,)
+        return self.delegate._arun(*args, **kwargs)
 
     def invoke(self, input: Any, config: Optional[dict] = None, **kwargs: Any) -> Any:
+        input, kwargs = _clamp_tool_call(input, kwargs, _current_atm_scope.get())
         t0 = time.perf_counter()
         with _tracer.start_as_current_span(f"rag.tool.{self.name}") as span:
             try:
@@ -286,6 +393,9 @@ class _InstrumentedTool(BaseTool):
                 self._fail(span, t0, input, exc)
                 raise
             duration_s = time.perf_counter() - t0
+            result = _scope_filter_tool_result(
+                result, self.name, _current_atm_scope.get()
+            )
             self._record(input, duration_s, True, result)
             _set_tool_span_attrs(span, duration_s, result, True)
             return _sanitize_tool_result(result)
@@ -293,6 +403,7 @@ class _InstrumentedTool(BaseTool):
     async def ainvoke(
         self, input: Any, config: Optional[dict] = None, **kwargs: Any
     ) -> Any:
+        input, kwargs = _clamp_tool_call(input, kwargs, _current_atm_scope.get())
         t0 = time.perf_counter()
         with _tracer.start_as_current_span(f"rag.tool.{self.name}") as span:
             try:
@@ -301,6 +412,9 @@ class _InstrumentedTool(BaseTool):
                 self._fail(span, t0, input, exc)
                 raise
             duration_s = time.perf_counter() - t0
+            result = _scope_filter_tool_result(
+                result, self.name, _current_atm_scope.get()
+            )
             self._record(input, duration_s, True, result)
             _set_tool_span_attrs(span, duration_s, result, True)
             return _sanitize_tool_result(result)
@@ -323,7 +437,7 @@ class _InstrumentedTool(BaseTool):
         trace.tool_calls.append(
             ToolCallRecord(
                 tool=self.name,
-                args=dict(args),
+                args=redact_tool_args(args),
                 round_index=trace.model_calls,
                 duration_s=round(duration_s, 4),
                 ok=ok,
@@ -337,40 +451,43 @@ class _InstrumentedTool(BaseTool):
         evidence = _current_evidence.get()
         if evidence is None:
             return
+
+        def _append(item: dict) -> None:
+            # RAG-48: cap total captured evidence across tool rounds.
+            if len(evidence) < _MAX_EVIDENCE_ITEMS:
+                evidence.append(item)
+
         try:
             data = json.loads(text)
         except (ValueError, TypeError):
             data = None
         if isinstance(data, dict):
+            # RAG-22: error-shaped payloads (no chunks/rows) are not
+            # evidence — never become empty rendered rows.
+            if data.get("error") is not None:
+                return
             chunks = data.get("chunks")
             if isinstance(chunks, list):
-                if chunks:
-                    for c in chunks:
-                        if isinstance(c, dict):
-                            evidence.append(
-                                {
-                                    "kind": "chunk",
-                                    "content": c,
-                                    "source_tool": self.name,
-                                }
-                            )
+                for c in chunks:
+                    if isinstance(c, dict):
+                        _append(
+                            {
+                                "kind": "chunk",
+                                "content": c,
+                                "source_tool": self.name,
+                            }
+                        )
                 return
             rows = data.get("rows")
             if isinstance(rows, list):
-                if rows:
-                    for r in rows:
-                        if isinstance(r, dict):
-                            evidence.append(
-                                {"kind": "row", "content": r, "source_tool": self.name}
-                            )
+                for r in rows:
+                    if isinstance(r, dict):
+                        _append({"kind": "row", "content": r, "source_tool": self.name})
                 return
-            if data.get("error") is None:
-                evidence.append(
-                    {"kind": "row", "content": data, "source_tool": self.name}
-                )
-                return
+            _append({"kind": "row", "content": data, "source_tool": self.name})
+            return
         if text.strip():
-            evidence.append(
+            _append(
                 {
                     "kind": "row",
                     "content": {"text": text[:2000]},
@@ -396,6 +513,28 @@ def _wrap_untrusted_content(content: Any) -> Any:
                 safe_parts.append(part)
         return safe_parts
     return content
+
+
+def _scope_filter_tool_result(result: Any, tool_name: str, scope: Optional[str]) -> Any:
+    """Drop a get_anomaly row belonging to a foreign ATM (RAG-02).
+
+    The tool is addressed by numeric id, so pre-clamping cannot scope it;
+    when a session scope is present, a returned row for another ATM is
+    replaced with an error payload before it reaches the LLM/evidence.
+    """
+    if not scope or tool_name != "get_anomaly":
+        return result
+    text = _result_text(result)
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return result
+    if isinstance(data, dict) and data.get("atm_id") and str(data["atm_id"]) != scope:
+        redacted = '{"error": "anomaly outside session ATM scope"}'
+        if isinstance(result, ToolMessage):
+            return result.model_copy(update={"content": redacted})
+        return redacted
+    return result
 
 
 def _sanitize_tool_result(result: Any) -> Any:
@@ -445,36 +584,66 @@ def _set_tool_span_attrs(span, duration_s: float, result: Any, ok: bool) -> None
 # Model-call cap middleware
 # --------------------------------------------------------------------------
 class _CapMiddleware(AgentMiddleware):
-    """Counts model calls; past the cap forces synthesis instead of more tools."""
+    """Counts model calls; past the cap forces synthesis instead of more tools.
+
+    RAG-49: enforcement is explicit — the current AIMessage's tool calls
+    are answered with error ToolMessages and the graph jumps to end, so
+    no tool executes for the turn that hit the cap.
+    """
 
     name = "rag_cap_middleware"
 
-    def after_model(self, state: dict, runtime: Any) -> Optional[dict]:
+    def _enforce(self, state: dict) -> Optional[dict]:
         trace = _current_trace.get()
         if trace is None:
             return None
         trace.model_calls += 1
-        if (
+        if not (
             trace.model_calls >= config.agent_max_llm_calls
             and not trace.model_calls_truncated
         ):
-            trace.model_calls_truncated = True
-            # Cap enforcement becomes a span event (plan §4.1); fires once,
-            # only when enforcement actually happened.
-            # Pinned to the root span (not the leaked OpenLLMetry task span)
-            # so cap events read consistently with the root-pinned rag.gate.
-            span = _current_root_span.get() or otel_trace.get_current_span()
-            if span.is_recording():
-                span.add_event(
-                    "cap.enforced",
-                    attributes={
-                        "laad.cap.model_calls": trace.model_calls,
-                        "laad.cap.max_llm_calls": config.agent_max_llm_calls,
-                        "laad.cap.rounds": trace.rounds,
-                    },
+            return None
+        trace.model_calls_truncated = True
+        span = _current_root_span.get() or otel_trace.get_current_span()
+        if span.is_recording():
+            span.add_event(
+                "cap.enforced",
+                attributes={
+                    "laad.cap.model_calls": trace.model_calls,
+                    "laad.cap.max_llm_calls": config.agent_max_llm_calls,
+                    "laad.cap.rounds": trace.rounds,
+                },
+            )
+        messages = state.get("messages") or []
+        last_ai = None
+        for msg in reversed(messages):
+            if isinstance(msg, AIMessage):
+                last_ai = msg
+                break
+        artificial: list = []
+        tool_calls = getattr(last_ai, "tool_calls", None) or []
+        for tc in tool_calls:
+            if isinstance(tc, dict) and tc.get("id"):
+                artificial.append(
+                    ToolMessage(
+                        content=_BACKSTOP,
+                        tool_call_id=tc["id"],
+                        name=tc.get("name"),
+                        status="error",
+                    )
                 )
-            return {"messages": [SystemMessage(content=_BACKSTOP)]}
-        return None
+        if tool_calls:
+            artificial.append(AIMessage(content=_BACKSTOP))
+            return {"messages": artificial, "jump_to": "end"}
+        return {"messages": [SystemMessage(content=_BACKSTOP)], "jump_to": "end"}
+
+    @hook_config(can_jump_to=["end"])
+    def after_model(self, state: dict, runtime: Any) -> Optional[dict]:
+        return self._enforce(state)
+
+    @hook_config(can_jump_to=["end"])
+    async def aafter_model(self, state: dict, runtime: Any) -> Optional[dict]:
+        return self._enforce(state)
 
 
 # --------------------------------------------------------------------------
@@ -482,6 +651,18 @@ class _CapMiddleware(AgentMiddleware):
 # --------------------------------------------------------------------------
 _agentic_graph = None
 _hybrid_graph = None
+_graph_lock: Optional[asyncio.Lock] = None
+_graph_lock_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+def _get_graph_lock() -> asyncio.Lock:
+    """Return the graph-build lock for the running loop (recreated per loop)."""
+    global _graph_lock, _graph_lock_loop
+    loop = asyncio.get_running_loop()
+    if _graph_lock is None or _graph_lock_loop is not loop:
+        _graph_lock = asyncio.Lock()
+        _graph_lock_loop = loop
+    return _graph_lock
 
 
 def _chat_model(model: str | None = None) -> ChatOpenAI:
@@ -499,16 +680,18 @@ def _chat_model(model: str | None = None) -> ChatOpenAI:
 async def _get_agentic_graph():
     global _agentic_graph
     if _agentic_graph is None:
-        raw_tools = await adapter.get_langchain_tools()
-        tools = [_InstrumentedTool.wrap(t) for t in raw_tools]
-        _agentic_graph = create_agent(
-            _chat_model(),
-            tools=tools,
-            system_prompt=_SYSTEM_PROMPT,
-            state_schema=AgentState,
-            middleware=[_CapMiddleware()],
-            name="rag_agent",
-        )
+        async with _get_graph_lock():
+            if _agentic_graph is None:
+                raw_tools = await adapter.get_langchain_tools()
+                tools = [_InstrumentedTool.wrap(t) for t in raw_tools]
+                _agentic_graph = create_agent(
+                    _chat_model(),
+                    tools=tools,
+                    system_prompt=_SYSTEM_PROMPT,
+                    state_schema=AgentState,
+                    middleware=[_CapMiddleware()],
+                    name="rag_agent",
+                )
     return _agentic_graph
 
 
@@ -575,7 +758,11 @@ def _plan_tools(query: str, atm_id: Optional[str]) -> list:
 
 async def _get_hybrid_graph():
     global _hybrid_graph
-    if _hybrid_graph is None:
+    if _hybrid_graph is not None:
+        return _hybrid_graph
+    async with _get_graph_lock():
+        if _hybrid_graph is not None:
+            return _hybrid_graph
         raw_tools = await adapter.get_langchain_tools()
         tools = {t.name: _InstrumentedTool.wrap(t) for t in raw_tools}
 
@@ -628,10 +815,17 @@ async def _get_hybrid_graph():
 
 def reset_graphs() -> None:
     """Test hook: drop cached graphs so they rebuild with fresh tools."""
-    global _agentic_graph, _hybrid_graph, _intent_provider
+    global \
+        _agentic_graph, \
+        _hybrid_graph, \
+        _intent_provider, \
+        _graph_lock, \
+        _graph_lock_loop
     _agentic_graph = None
     _hybrid_graph = None
     _intent_provider = None
+    _graph_lock = None
+    _graph_lock_loop = None
 
 
 # --------------------------------------------------------------------------
@@ -729,37 +923,54 @@ def _generate(
         try:
             if retriever is not None and retriever.collection is not None:
                 retriever._load_cross_encoder()
-                chunks = retriever._rerank_with_cross_encoder(query, chunks)
+                with _tracer.start_as_current_span("rag.cross_encoder") as ce_span:
+                    ce_span.set_attribute("rag.cross_encoder.chunk_count", len(chunks))
+                    chunks = retriever._rerank_with_cross_encoder(query, chunks)
         except Exception:
-            pass  # cross-encoder optional; fall back to distance order below
+            # RAG-40: rerank is optional, but failures must be visible.
+            logger.warning(
+                "Cross-encoder rerank failed; falling back to distance order",
+                exc_info=True,
+            )
         if retriever is not None and getattr(retriever, "_cross_encoder", None) is None:
             chunks = sorted(chunks, key=lambda c: c.distance)
     limit = top_k or config.hybrid_top_k
     chunks = chunks[:limit]
 
     generator = get_generator()
-    response = generator.generate(
-        query,
-        chunks,
-        include_sources=True,
-        query_type=query_type or classify_query_type(query),
-        enable_reflexion=config.reflexion_enabled,
-        enable_citation_grounding=config.citation_grounding_enabled,
-        enable_self_consistency=config.self_consistency_enabled,
-    )
+    with _tracer.start_as_current_span("rag.generate") as gen_span:
+        gen_span.set_attribute("rag.generate.chunk_count", len(chunks))
+        response = generator.generate(
+            query,
+            chunks,
+            include_sources=True,
+            query_type=query_type or classify_query_type(query),
+            enable_reflexion=config.reflexion_enabled,
+            enable_citation_grounding=config.citation_grounding_enabled,
+            enable_self_consistency=config.self_consistency_enabled,
+        )
+        gen_span.set_attribute(
+            "rag.generate.model", getattr(response, "model", "") or ""
+        )
+        gen_span.set_attribute(
+            "rag.generate.truncated", bool(getattr(response, "truncated", False))
+        )
     # Cost wiring (Phase 2): Jev decision cost lands in the run trace
     # (asdict → record_trace._from_trace → TraceRecord.cost_usd/provider).
     # getattr because test fakes return duck-typed responses without the field.
     decision_cost = getattr(response, "decision_cost_usd", None)
+    # RAG-36: LLM-path cost is accounted separately and never flips the
+    # trace provider to "jev".
+    llm_cost = getattr(response, "llm_cost_usd", None)
     trace = _current_trace.get()
     if trace is not None:
-        # Token accounting (RAG-18): accumulate provider-reported usage
-        # from the generation response into the run trace.
         trace.tokens_in += getattr(response, "prompt_tokens", None) or 0
         trace.tokens_out += getattr(response, "completion_tokens", None) or 0
     if trace is not None and decision_cost is not None:
         trace.provider = "jev"
         trace.cost_usd = (trace.cost_usd or 0.0) + decision_cost
+    if trace is not None and llm_cost is not None:
+        trace.cost_usd = (trace.cost_usd or 0.0) + llm_cost
     uncertainty = get_uncertainty_estimator().estimate(
         query,
         chunks,
@@ -808,6 +1019,7 @@ def _build_result(
         "cross_encoder_used": response.cross_encoder_used,
         "was_revised": response.was_revised,
         "critique_text": response.critique_text,
+        "truncated": bool(getattr(response, "truncated", False)),
     }
     trace.latencies = {
         "planning_s": round(planning_s, 4),
@@ -862,6 +1074,7 @@ async def run_agent_query(
         tok = _current_trace.set(trace)
         eok = _current_evidence.set(evidence)
         sok = _current_root_span.set(span)
+        aok = _current_atm_scope.set(atm_id)
         try:
             graph = await (
                 _get_agentic_graph()
@@ -893,7 +1106,13 @@ async def run_agent_query(
                         "tool_plan": [],
                         "selected_tools": [],
                     },
-                    config={"recursion_limit": 10},
+                    # RAG-49: each model+tool round costs ~2 steps; align
+                    # the hard recursion limit with the configured LLM cap.
+                    config={
+                        "recursion_limit": max(
+                            10, 2 * int(config.agent_max_llm_calls) + 2
+                        )
+                    },
                 )
                 state_query_type = (
                     state.get("query_type") if isinstance(state, dict) else None
@@ -998,3 +1217,4 @@ async def run_agent_query(
             _current_trace.reset(tok)
             _current_evidence.reset(eok)
             _current_root_span.reset(sok)
+            _current_atm_scope.reset(aok)

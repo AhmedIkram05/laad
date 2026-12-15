@@ -5931,7 +5931,7 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 ### RAG — RAG / MCP / LLM
 
 - [x] **RAG-01** `Critical` — Anomaly-type keyword map uses a different taxonomy than the platform
-- [ ] **RAG-02** `Critical` — MCP server exposes unauthenticated DB/vector tools with no tenant scoping
+- [x] **RAG-02** `Critical` — MCP server exposes unauthenticated DB/vector tools with no tenant scoping
 - [x] **RAG-03** `Critical` — Agent/hybrid evidence drops vector distance, so retrieval confidence is always ~1.0
 - [x] **RAG-04** `Critical` — Answers that cite nothing get `grounding_score = 1.0` and skip the D13 retry
 - [x] **RAG-05** `High` — Prompt sanitization only affects retrieval/cache; raw query and unsanitized retrieved text reach the LLM
@@ -5949,45 +5949,45 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **RAG-17** `High` — Agent post-loop generation never passes `query_type`, so every answer uses the diagnostic prompt
 - [x] **RAG-18** `High` — Telemetry silently drops token, cost and provider accounting
 - [x] **RAG-19** `High` — `/agent` response never returns `query_id`, so clients cannot submit feedback
-- [ ] **RAG-20** `Medium` — Cross-encoder logits are mapped to distance as `1 - score`, collapsing confidence to 0/1
-- [ ] **RAG-21** `Medium` — Temporal boost is overwritten by cross-encoder reranking
-- [ ] **RAG-22** `Medium` — Error payloads without `chunks`/`rows` become empty evidence rows
-- [ ] **RAG-23** `Medium` — Citation grounding uses substring matching, so unrelated ids ground a claim
-- [ ] **RAG-24** `Medium` — Self-consistency uses the first completed sample, not a majority vote
-- [ ] **RAG-25** `Medium` — Jev throttle sleeps while holding the client-wide lock
-- [ ] **RAG-26** `Medium` — A new `httpx.Client` is created per `get_decision_provider()` call and never closed
-- [ ] **RAG-27** `Medium` — Retriever caches and singleton are not thread-safe
-- [ ] **RAG-28** `Medium` — `error_only` filter includes NORMAL/UNKNOWN anomaly tags, making it effectively a no-op
-- [ ] **RAG-29** `Medium` — MCP adapter singleton is racy and bound to the first event loop
-- [ ] **RAG-30** `Medium` — Agent/hybrid graph singletons are not lock-protected
-- [ ] **RAG-31** `Medium` — RAGAS shard merge weights each metric by total rows, not by its non-NaN count
-- [ ] **RAG-32** `Medium` — RAGAS cache signature ignores the golden set, code and system mix
-- [ ] **RAG-33** `Medium` — No-key mode makes the RAGAS gate exit 0, silently disabling CI regression checks
-- [ ] **RAG-34** `Medium` — Report's per-category RAGAS table reads a `score` key that is never populated
-- [ ] **RAG-35** `Medium` — Benchmark cost accounting and cascade simulation disagree on missing Jev data
-- [ ] **RAG-36** `Medium` — Jev decision cost is mislabelled as provider “jev” even when the LLM path paid
-- [ ] **RAG-37** `Medium` — Sync DB calls remain in async feedback/history/stats endpoints
-- [ ] **RAG-38** `Medium` — Redis rate-limit failure is unhandled and returns 500
-- [ ] **RAG-39** `Medium` — One bad numeric env var resets every numeric setting
-- [ ] **RAG-40** `Medium` — Rerank failures are swallowed with `pass`
-- [ ] **RAG-41** `Medium` — Generation/retrieval are not covered by tracing spans
-- [ ] **RAG-42** `Medium` — Tool arguments (including user queries and correlation ids) are persisted in telemetry
-- [ ] **RAG-43** `Medium` — A fallback-template answer is still critiqued, regenerated and confidence-scored
-- [ ] **RAG-44** `Medium` — `finish_reason` is ignored, so truncated generations are treated as complete
-- [ ] **RAG-45** `Medium` — Any Chroma `get_collection` error is treated as “collection missing” and a new empty collection is created
-- [ ] **RAG-46** `Medium` — Config confidence thresholds are dead; uncertainty hardcodes 0.8/0.5
-- [ ] **RAG-47** `Medium` — Jev intent routing thresholds on `.confidence`, not `.probability` (semantics unverified)
-- [ ] **RAG-48** `Medium` — Evidence fusion is unbounded across tool rounds
-- [ ] **RAG-49** `Medium` — `_CapMiddleware` may not stop the tool calls it counts; cap vs recursion limit ambiguous
-- [ ] **RAG-50** `Medium` — Guardrail/offload tests provide false confidence
-- [ ] **RAG-51** `Low` — Decision span attributes are overwritten per question
-- [ ] **RAG-52** `Low` — Decision answer probabilities are not range-validated
-- [ ] **RAG-53** `Low` — Response cache is not user/tenant scoped and reuses another user's `query_id`
-- [ ] **RAG-54** `Low` — `rag_pipeline` returns raw exception text
-- [ ] **RAG-55** `Low` — `get_error_context` matches the key against both columns and is not ATM-scoped; messages are untruncated
-- [ ] **RAG-56** `Low` — `_get_query_by_id` falls back to a global lookup for anonymous users
-- [ ] **RAG-57** `Low` — `sanitize_query` uses a fragile denylist (including a non-ASCII literal) and is inconsistently applied
-- [ ] **RAG-58** `Low` — `RAG_SAMPLES=0/negative` crashes the self-consistency executor
+- [x] **RAG-20** `Medium` — Cross-encoder logits are mapped to distance as `1 - score`, collapsing confidence to 0/1
+- [x] **RAG-21** `Medium` — Temporal boost is overwritten by cross-encoder reranking
+- [x] **RAG-22** `Medium` — Error payloads without `chunks`/`rows` become empty evidence rows
+- [x] **RAG-23** `Medium` — Citation grounding uses substring matching, so unrelated ids ground a claim
+- [x] **RAG-24** `Medium` — Self-consistency uses the first completed sample, not a majority vote
+- [x] **RAG-25** `Medium` — Jev throttle sleeps while holding the client-wide lock
+- [x] **RAG-26** `Medium` — A new `httpx.Client` is created per `get_decision_provider()` call and never closed
+- [x] **RAG-27** `Medium` — Retriever caches and singleton are not thread-safe
+- [x] **RAG-28** `Medium` — `error_only` filter includes NORMAL/UNKNOWN anomaly tags, making it effectively a no-op
+- [x] **RAG-29** `Medium` — MCP adapter singleton is racy and bound to the first event loop
+- [x] **RAG-30** `Medium` — Agent/hybrid graph singletons are not lock-protected
+- [x] **RAG-31** `Medium` — RAGAS shard merge weights each metric by total rows, not by its non-NaN count
+- [x] **RAG-32** `Medium` — RAGAS cache signature ignores the golden set, code and system mix
+- [x] **RAG-33** `Medium` — No-key mode makes the RAGAS gate exit 0, silently disabling CI regression checks
+- [x] **RAG-34** `Medium` — Report's per-category RAGAS table reads a `score` key that is never populated
+- [x] **RAG-35** `Medium` — Benchmark cost accounting and cascade simulation disagree on missing Jev data
+- [x] **RAG-36** `Medium` — Jev decision cost is mislabelled as provider “jev” even when the LLM path paid
+- [x] **RAG-37** `Medium` — Sync DB calls remain in async feedback/history/stats endpoints
+- [x] **RAG-38** `Medium` — Redis rate-limit failure is unhandled and returns 500
+- [x] **RAG-39** `Medium` — One bad numeric env var resets every numeric setting
+- [x] **RAG-40** `Medium` — Rerank failures are swallowed with `pass`
+- [x] **RAG-41** `Medium` — Generation/retrieval are not covered by tracing spans
+- [x] **RAG-42** `Medium` — Tool arguments (including user queries and correlation ids) are persisted in telemetry
+- [x] **RAG-43** `Medium` — A fallback-template answer is still critiqued, regenerated and confidence-scored
+- [x] **RAG-44** `Medium` — `finish_reason` is ignored, so truncated generations are treated as complete
+- [x] **RAG-45** `Medium` — Any Chroma `get_collection` error is treated as “collection missing” and a new empty collection is created
+- [x] **RAG-46** `Medium` — Config confidence thresholds are dead; uncertainty hardcodes 0.8/0.5
+- [x] **RAG-47** `Medium` — Jev intent routing thresholds on `.confidence`, not `.probability` (semantics unverified)
+- [x] **RAG-48** `Medium` — Evidence fusion is unbounded across tool rounds
+- [x] **RAG-49** `Medium` — `_CapMiddleware` may not stop the tool calls it counts; cap vs recursion limit ambiguous
+- [x] **RAG-50** `Medium` — Guardrail/offload tests provide false confidence
+- [x] **RAG-51** `Low` — Decision span attributes are overwritten per question
+- [x] **RAG-52** `Low` — Decision answer probabilities are not range-validated
+- [x] **RAG-53** `Low` — Response cache is not user/tenant scoped and reuses another user's `query_id`
+- [x] **RAG-54** `Low` — `rag_pipeline` returns raw exception text
+- [x] **RAG-55** `Low` — `get_error_context` matches the key against both columns and is not ATM-scoped; messages are untruncated
+- [x] **RAG-56** `Low` — `_get_query_by_id` falls back to a global lookup for anonymous users
+- [x] **RAG-57** `Low` — `sanitize_query` uses a fragile denylist (including a non-ASCII literal) and is inconsistently applied
+- [x] **RAG-58** `Low` — `RAG_SAMPLES=0/negative` crashes the self-consistency executor
 
 ### KAF — Kafka / Ingestion / Generator
 

@@ -1,8 +1,8 @@
 """Tests for the run_ragas eval gate's provider-key neutral mode.
 
-With no LLM provider key the gate must stay loud: exit 0, a ::warning::
-annotation, and (under --ci) a {"skipped": true, "reason": ...} marker in
-results.json instead of a silent green pass.
+With no LLM provider key the gate must stay loud: a ::warning::
+annotation, a {"skipped": true, "reason": ...} marker in results.json
+under --ci, exit 1 under --ci (RAG-33) and exit 0 locally.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ class TestGateSkip:
             )
 
         captured = capsys.readouterr().out
-        assert rc == 0
+        assert rc == 1  # RAG-33: CI gate must fail without a provider key
         assert "::warning::" in captured
         assert json.loads(out.read_text()) == {
             "skipped": True,

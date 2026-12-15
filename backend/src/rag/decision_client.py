@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -163,15 +164,37 @@ def _validation_message(response: httpx.Response) -> str:
     return f"Invalid decision request (422): {_snippet(str(detail))}"
 
 
+def _clamp_probability(value, name: str = "") -> float:
+    """Validate a probability-like value to [0, 1] (RAG-52).
+
+    Non-numeric / non-finite / bool values become 0.0 with a warning;
+    out-of-range finite values are clamped instead of propagating into
+    threshold comparisons.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        try:
+            value = float(value)  # numeric strings from wire payloads
+        except (TypeError, ValueError):
+            logger.warning("Invalid probability %r for '%s'; using 0.0", value, name)
+            return 0.0
+    prob = float(value)
+    if not math.isfinite(prob):
+        logger.warning("Non-finite probability %r for '%s'; using 0.0", value, name)
+        return 0.0
+    if prob < 0.0 or prob > 1.0:
+        logger.warning("Probability %r for '%s' out of range; clamping", value, name)
+    return max(0.0, min(1.0, prob))
+
+
 def _answer_probability(answer_type: str, payload: dict, name: str) -> float:
     """Normalize any answer type to a 0-1 probability (see DecisionAnswer)."""
     if answer_type == "noul":
-        return float(payload.get("noul", 0.0))
+        return _clamp_probability(payload.get("noul", 0.0), name)
     if answer_type == "choice":
         probabilities = payload.get("probabilities") or {}
         choice = payload.get("choice")
         if isinstance(choice, str) and choice in probabilities:
-            return float(probabilities[choice])
+            return _clamp_probability(probabilities[choice], name)
         logger.warning(
             "System One choice answer for '%s' missing choice/probabilities", name
         )
@@ -179,7 +202,9 @@ def _answer_probability(answer_type: str, payload: dict, name: str) -> float:
     if answer_type == "score":
         probabilities = payload.get("probabilities") or {}
         if probabilities:
-            return max(float(value) for value in probabilities.values())
+            return max(
+                _clamp_probability(value, name) for value in probabilities.values()
+            )
         logger.warning(
             "System One score answer for '%s' missing level probabilities", name
         )
@@ -222,6 +247,13 @@ class JevDecisionClient:
         self._last_call_ts = 0.0
         self._consecutive_failures = 0
         self._opened_at: Optional[float] = None
+
+    def close(self) -> None:
+        """Close the underlying httpx client (idempotent)."""
+        try:
+            self._client.close()
+        except Exception:
+            logger.debug("JevDecisionClient close failed", exc_info=True)
 
     def decide(
         self, state: str, questions: dict[str, DecisionQuestion]
@@ -357,8 +389,8 @@ class JevDecisionClient:
             answer_type = str(payload.get("type", ""))
             confidence_raw = payload.get("confidence")
             confidence = (
-                float(confidence_raw)
-                if isinstance(confidence_raw, (int, float))
+                _clamp_probability(confidence_raw, name)
+                if confidence_raw is not None
                 else 0.0
             )
             parsed[name] = DecisionAnswer(
@@ -371,14 +403,18 @@ class JevDecisionClient:
         return parsed
 
     def _throttle(self) -> None:
-        """Minimum interval between decision calls (client-side courtesy limit)."""
+        """Minimum interval between decision calls (client-side courtesy limit).
+
+        RAG-25: reserve the next slot under the lock, sleep outside it so
+        concurrent callers are not blocked on a lock held during sleep.
+        """
         with self._state_lock:
             now = time.monotonic()
-            wait = self._min_call_interval - (now - self._last_call_ts)
-            if wait > 0:
-                time.sleep(wait)
-                now = time.monotonic()
-            self._last_call_ts = now
+            scheduled = max(now, self._last_call_ts + self._min_call_interval)
+            wait = scheduled - now
+            self._last_call_ts = scheduled
+        if wait > 0:
+            time.sleep(wait)
 
     def _circuit_is_open(self) -> bool:
         with self._state_lock:
@@ -412,6 +448,25 @@ class JevDecisionClient:
                 )
 
 
+_shared_provider: Optional[JevDecisionClient] = None
+_shared_provider_key: Optional[str] = None
+_shared_provider_lock = threading.Lock()
+
+
+def close_decision_provider() -> None:
+    """Close and drop the shared decision provider (shutdown/tests)."""
+    global _shared_provider, _shared_provider_key
+    with _shared_provider_lock:
+        if _shared_provider is not None:
+            _shared_provider.close()
+        _shared_provider = None
+        _shared_provider_key = None
+
+
+# Backwards-friendly alias.
+reset_decision_provider = close_decision_provider
+
+
 def get_decision_provider() -> Optional[DecisionClient]:
     """Return the configured decision provider, or None to use the existing path.
 
@@ -419,7 +474,12 @@ def get_decision_provider() -> Optional[DecisionClient]:
     "heuristic"). "jev" requires an OpenRouter key (OPENROUTER_API_KEY, or
     legacy TYPESAFE_API_KEY); anything else — or a missing key — returns None
     so callers keep their current behavior. Phase 2 wires consumers.
+
+    RAG-26: the Jev client is a process-wide singleton (one httpx pool +
+    one throttle shared by agent/generator) reused until its key changes
+    or the client is closed; use close_decision_provider() on shutdown.
     """
+    global _shared_provider, _shared_provider_key
     provider = (
         (
             os.getenv("RAG_DECISION_PROVIDER", "")
@@ -438,5 +498,16 @@ def get_decision_provider() -> Optional[DecisionClient]:
             "using existing decision path"
         )
         return None
+    with _shared_provider_lock:
+        if (
+            _shared_provider is not None
+            and _shared_provider_key == api_key
+            and not _shared_provider._client.is_closed
+        ):
+            return _shared_provider
+        if _shared_provider is not None:
+            _shared_provider.close()
+        _shared_provider = JevDecisionClient(api_key=api_key)
+        _shared_provider_key = api_key
     logger.info("Decision provider: jev (System One via OpenRouter)")
-    return JevDecisionClient(api_key=api_key)
+    return _shared_provider
