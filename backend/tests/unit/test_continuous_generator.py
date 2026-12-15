@@ -25,7 +25,6 @@ def reset_globals():
     import backend.generator.continuous_generator as cg
 
     cg._shutdown_requested = False
-    cg._in_backfill = False
     yield
 
 
@@ -46,7 +45,8 @@ class TestEmitTick:
                 with patch("backend.generator.continuous_generator.ANOMALY_PROB", 0.3):
                     emit_tick(producer, t, {})
 
-        emitter.assert_called_once_with(producer, t)
+        emitter.assert_called_once()
+        assert emitter.call_args.kwargs["rng"] is not None
 
     def test_anomaly_injected_when_prob_triggered(self):
         from backend.generator.continuous_generator import emit_tick
@@ -159,10 +159,10 @@ class TestBackfill:
                         backfill(producer, 1)
 
         # With 1 min backfill and 60s tick, we expect 1 tick
-        # Just verify it runs without error and sets globals correctly
+        # Just verify it runs without error; dead _in_backfill flag is gone (KAF-41)
         import backend.generator.continuous_generator as cg
 
-        assert cg._in_backfill is False
+        assert not hasattr(cg, "_in_backfill")
 
 
 class TestMainShutdownClosesProducer:

@@ -6013,10 +6013,10 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [x] **KAF-20** `Medium` — `consumer.commit()` is unguarded; a rebalance raises and terminates the consumer
 - [x] **KAF-21** `Medium` — Producer singleton creation is not thread-safe
 - [x] **KAF-22** `Medium` — Live-loop shutdown never flushes/closes the producer
-- [ ] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
+- [x] **KAF-23** `Medium` — `GENERATOR_SEED` does not seed the emitters/injectors
 - [x] **KAF-24** `Medium` — The "exponential" backoff never grows
-- [ ] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
-- [ ] **KAF-26** `Medium` — `transaction_success_rate` uses inconsistent units
+- [x] **KAF-25** `Medium` — A1 always uses the same hard-coded correlation id
+- [x] **KAF-26** `Medium` — `transaction_success_rate` uses inconsistent units
 - [ ] **KAF-27** `Medium` — Prometheus parser turns a thousands separator into a decimal
 - [ ] **KAF-28** `Medium` — CSV parsers silently shift columns on unquoted commas
 - [ ] **KAF-29** `Medium` — NaN/inf accepted as metric values
@@ -6030,11 +6030,11 @@ Tick items as they land. IDs are stable for commit messages and PR titles (`fix(
 - [ ] **KAF-37** `Medium` — The offline parsers are not wired into any production path
 - [ ] **KAF-38** `Medium` — `EventDataParser`/`MetricDataParser` flush is all-or-nothing and clears on failure
 - [ ] **KAF-39** `Medium` — `write_helper` classifies transients by substring matching
-- [ ] **KAF-40** `Low` — Module-level `signal.signal` in the generator
-- [ ] **KAF-41** `Low` — Dead `_in_backfill` flag and `BACKFILL_MODE` config
-- [ ] **KAF-42** `Low` — Dead progressive-anomaly state in the injectors
-- [ ] **KAF-43** `Low` — `config.py` crashes at import on malformed numeric env vars
-- [ ] **KAF-44** `Low` — `training_dataset` writes non-atomically and uses duplicated/inconsistent constants
+- [x] **KAF-40** `Low` — Module-level `signal.signal` in the generator
+- [x] **KAF-41** `Low` — Dead `_in_backfill` flag and `BACKFILL_MODE` config
+- [x] **KAF-42** `Low` — Dead progressive-anomaly state in the injectors
+- [x] **KAF-43** `Low` — `config.py` crashes at import on malformed numeric env vars
+- [x] **KAF-44** `Low` — `training_dataset` writes non-atomically and uses duplicated/inconsistent constants
 - [ ] **KAF-45** `Nit` — Stale/misleading docstrings and docs
 - [ ] **KAF-46** `Nit` — Test fixture globally replaces the `kafka` module with a MagicMock
 - [ ] **KAF-47** `Nit` — A test encodes the generator `backoff` crash as expected behaviour

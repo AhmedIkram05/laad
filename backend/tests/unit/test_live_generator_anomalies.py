@@ -115,7 +115,9 @@ class TestInjectA3:
         t = datetime.now(timezone.utc)
         import backend.generator.anomaly_injectors as ai
 
-        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
+        monkeypatch.setattr(
+            ai, "_pick_entity", lambda server_prob=0.0, rng=None: "ATM-GB-0001"
+        )
         for _ in range(90):
             inject_a3(mock, t)
         assert mock.send_event.call_count == 0
@@ -153,7 +155,9 @@ class TestInjectA3:
         t = datetime.now(timezone.utc)
         import backend.generator.anomaly_injectors as ai
 
-        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
+        monkeypatch.setattr(
+            ai, "_pick_entity", lambda server_prob=0.0, rng=None: "ATM-GB-0001"
+        )
         for _ in range(91):
             inject_a3(mock, t)
         assert mock.send_metric.call_count == 360
@@ -249,7 +253,9 @@ class TestInjectA6:
         t = datetime.now(timezone.utc)
         import backend.generator.anomaly_injectors as ai
 
-        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
+        monkeypatch.setattr(
+            ai, "_pick_entity", lambda server_prob=0.0, rng=None: "ATM-GB-0001"
+        )
         for _ in range(120):
             inject_a6(mock, t)
         assert mock.send_event.call_count == 0
@@ -279,7 +285,9 @@ class TestInjectA6:
         t = datetime.now(timezone.utc)
         import backend.generator.anomaly_injectors as ai
 
-        monkeypatch.setattr(ai, "_pick_entity", lambda server_prob=0.0: "ATM-GB-0001")
+        monkeypatch.setattr(
+            ai, "_pick_entity", lambda server_prob=0.0, rng=None: "ATM-GB-0001"
+        )
         for _ in range(121):
             inject_a6(mock, t)
         assert mock.send_metric.call_count == 360

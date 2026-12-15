@@ -1,20 +1,38 @@
 """Configuration for continuous log generator."""
 
+import logging
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
 
+log = logging.getLogger(__name__)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name, str(default))
+    try:
+        return int(raw)
+    except ValueError:
+        log.warning("Invalid %s=%r; falling back to %s", name, raw, default)
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, str(default))
+    try:
+        return float(raw)
+    except ValueError:
+        log.warning("Invalid %s=%r; falling back to %s", name, raw, default)
+        return default
+
+
 # Generator tuning
-TICK_SECONDS = int(os.getenv("TICK_SECONDS", "1"))
-BACKFILL_MINUTES = int(os.getenv("BACKFILL_MINUTES", "60"))
-ANOMALY_PROB = float(os.getenv("ANOMALY_PROB", "0.002"))
+TICK_SECONDS = _env_int("TICK_SECONDS", 1)
+BACKFILL_MINUTES = _env_int("BACKFILL_MINUTES", 60)
+ANOMALY_PROB = _env_float("ANOMALY_PROB", 0.002)
 GENERATOR_SEED = os.getenv("GENERATOR_SEED", "")
-BACKFILL_MODE = os.getenv("BACKFILL_MODE", "false").lower() in (
-    "true",
-    "1",
-    "yes",
-)  # "" = true random
 
 # Fleet configuration
 ATMS = [f"ATM-GB-{str(i).zfill(4)}" for i in range(1, 11)]

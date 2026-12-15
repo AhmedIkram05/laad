@@ -17,28 +17,35 @@ from backend.generator.config import ATMS, SERVERS, ATM_LOCATIONS
 _anomaly_state: dict[str, dict] = {}
 
 
-def _pick_entity(server_prob: float = 0.0) -> str:
+def _rand(rng):
+    return rng if rng is not None else random
+
+
+def _pick_entity(server_prob: float = 0.0, rng=None) -> str:
     """Pick a random entity — ATM by default, or server with given probability."""
-    if server_prob > 0 and random.random() < server_prob:
-        return random.choice(SERVERS)
-    return random.choice(ATMS)
+    rand = _rand(rng)
+    if server_prob > 0 and rand.random() < server_prob:
+        return rand.choice(SERVERS)
+    return rand.choice(ATMS)
 
 
-def _get_progressive_state(key: str, atm: str | None = None) -> dict:
+def _get_progressive_state(key: str, atm: str | None = None, rng=None) -> dict:
     """Returns the active progressive anomaly state for a key."""
+    rand = _rand(rng)
     if key not in _anomaly_state:
         _anomaly_state[key] = {
-            "atm": atm or random.choice(ATMS),
+            "atm": atm or rand.choice(ATMS),
             "corr_id": str(uuid4()),
             "produced": 0,
         }
     return _anomaly_state[key]
 
 
-def inject_a1(producer, t: datetime) -> str | None:
+def inject_a1(producer, t: datetime, rng=None) -> str | None:
     """Inject A1 Network Timeout Cascade.
 
-    Fires cascade across ATM_APP, KAFKA, and TERMINAL_HANDLER sharing correlation_id corr-0030-nnet-disc-0001.
+    Fires cascade across ATM_APP, KAFKA, and TERMINAL_HANDLER sharing one
+    per-injection correlation_id (fresh uuid4 per call, KAF-25).
     Exact signal patterns per guide:
       - ATM_APP: NETWORK_DISCONNECT → error_code=ERR-0040
       - ATM_APP: TIMEOUT with response_time_ms=30000
@@ -46,8 +53,9 @@ def inject_a1(producer, t: datetime) -> str | None:
       - Terminal Handler: NETWORK_TIMEOUT for ATM
     Returns the ATM ID used.
     """
-    atm = random.choice(ATMS)
-    corr_id = "corr-0030-nnet-disc-0001"
+    rand = _rand(rng)
+    atm = rand.choice(ATMS)
+    corr_id = str(uuid4())
     loc = ATM_LOCATIONS[atm]
 
     producer.send_event(
@@ -120,17 +128,18 @@ def inject_a1(producer, t: datetime) -> str | None:
     return atm
 
 
-def inject_a2(producer, t: datetime) -> str | None:
+def inject_a2(producer, t: datetime, rng=None) -> str | None:
     """Inject A2 Cash Cassette Depletion → Out of Service.
 
     Exact signal patterns per guide:
       - Hardware: CASSETTE_LOW (severity=WARNING) × 2 cassettes
       - Hardware: CASSETTE_EMPTY (severity=CRITICAL) × 2 cassettes
       - Kafka: atm_status="Out of Service", transaction_failure_reason="CASH_DISPENSE_ERROR"
-      - Kafka: transaction_rate_tps=0.0, transaction_success_rate=0.0
+      - Kafka: transaction_rate_tps=0.0, transaction_success_rate=0.0 (percent scale 0-100, KAF-26)
     Returns the ATM ID used.
     """
-    atm = random.choice(ATMS)
+    rand = _rand(rng)
+    atm = rand.choice(ATMS)
     corr_id = str(uuid4())
 
     producer.send_event(
@@ -209,7 +218,7 @@ def inject_a2(producer, t: datetime) -> str | None:
     return atm
 
 
-def inject_a3(producer, t: datetime) -> str | None:
+def inject_a3(producer, t: datetime, rng=None) -> str | None:
     """Inject A3 JVM Memory Leak → OOM.
 
     Emits one progressive 1-minute tick per invocation (90 ticks total per
@@ -218,8 +227,9 @@ def inject_a3(producer, t: datetime) -> str | None:
     an entity (40% servers) and advances that entity's anomaly by one minute
     instead of re-emitting a 90-minute backdated window (audit KAF-11).
     """
-    atm = _pick_entity(server_prob=0.4)
-    state = _get_progressive_state(f"A3:{atm}", atm)
+    rand = _rand(rng)
+    atm = _pick_entity(server_prob=0.4, rng=rand)
+    state = _get_progressive_state(f"A3:{atm}", atm, rng=rand)
     corr_id = state["corr_id"]
     pod_name = f"terminal-handler-{atm.lower()}"
     i = state["produced"]
@@ -309,7 +319,7 @@ def inject_a3(producer, t: datetime) -> str | None:
     return atm
 
 
-def inject_a4(producer, t: datetime) -> str | None:
+def inject_a4(producer, t: datetime, rng=None) -> str | None:
     """Inject A4 Container Restart Loop.
 
     Exact signal patterns per guide:
@@ -318,7 +328,8 @@ def inject_a4(producer, t: datetime) -> str | None:
       - Terminal Handler: Two FATAL OutOfMemoryError events
     Returns the ATM/Server ID used.
     """
-    atm = _pick_entity(server_prob=0.4)
+    rand = _rand(rng)
+    atm = _pick_entity(server_prob=0.4, rng=rand)
     corr_id = str(uuid4())
     pod_name = f"terminal-handler-{atm.lower()}"
 
@@ -432,7 +443,7 @@ def inject_a4(producer, t: datetime) -> str | None:
     return atm
 
 
-def inject_a5(producer, t: datetime) -> str | None:
+def inject_a5(producer, t: datetime, rng=None) -> str | None:
     """Inject A5 High Response Time Spike + Success Rate Drop.
 
     Exact signal patterns per guide:
@@ -440,11 +451,12 @@ def inject_a5(producer, t: datetime) -> str | None:
       - Kafka: transaction_success_rate drops: 100% → 72% → 50%
       - Kafka: failure_count = 8, then 14
       - ATM App: event_type=TIMEOUT with error_code=ERR-0012
-      - Correlation IDs: corr-0010-xxyy-aabb-1234, corr-0011-xyzw-ccdd-5678
+      - Correlation IDs: two fresh uuid4s per injection (KAF-25)
     Returns the ATM ID used.
     """
-    atm = random.choice(ATMS)
-    corr_ids = ["corr-0010-xxyy-aabb-1234", "corr-0011-xyzw-ccdd-5678"]
+    rand = _rand(rng)
+    atm = rand.choice(ATMS)
+    corr_ids = [str(uuid4()), str(uuid4())]
 
     producer.send_event(
         {
@@ -457,7 +469,7 @@ def inject_a5(producer, t: datetime) -> str | None:
             "payload": {
                 "_anomaly_tag": "A5",
                 "response_time_ms": 3200,
-                "transaction_success_rate": 100,
+                "transaction_success_rate": 100.0,
                 "failure_count": 0,
             },
             "correlation_id": corr_ids[0],
@@ -476,7 +488,7 @@ def inject_a5(producer, t: datetime) -> str | None:
             "payload": {
                 "_anomaly_tag": "A5",
                 "response_time_ms": 4500,
-                "transaction_success_rate": 72,
+                "transaction_success_rate": 72.0,
                 "failure_count": 8,
             },
             "correlation_id": corr_ids[0],
@@ -495,7 +507,7 @@ def inject_a5(producer, t: datetime) -> str | None:
             "payload": {
                 "_anomaly_tag": "A5",
                 "response_time_ms": 30000,
-                "transaction_success_rate": 50,
+                "transaction_success_rate": 50.0,
                 "failure_count": 14,
             },
             "correlation_id": corr_ids[1],
@@ -527,7 +539,7 @@ def inject_a5(producer, t: datetime) -> str | None:
             "message": "Success rate drop detected",
             "payload": {
                 "_anomaly_tag": "A5",
-                "transaction_success_rate": 50,
+                "transaction_success_rate": 50.0,
                 "failure_count": 14,
             },
             "correlation_id": corr_ids[1],
@@ -537,7 +549,7 @@ def inject_a5(producer, t: datetime) -> str | None:
     return atm
 
 
-def inject_a6(producer, t: datetime) -> str | None:
+def inject_a6(producer, t: datetime, rng=None) -> str | None:
     """Inject A6 OS Memory Pressure → Application Timeout.
 
     Emits one progressive 1-minute tick per invocation (120 ticks total per
@@ -546,8 +558,9 @@ def inject_a6(producer, t: datetime) -> str | None:
     entity (40% servers) and advances that entity's anomaly by one minute
     instead of re-emitting a 120-minute backdated window (audit KAF-11).
     """
-    atm = _pick_entity(server_prob=0.4)
-    state = _get_progressive_state(f"A6:{atm}", atm)
+    rand = _rand(rng)
+    atm = _pick_entity(server_prob=0.4, rng=rand)
+    state = _get_progressive_state(f"A6:{atm}", atm, rng=rand)
     corr_id = state["corr_id"]
     loc = ATM_LOCATIONS.get(atm, f"SRV-{atm.split('-')[-1]}")
     i = state["produced"]
@@ -629,7 +642,7 @@ def inject_a6(producer, t: datetime) -> str | None:
     return atm
 
 
-def inject_a7(producer, t: datetime) -> str | None:
+def inject_a7(producer, t: datetime, rng=None) -> str | None:
     """Inject A7 Malformed / Out-of-Order Kafka Events.
 
     Exact signal patterns per guide:
@@ -638,7 +651,8 @@ def inject_a7(producer, t: datetime) -> str | None:
       - Prometheus: metric_value=890iembre (non-numeric - malformed)
     Returns the ATM ID used.
     """
-    atm = random.choice(ATMS)
+    rand = _rand(rng)
+    atm = rand.choice(ATMS)
     corr_id = str(uuid4())
 
     producer.send_event(

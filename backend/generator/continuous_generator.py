@@ -38,7 +38,6 @@ log = logging.getLogger(__name__)
 setup_tracing("atm-generator")
 
 _shutdown_requested = False
-_in_backfill = False
 
 
 def _graceful_shutdown(signum, frame):
@@ -47,11 +46,22 @@ def _graceful_shutdown(signum, frame):
     _shutdown_requested = True
 
 
-signal.signal(signal.SIGTERM, _graceful_shutdown)
-signal.signal(signal.SIGINT, _graceful_shutdown)
+def _install_signal_handlers() -> None:
+    signal.signal(signal.SIGTERM, _graceful_shutdown)
+    signal.signal(signal.SIGINT, _graceful_shutdown)
 
 
-seed_val = int(GENERATOR_SEED) if GENERATOR_SEED else None
+def _parse_seed(raw: str) -> int | None:
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        log.warning("Invalid GENERATOR_SEED=%r; using unseeded rng", raw)
+        return None
+
+
+seed_val = _parse_seed(GENERATOR_SEED)
 rng = random.Random(seed_val)
 
 
@@ -68,7 +78,7 @@ def emit_tick(
 ) -> None:
     for emitter in BASELINE_EMITTERS:
         try:
-            emitter(producer, t)
+            emitter(producer, t, rng=rng)
         except Exception as exc:
             log.warning("Emitter %s failed: %s", emitter.__name__, exc)
 
@@ -86,7 +96,7 @@ def emit_tick(
         if eligible:
             name, fn, _ = rng.choice(eligible)
             try:
-                atm_id = fn(producer, t)
+                atm_id = fn(producer, t, rng=rng)
                 anomaly_last_seen[name] = t
                 log.info("Injected anomaly %s on %s", name, atm_id)
             except Exception as exc:
@@ -96,14 +106,11 @@ def emit_tick(
 
 
 def backfill(producer, minutes: int) -> None:
-    global _in_backfill
-
     if minutes <= 0:
         log.info("Backfill skipped (BACKFILL_MINUTES=0)")
         return
 
     log.info("Backfilling %d minutes of historical data...", minutes)
-    _in_backfill = True
 
     backfill_prob = 0.01
     log.info(
@@ -132,13 +139,13 @@ def backfill(producer, minutes: int) -> None:
         t += step
         count += 1
 
-    _in_backfill = False
     log.info(
         "Backfill complete (%d ticks, live anomaly prob: %.4f)", count, ANOMALY_PROB
     )
 
 
 def main() -> None:
+    _install_signal_handlers()
     from backend.kafka.producer import get_producer
     from backend.src.database.init_db import seed_atm_fleet
     from backend.src.database.connection import get_cursor
