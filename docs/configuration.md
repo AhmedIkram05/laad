@@ -68,7 +68,7 @@ Defaults below are code defaults; `docker-compose.yml` overrides some for the co
 | `REDIS_HOST` | `localhost` | Server hostname |
 | `REDIS_PORT` | `6379` | Server port |
 | `REDIS_DB` | `0` | Database number |
-| `REDIS_PASSWORD` | (none) | Auth password |
+| `REDIS_PASSWORD` | (none in code) | Auth password; **required in compose** — `${REDIS_PASSWORD:?}` hard-fails without a value (`docker-compose.yml`), matching `redis-server --requirepass` |
 | `REDIS_CACHE_TTL` | `300` | Default TTL (seconds) |
 | `REDIS_RETRY_COOLDOWN_S` | `5` | Fail-fast seconds after a failed connect/ping before retrying Redis |
 
@@ -115,6 +115,9 @@ Defaults below are code defaults; `docker-compose.yml` overrides some for the co
 | Artifact contract | `training_metadata.json` records window/step/feature count; inference rejects artifacts that do not match |
 | CV folds | up to 5 (purged time-series) |
 | Class balancing | `sample_weight = normal_count / class_count` |
+| Confidence threshold | Calibrated on the temporal holdout (F1-maximising sweep, ties → lowest), stored as `confidence_threshold` in training metadata; inference falls back to 0.70 only when metadata is absent/invalid (ML-20) |
+| Champion alias | Gated: the `champion` alias moves only when the new model is at least as good as the incumbent on the comparable metric (first champion always promotes) (ML-21) |
+| IF features | Selected from the train-split model's feature importances only, before the all-windows champion refit (ML-22) |
 
 ### XGBoost
 
@@ -173,8 +176,8 @@ Defaults below are code defaults; `docker-compose.yml` overrides some for the co
 |---|---|---|
 | `LAAD_ENV` | Environment name; `production` tightens cookie, MCP-auth, warmup and seeding behaviour | `development` (unset elsewhere) |
 | `COOKIE_SECURE` | `Secure` flag on the auth cookie; explicit value wins, otherwise true only in production | unset (derived from `LAAD_ENV`) |
-| `ALLOW_OPEN_REGISTRATION` | Allow open `POST /auth/register`; otherwise registration requires an admin session | `false` |
-| `ALLOWED_HOSTS` | TrustedHost middleware allow-list (comma-separated) | `localhost,127.0.0.1,testserver` |
+| `ALLOW_OPEN_REGISTRATION` | Allow open `POST /auth/register`; otherwise registration requires an admin session | `false` (code default); compose override `true` (`${ALLOW_OPEN_REGISTRATION:-true}` in `docker-compose.yml`, FE-10) |
+| `ALLOWED_HOSTS` | TrustedHost middleware allow-list (comma-separated) | `localhost,127.0.0.1,testserver`; an explicitly empty value falls back to this default (`server.py`). In Terraform production it must be the exact ALB + CloudFront hosts — the ecs module precondition fails the plan when `environment = "production"` and `allowed_hosts` is empty (INF-42) |
 | `CORS_ORIGINS` | CORS allow-list (comma-separated) | `http://localhost:5173` |
 | `MAX_REQUEST_BODY_BYTES` | Maximum accepted request body size (bytes) | 1048576 (1 MiB) |
 | `ADMIN_BOOTSTRAP_USERNAME` | Username of the seeded initial administrator | `admin` |
@@ -186,7 +189,7 @@ Defaults below are code defaults; `docker-compose.yml` overrides some for the co
 | Variable | Purpose | Default |
 |---|---|---|
 | `MCP_SERVER_URL` | MCP server URL for the agent's tool adapter; unset = in-process tools | unset; compose override `http://mcp-server:8001/mcp` |
-| `MCP_AUTH_TOKEN` | Shared bearer token for the MCP HTTP transport; required in production | unset (unauthenticated, with a warning) |
+| `MCP_AUTH_TOKEN` | Shared bearer token for the MCP HTTP transport; required in production | unset in code (unauthenticated, with a warning); **required by the compose `mcp-server` service** — `${MCP_AUTH_TOKEN:?}` hard-fails without a value (`docker-compose.yml`, INF-29) |
 | `CHROMA_HOST` | ChromaDB host | `localhost`; compose override `chromadb` |
 | `CHROMA_PORT` | ChromaDB port | 8001 (RAG config); compose override 8000 |
 | `CHROMA_COLLECTION` | ChromaDB collection name | `atm_logs` |
@@ -194,7 +197,13 @@ Defaults below are code defaults; `docker-compose.yml` overrides some for the co
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka bootstrap servers | `localhost:9092`; compose override `kafka:9092` |
 | `KAFKA_CONSUMER_GROUP` | Kafka consumer group id | `atm-platform-consumer` |
 | `KAFKA_AUTO_OFFSET_RESET` | Consumer `auto.offset.reset` | `earliest` (code); compose override `latest` |
+| `POSTGRES_PASSWORD` | Database password | unset in code; **required in compose** — `${POSTGRES_PASSWORD:?}` hard-fails without a value (`docker-compose.yml`, INF-12) |
+| `MODEL_ARTIFACT_DIR` | ML artifact directory override | unset (defaults to `artifacts/` beside `ml_detector.py`/`train.py`, ML-37) |
 | `SAGEMAKER_ENDPOINT_NAME` | SageMaker endpoint for optional ML inference offload | unset (disabled) |
+| `SAGEMAKER_CONNECT_TIMEOUT_S` / `SAGEMAKER_READ_TIMEOUT_S` | SageMaker cross-check client timeouts (boto3 retries disabled, single attempt) | `5` / `10` (ML-16 fix; keep connect+read well under the detection-lock TTL) |
+| `EXPENSIVE_RATE_LIMIT` | Per-user sliding-window limit (per minute) on expensive authenticated endpoints (analysis, analytics timelines); `0` disables | `120` (API-33) |
+| `LOGIN_RATE_LIMIT` | Per-key login attempts per minute; `0` disables | `10` |
+| `KAFKA_HEALTH_POLL_STALE_S` | Consumer health endpoint reports stale when no poll within this many seconds | `120` (KAF-33) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/gRPC exporter endpoint; unset = no OTLP span exporter | unset; compose override `http://otel-collector:4317` |
 | `OTEL_SERVICE_NAME` | OpenTelemetry `service.name`; per-service fallback when unset | unset (service-specific fallback); compose sets it per service |
 

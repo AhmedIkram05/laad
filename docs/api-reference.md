@@ -1,6 +1,6 @@
 # API Reference
 
-32 operations in total: 30 router operations across 6 routers, plus 2 health endpoints. All endpoints return JSON. Authenticated endpoints require an `Authorization: Bearer <jwt>` header (or the auth cookie set by `POST /auth/login`).
+33 operations in total: 31 router operations across 6 routers, plus 2 health endpoints. Expensive authenticated endpoints (`GET /analysis/detailed`, `GET /analysis/metrics`, `GET /api/analytics/events`, `GET /api/analytics/metrics`, `GET /api/analytics/stats/realtime`) are rate-limited per user at `EXPENSIVE_RATE_LIMIT` requests per minute (default 120, `0` disables), returning 429 when exceeded (API-33). All endpoints return JSON. Authenticated endpoints require an `Authorization: Bearer <jwt>` header (or the auth cookie set by `POST /auth/login`).
 
 Prefixes are as registered in `backend/src/api/server.py`: there is no `/api` prefix on the auth, anomalies, analysis or admin routers.
 
@@ -13,17 +13,18 @@ Prefixes are as registered in `backend/src/api/server.py`: there is no `/api` pr
 | POST | `/auth/register` | Admin session, unless `ALLOW_OPEN_REGISTRATION=true` | Register a new user account (201). Requires an admin session by default |
 | POST | `/auth/logout` | JWT | Blacklist/revoke the current token |
 
-Passwords are bcrypt-hashed; there are two roles (`admin`, `user`). Tokens are blacklisted on logout and rejected thereafter, even before expiry.
+Passwords are bcrypt-hashed; there are two roles (`admin`, `user`). Tokens are blacklisted on logout and rejected thereafter, even before expiry. A token whose user has been deleted is rejected with 401 on every authenticated request; if the user-existence lookup itself fails, the request fails closed with 503 (API-19).
 
-## Anomalies — `/anomalies` (5 operations)
+## Anomalies — `/anomalies` (6 operations)
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/anomalies` | JWT | Paginated, filterable anomaly list |
 | GET | `/anomalies/{anomalyId}` | JWT | Single anomaly by id |
-| PATCH | `/anomalies/{anomalyId}/resolve` | JWT | Toggle resolved/active state |
+| PATCH | `/anomalies/{anomalyId}/resolve` | JWT | Mark resolved (idempotent; sets `is_active=0`) |
+| PATCH | `/anomalies/{anomalyId}/activate` | JWT | Re-open a resolved anomaly (idempotent; sets `is_active=1`) |
 | PATCH | `/anomalies/{anomalyId}/star` | JWT | Toggle starred state |
-| PATCH | `/anomalies/{anomalyId}/feedback` | JWT | Submit feedback on an anomaly |
+| PATCH | `/anomalies/{anomalyId}/feedback` | JWT | Submit per-user feedback (LIKE/DISLIKE); `feedback_rating`/`false_positive_count` are recomputed from all users' rows, and duplicate feedback is ignored (API-31) |
 
 ### Query parameters for `GET /anomalies`
 
@@ -39,7 +40,7 @@ Passwords are bcrypt-hashed; there are two roles (`admin`, `user`). Tokens are b
 | `detection_source` | string | — | `ML_ENSEMBLE`, `ZSCORE` or `HEURISTIC` |
 | `is_starred` | int | — | `1` = starred, `0` = unstarred |
 | `entity_type` | string | — | `atm` (`ATM-GB-*`) or `server` (`ATM-SERVER-*`) |
-| `from_date` / `to_date` | string | — | Detection-date range |
+| `from_date` / `to_date` | datetime | — | Detection-date range (`detected_at`); 422 when `from_date > to_date` (API-18) |
 
 ## Analysis — `/analysis` (2 operations)
 
@@ -52,8 +53,8 @@ Passwords are bcrypt-hashed; there are two roles (`admin`, `user`). Tokens are b
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/analytics/events` | JWT | Time-bucketed event counts with anomaly markers |
-| GET | `/api/analytics/metrics` | JWT | Time-bucketed metric values with anomaly markers |
+| GET | `/api/analytics/events` | JWT | Time-bucketed event counts with anomaly markers; buckets containing only anomalies (no events) still surface with empty `sources`, in chronological order (API-30) |
+| GET | `/api/analytics/metrics` | JWT | Time-bucketed metric values with anomaly markers; marker-only buckets still surface with an empty `metrics` map, in chronological order (API-30) |
 | GET | `/api/analytics/metrics/list` | JWT | List of all unique metric names in the database |
 | GET | `/api/analytics/stats/realtime` | JWT | Real-time stats (events by source, anomaly types, unique ATMs) |
 | GET | `/api/analytics/entities` | JWT | All entities (`atm_id`, `os_version`, `location_code`) from the `atms` table |
@@ -66,7 +67,7 @@ All admin endpoints require an admin JWT (`require_admin`).
 |---|---|---|---|
 | GET | `/admin/retention` | Admin JWT | Get the current retention period |
 | PUT | `/admin/retention` | Admin JWT | Set the retention period |
-| GET | `/admin/ingestion-errors` | Admin JWT | List ingestion errors (`limit` default 100, `offset`) |
+| GET | `/admin/ingestion-errors` | Admin JWT | List ingestion errors (`limit` default 100, 1–500; `offset` default 0, ≥0; API-13) |
 | DELETE | `/admin/ingestion-errors` | Admin JWT | Clear all ingestion errors |
 | POST | `/admin/cleanup/wipe` | Admin JWT | Wipe ingested data |
 | POST | `/admin/cleanup/run` | Admin JWT | Run retention cleanup |
@@ -91,4 +92,4 @@ All RAG endpoints require a JWT. `POST /api/rag/query` and `POST /api/rag/agent`
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/health` | None | Liveness probe: returns `{"status": "ok"}` |
-| GET | `/health/ready` | None | Readiness probe: checks DB connectivity (`SELECT 1`); 503 if not ready |
+| GET | `/health/ready` | None | Readiness probe: checks DB connectivity (`SELECT 1`); 503 if not ready. Exempt from `TrustedHostMiddleware` host validation (ALB health checks send the target IP as Host; API-34) |
