@@ -7,7 +7,9 @@
 # FAIL-CLOSED on same-repo events: a same-repo PR/push with no provider
 # secret FAILS this check (the gate must never silently pass without
 # running). Fork PRs never receive secrets by design, so they skip with a
-# loud warning instead. Add either secret to enable gating (OpenRouter
+# loud warning instead. Dependabot PRs are also exempt because their
+# pull_request runs never receive repository secrets. Add either
+# secret to enable gating (OpenRouter
 # alone works — it is in the chat provider list). Bump the timeout if the
 # golden set grows.
 
@@ -46,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Fail the gate when no provider key on a same-repo event
-        if: env.WANDB_API_KEY == '' && env.OPENROUTER_API_KEY == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: env.WANDB_API_KEY == '' && env.OPENROUTER_API_KEY == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -54,6 +56,15 @@ jobs:
           echo "::error::RAG eval gate cannot run: no WANDB_API_KEY or OPENROUTER_API_KEY secret on a same-repo event — failing closed instead of passing without evaluating."
           echo "No provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); the RAG eval gate FAILS on same-repo events rather than skipping." >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+      - name: Skip with notice on Dependabot PRs (no secrets by design)
+        if: github.event.pull_request.user.login == 'dependabot[bot]' && env.WANDB_API_KEY == '' && env.OPENROUTER_API_KEY == ''
+        env:
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          echo "::notice::RAG eval gate skipped: Dependabot PRs receive no secrets — eval did not run, no regression check."
+          echo "Dependabot PR: no provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); skipping RAG eval gate." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Start eval services
         if: (env.WANDB_API_KEY != '' || env.OPENROUTER_API_KEY != '') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
