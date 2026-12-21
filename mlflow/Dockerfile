@@ -1,5 +1,5 @@
 # Custom MLflow image with PostgreSQL and AWS S3 dependencies
-FROM ghcr.io/mlflow/mlflow:v3.18.1@sha256:1e80413dc811c16a74a67d32092e144cd45b76bfb4fbabee23ea0d454b180607
+FROM ghcr.io/mlflow/mlflow:v3.19.0@sha256:a4d5f76fe30e96644497b5d9ec8956364b73f4a5e6164806df1536926437a056
 
 # Install PostgreSQL driver (psycopg2-binary) and AWS SDK (boto3)
 # These are required for:
