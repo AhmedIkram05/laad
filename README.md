@@ -41,7 +41,7 @@
 </p>
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/e3a59f59-8d6f-419b-87da-e520be77ccf6" title="Detected anomalies across ATM and server systems, prioritised by criticality score" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/448b07eb-dd07-453b-a455-070b4a517aa1" title="Detected anomalies across ATM and server systems, prioritised by criticality score" width="760" controls></video>
 <br/><em>This capture shows the detection views, with anomalies ordered by criticality score. The deployed estate in these captures was torn down after September 2026.</em>
 </p>
 
@@ -166,7 +166,7 @@ These captures are receipts from the commissioning deployment and local runs in 
 The assistant answers questions over stored ATM events and metrics. It has two modes. Hybrid mode is deterministic. A planner calls retrieval and at most one structured tool. It makes no planning LLM calls and never retries. Agentic mode uses a LangGraph loop. It chooses tools freely and retries when grounding scores fall below 0.6. Twelve MCP tools sit behind both modes. The hybrid path fuses dense retrieval and BM25, then cross-encoder reranking and a final temporal boost, as described above. The language model defaults to W&B Serverless with google/gemma-4-31B-it. When no W&B key is set, OpenRouter serves chat instead (`OPENROUTER_API_KEY`). Jev decisions stay off unless I switch the provider on purpose.
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/aad8a189-0d2e-4de0-9a8f-ff04e8dc6ba3" title="Diagnostic assistant chat interface with example queries" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/20b00770-fd27-44e5-95c1-8f659f16001d" title="Diagnostic assistant chat interface with example queries" width="760" controls></video>
 <br/><em>The chat shows example queries typed into the diagnostic assistant.</em>
 </p>
 
@@ -175,7 +175,7 @@ The assistant answers questions over stored ATM events and metrics. It has two m
 Each training run logs its parameters and scores to MLflow. Locally, MLflow uses a sqlite store by default. The ml compose profile is opt-in. The model artefacts from the September 2025 run were logged per run at the time. I have not committed them to this repo. That is why the metrics table dates those numbers. You cannot reproduce them from a checkout.
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/1807441a-6208-43cf-984d-8a8452212df7" title="MLflow experiment tracking for atm-anomaly-detection" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/725f8fb7-37e0-4781-a857-4f30976fe335" title="MLflow experiment tracking for atm-anomaly-detection" width="760" controls></video>
 <br/><em>MLflow's tracking view for the atm-anomaly-detection experiment fills this frame.</em>
 </p>
 
@@ -184,7 +184,7 @@ Each training run logs its parameters and scores to MLflow. Locally, MLflow uses
 The consumer group reads atm-events and atm-metrics. Each topic has 3 partitions at replication factor 1. Accepted records go to PostgreSQL and ChromaDB. The capture shows the consumer side of that flow, with successful upserts returning. Deduplication runs before the write. Offsets commit only after the flush. Failed records go to the Redis stream at ingestion:dlq. That stream has a maximum length of 10,000 and stores `retry_count` as zero. I use it to store records for inspection. Nothing replays them automatically, but an operator-run replay (`python -m backend.kafka.dlq`) re-injects a bounded batch and deletes each stream entry only after the broker acknowledges it.
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/faf59298-5710-4a79-84d8-fbdafdcf789d" title="Kafka consumer streaming events into ChromaDB (200 OK upserts)" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/4c6df91a-b268-4ec3-8274-366f6fdaafd8" title="Kafka consumer streaming events into ChromaDB (200 OK upserts)" width="760" controls></video>
 <br/><em>Successful upserts from the Kafka consumer appear in ChromaDB on screen.</em>
 </p>
 
@@ -193,7 +193,7 @@ The consumer group reads atm-events and atm-metrics. Each topic has 3 partitions
 The June 2026 commissioning captures cycle through the AWS console at about 3 seconds per slide. The estate then held a VPC across 2 availability zones. It ran ECS Fargate services, one RDS PostgreSQL 16.14 instance on db.t4g.micro, a Kafka-only EC2 node, and a SageMaker endpoint on ml.t2.medium. That endpoint served an XGBoost 1.7-1 module. I used it as a historical cross-check during commissioning. None of it is running now.
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/8c955dba-585d-4569-b336-6d21160df0b1" title="AWS estate tour: VPC, ECS Fargate, ALB, Kafka EC2, CloudFront, IAM, Secrets Manager, SageMaker, S3 versioning - cycles every 3s" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/d7205570-d571-4a7f-b21c-a5f26c9b23e6" title="AWS estate tour: VPC, ECS Fargate, ALB, Kafka EC2, CloudFront, IAM, Secrets Manager, SageMaker, S3 versioning - cycles every 3s" width="760" controls></video>
 <br/><em>Jun 2026 commissioning captures, carousel at about 3 seconds per slide. No longer live.</em>
 </p>
 
@@ -202,7 +202,7 @@ The June 2026 commissioning captures cycle through the AWS console at about 3 se
 OpenTelemetry instrumentation covers the RAG query path and the event pipeline path. Trace context propagates through Kafka message headers. You can follow one event from generator to consumer to detection. You can also follow one RAG query from FastAPI through MCP tools to the model call and back. The walkthrough pauses on the confidence gate decision inside a query trace. Full notes live in [docs/observability.md](docs/observability.md).
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/58ac557f-bc5f-460f-8393-e6e81dfaab79" title="Jaeger trace walkthrough - RAG golden path, gate decision close-up, event pipeline" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/44c16e9d-33d1-4255-a64a-627ae03a5ce6" title="Jaeger trace walkthrough - RAG golden path, gate decision close-up, event pipeline" width="760" controls></video>
 <br/><em>In September 2026, this walkthrough pauses on the confidence gate decision inside a Jaeger trace.</em>
 </p>
 
@@ -211,7 +211,7 @@ OpenTelemetry instrumentation covers the RAG query path and the event pipeline p
 CI runs the backend collection, the frontend suite, Playwright against a running stack, and the Terraform test set. Path filtering lets unrelated changes skip unrelated jobs. The tour below is a September 2026 capture. Its on-screen pytest count of 1,288 is from that capture. The recount on 2026-12-15 in the Testing section supersedes it.
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/4664af25-f549-45d1-9333-0391a051f27d" title="Quality gates tour: CI matrix, CD, Terraform plan/apply, pytest 1288 passed, vitest 495/55 suites, E2E 10, stress 8" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/5b66b707-8e15-4793-b14b-082de9ecac6e" title="Quality gates tour: CI matrix, CD, Terraform plan/apply, pytest 1288 passed, vitest 495/55 suites, E2E 10, stress 8" width="760" controls></video>
 <br/><em>Sep 2026 capture of the quality gates tour. The on-screen pytest 1,288 figures belong to that capture and are superseded by the 2026-12-15 recount in Testing below.</em>
 </p>
 
@@ -220,7 +220,7 @@ CI runs the backend collection, the frontend suite, Playwright against a running
 The React dashboard polls its KPI cards every 5 seconds. It renders Chart.js views over the same PostgreSQL data the API serves. The capture shows the analytics screens at a point when the seeded data held about 56.9K events and 41 anomalies. Those figures are displayed on screen in that capture. They describe that seeded capture only.
 
 <p align="center">
-<video src="https://github.com/user-attachments/assets/19d7ede8-d000-4e01-bfec-714f206448a7" title="Analytics dashboard: 56.9K events, 41 anomalies, 8 types detected" width="760" controls></video>
+<video src="https://github.com/user-attachments/assets/dc298535-8171-4fe5-a1be-7664b0a5c233" title="Analytics dashboard: 56.9K events, 41 anomalies, 8 types detected" width="760" controls></video>
 <br/><em>On screen, the dashboard reads 56.9K events and 41 anomalies in this capture.</em>
 </p>
 
