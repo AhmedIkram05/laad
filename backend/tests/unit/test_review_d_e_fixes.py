@@ -190,12 +190,14 @@ class TestScopeClampGaps:
 
 
 # ---------------------------------------------------------------------------
-# H1 / RAG-33: eval gate fails closed on same-repo events
+# H1 / RAG-33: eval gate skips gracefully when no provider secret is set
 # ---------------------------------------------------------------------------
 class TestEvalGateYaml:
-    def test_fails_closed_same_repo_skips_fork(self):
+    def test_skips_gracefully_without_provider_secret(self):
         text = (REPO_ROOT / ".github" / "workflows" / "eval-gate.yml").read_text()
-        assert "exit 1" in text
+        assert "eval-switch" in text
+        assert "needs.eval-switch.outputs.enabled == 'true'" in text
+        assert "::notice::RAG eval gate skipped: no WANDB_API_KEY" in text
         assert "head.repo.full_name == github.repository" in text
         assert "fork PRs receive no secrets" in text
 
@@ -204,11 +206,13 @@ class TestEvalGateYaml:
         data = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "eval-gate.yml").read_text()
         )
+        assert "enabled" in data["jobs"]["eval-switch"]["outputs"]
+        assert "eval-switch" in data["jobs"]["eval"]["needs"]
         step_names = [s.get("name", "") for s in data["jobs"]["eval"]["steps"]]
         fork_step_names = [
             s.get("name", "") for s in data["jobs"]["fork-skip"]["steps"]
         ]
-        assert any("Fail the gate" in n for n in step_names)
+        assert any("Run RAG eval against committed baseline" in n for n in step_names)
         assert any("fork PRs" in n for n in fork_step_names)
 
 

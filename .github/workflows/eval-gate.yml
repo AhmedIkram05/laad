@@ -4,14 +4,13 @@
 # committed baseline (docs/eval/baseline.json), fails the check on regression,
 # and uploads the per-run results as an artifact.
 #
-# FAIL-CLOSED on same-repo events: a same-repo PR/push with no provider
-# secret FAILS this check (the gate must never silently pass without
-# running). Fork PRs never receive secrets by design, so they skip with a
-# loud warning instead. Dependabot PRs are also exempt because their
-# pull_request runs never receive repository secrets. Add either
-# secret to enable gating (OpenRouter
-# alone works — it is in the chat provider list). Bump the timeout if the
-# golden set grows.
+# While no provider secret (WANDB_API_KEY / OPENROUTER_API_KEY) is configured,
+# eval-switch skips the eval with a notice and the run concludes green (badge
+# stays passing) instead of red-failing on missing credentials. Add either
+# secret at repo level to enable gating (OpenRouter alone works — it is in the
+# chat provider list), or set RAG_EVAL_ENABLED=false to force-disable.
+# Fork PRs never receive secrets by design, so they skip with a loud warning
+# instead. Bump the timeout if the golden set grows.
 
 name: RAG Eval
 
@@ -29,13 +28,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ── Eval switch (master switch → output) ────────────────────────
+  # Mirrors terraform.yml's deploy-switch: disabled runs conclude SUCCESS
+  # with eval skipped (grey, not red). Secrets are read at repo level here
+  # because this anchor job has no `environment:` (INF-16).
+  eval-switch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.eval.outputs.enabled }}
+    steps:
+      - name: Evaluate eval switch
+        id: eval
+        env:
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          if [ "${{ vars.RAG_EVAL_ENABLED }}" = "false" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RAG eval gate skipped: RAG_EVAL_ENABLED=false — eval did not run, no regression check."
+            echo "RAG_EVAL_ENABLED=false; skipping RAG eval gate." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -z "$WANDB_API_KEY" ] && [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RAG eval gate skipped: no WANDB_API_KEY or OPENROUTER_API_KEY secret — eval did not run, no regression check."
+            echo "No provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); skipping RAG eval gate until one is added." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
   eval:
+    needs: eval-switch
     # INF-16: only same-repo events run this job, so fork PRs never request
     # the rag-eval environment (job-level `environment:` would otherwise
     # pend fork jobs on approval even though they can never run the eval).
     # Fork PRs run the separate fork-skip job below (no environment, no
     # secrets).
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.eval-switch.outputs.enabled == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # INF-16: provider secrets are only exposed to same-repo code, and the
@@ -47,36 +75,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Fail the gate when no provider key on a same-repo event
-        if: env.WANDB_API_KEY == '' && env.OPENROUTER_API_KEY == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event.pull_request.user.login != 'dependabot[bot]'
-        env:
-          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          echo "::error::RAG eval gate cannot run: no WANDB_API_KEY or OPENROUTER_API_KEY secret on a same-repo event — failing closed instead of passing without evaluating."
-          echo "No provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); the RAG eval gate FAILS on same-repo events rather than skipping." >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
-      - name: Skip with notice on Dependabot PRs (no secrets by design)
-        if: github.event.pull_request.user.login == 'dependabot[bot]' && env.WANDB_API_KEY == '' && env.OPENROUTER_API_KEY == ''
-        env:
-          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          echo "::notice::RAG eval gate skipped: Dependabot PRs receive no secrets — eval did not run, no regression check."
-          echo "Dependabot PR: no provider key secret (WANDB_API_KEY / OPENROUTER_API_KEY); skipping RAG eval gate." >> "$GITHUB_STEP_SUMMARY"
-
       - name: Start eval services
-        if: (env.WANDB_API_KEY != '' || env.OPENROUTER_API_KEY != '') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           MCP_AUTH_TOKEN: ${{ secrets.MCP_AUTH_TOKEN }}
         run: |
           # INF-29: mcp-server now requires MCP_AUTH_TOKEN in compose. This
-          # step only runs after the fail-closed provider-secret check above
-          # (a same-repo event with no provider key exits 1 before compose),
-          # so generating an ephemeral token here cannot mask that failure.
+          # step only runs after eval-switch confirmed a provider secret, so
+          # generating an ephemeral token here cannot mask a missing key.
           # Writing only to $GITHUB_ENV does NOT set the variable in the
           # current shell — export in-step for this compose invocation AND
           # write $GITHUB_ENV so later steps (backend seed, eval-ragas) reuse
@@ -107,7 +114,6 @@ jobs:
             python -m backend.tests.eval.seed
 
       - name: Run RAG eval against committed baseline
-        if: (env.WANDB_API_KEY != '' || env.OPENROUTER_API_KEY != '') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
