@@ -81,7 +81,7 @@ jobs:
       # terraform/.checkov.yml (and test_checkov_compliance.py asserts zero
       # failures against it), so soft_fail must be false or the gate is inert.
       - name: Checkov IaC compliance
-        uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432 # v12
+        uses: bridgecrewio/checkov-action@13f0728da4f4b0f911cd01a766dd929ba15d6604 # v12
         with:
           directory: terraform/
           framework: terraform
@@ -176,7 +176,7 @@ jobs:
             --cov=backend/src --cov-report=term-missing --cov-report=xml:coverage-backend.xml
 
       - name: Upload backend coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage-backend.xml
           flags: backend
@@ -212,7 +212,7 @@ jobs:
         working-directory: frontend
 
       - name: Upload frontend coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: frontend/coverage/lcov.info
           flags: frontend
